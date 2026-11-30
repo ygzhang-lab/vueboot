@@ -9,10 +9,11 @@ import type { MockMethod } from 'vite-plugin-mock'
 const notices = [
   {
     notice_id: 'n-1001',
-    subject: 'VueBoot 0.2.0 已发布',
-    summary: '四个包统一升级到 0.2.0，加入错误归一化、刷新编排与实体映射能力。',
+    subject: 'VueBoot 0.3.0 已发布',
+    summary:
+      '四个包统一升级到 0.3.0：新增 @vueboot/event/core 无 Vue 入口，构建移除 sourcemap，HTTP 补充跨域认证头开发期告警。',
     is_read: 0,
-    create_time: '2026-11-29 09:30',
+    create_time: '2026-11-30 09:30',
   },
   {
     id: 'n-1002',

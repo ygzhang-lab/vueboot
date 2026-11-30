@@ -16,6 +16,9 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 ## 硬约束
 
 1. **包之间不互相 import**；每个包必须可独立安装、独立 tree-shake。
+   因此**不提供** `@vueboot/core` 之类的聚合包：它只能靠跨包 re-export 实现，
+   既破坏本条边界，也会让只用 http 的项目连带加载 `@vueboot/composables`
+   （该包模块求值即安装 DOM 监听）。统一入口写在根 `README.md` 的「安装」与「设计原则」。
 2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue + @vueuse/core，mapper → 无。
 3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
 4. **ESM only**：不产出 CJS，不引入 Node 内置模块。

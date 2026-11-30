@@ -41,7 +41,7 @@
 | `@vueboot/composables/orientation` | 纯方向判定（无 Vue / DOM 依赖） | 无 | 从子路径导入 |
 | [`@vueboot/mapper`](packages/mapper/README.md) | 零依赖纯函数取值与实体映射 | 无 | 可独立用于 Node / SSR |
 
-四个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步。
+四个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
 
 ## 安装
 
@@ -59,6 +59,21 @@ pnpm add @vueboot/composables vue @vueuse/core
 
 # 字段映射
 pnpm add @vueboot/mapper
+```
+
+也可以一次装齐四个包，版本由 Changesets `fixed` 保持同步：
+
+```bash
+pnpm add @vueboot/http @vueboot/event @vueboot/composables @vueboot/mapper axios vue @vueuse/core
+```
+
+装齐后仍从各自的包导入：没有 `@vueboot/core` 之类的聚合入口，原因见[设计原则](#设计原则)。
+
+```ts
+import { createHttp } from "@vueboot/http";
+import { useEvent } from "@vueboot/event";
+import { useEnvironment } from "@vueboot/composables";
+import { Mapper } from "@vueboot/mapper";
 ```
 
 > `@vueboot/composables/user-agent` / `orientation` 是 `@vueboot/composables` 的子路径入口，安装主包后按子路径导入即可，不要再单独安装：
@@ -139,6 +154,10 @@ const card = Mapper.define({
 ## 设计原则
 
 - **包边界独立**：包之间不互相 import；peer 依赖只声明本包真正需要的。
+- **不提供聚合包**：聚合包只能靠跨包 re-export 实现，会直接违反「包之间不互相 import」；
+  而且 `@vueboot/composables` 在模块求值时就会安装 DOM 监听，聚合会让只用
+  `@vueboot/http` 的项目连带加载它。统一入口放在本 README：按包导入，无框架依赖的能力走
+  `@vueboot/event/core`、`@vueboot/composables/user-agent`、`@vueboot/composables/orientation` 子路径。
 - **ESM only**：不产出 CJS，不引入 Node 内置模块。
 - **SSR / DOM 安全**：访问 `window` / `document` / `navigator` / `localStorage` 前必须守卫。
 - **不含应用层代码**：不依赖业务项目、API 层、配置、日志实现、视图或 store。

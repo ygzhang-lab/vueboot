@@ -29,6 +29,12 @@ const router = createRouter({
       meta: { title: '我的', requiresAuth: true },
     },
     {
+      path: '/lab',
+      name: 'lab',
+      component: () => import('@/views/LabView.vue'),
+      meta: { title: '实验台' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

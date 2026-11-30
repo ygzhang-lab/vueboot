@@ -1,5 +1,44 @@
-import { createHttp } from '@vueboot/http'
-import { refreshSchema } from './schemas'
+import { createHttp, type NormalizedError } from '@vueboot/http'
+import { MapperQuery } from '@vueboot/mapper'
+import { shallowRef } from 'vue'
+import { httpLogger } from './logger'
+
+/** 最近一次失败的归一化摘要，供 LabView 展示；不带 Authorization */
+export interface HttpErrorSummary {
+  kind: string
+  status?: number
+  code?: number | string
+  message: string
+}
+
+export interface HttpStats {
+  requests: number
+  failures: number
+  authHeaders: number
+  lastError: HttpErrorSummary | null
+}
+
+/** 请求统计：模块级 shallowRef，写入一律整体替换以触发视图更新 */
+export const httpStats = shallowRef<HttpStats>({
+  requests: 0,
+  failures: 0,
+  authHeaders: 0,
+  lastError: null,
+})
+
+function summarizeError(error: unknown): HttpErrorSummary {
+  if (typeof error === 'object' && error !== null) {
+    const normalized = error as Partial<NormalizedError>
+    return {
+      kind: normalized.kind ?? 'unknown',
+      status: normalized.status,
+      code: normalized.code,
+      message:
+        normalized.message ?? (error instanceof Error ? error.message : '未知错误'),
+    }
+  }
+  return { kind: 'unknown', message: String(error) }
+}
 
 /**
  * 全局唯一的 HTTP 客户端：
@@ -11,8 +50,54 @@ export const { http, refreshHttp, session } = createHttp({
   baseURL: '/api',
   timeout: 10_000,
   storage: { key: 'vueboot-vant.auth', strategy: 'same' },
+  headers: {
+    Accept: 'application/json',
+    'X-Client': 'vueboot-vant-skeleton',
+  },
   unwrap: {
     isSuccess: (code) => code === 0 || code === '0' || code === 200 || code === '200',
+  },
+  logger: httpLogger,
+  interceptors: {
+    request: {
+      // 认证头写入之前：每条请求带一个可追踪的 X-Trace-Id
+      beforeAuth: (config) => {
+        const traceId =
+          'vb-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+        config.headers.set('X-Trace-Id', traceId)
+        return config
+      },
+      // 认证头写入之后：统计真正带上 Authorization 的请求数
+      afterAuth: (config) => {
+        if (config.headers.get('Authorization')) {
+          httpStats.value = {
+            ...httpStats.value,
+            authHeaders: httpStats.value.authHeaders + 1,
+          }
+        }
+        return config
+      },
+    },
+    response: {
+      afterSettled: {
+        onFulfilled: (response) => {
+          httpStats.value = {
+            ...httpStats.value,
+            requests: httpStats.value.requests + 1,
+          }
+          return response
+        },
+        // 必须原样 reject：刷新链路依赖 NormalizedError 的形状
+        onRejected: (error: unknown) => {
+          httpStats.value = {
+            ...httpStats.value,
+            failures: httpStats.value.failures + 1,
+            lastError: summarizeError(error),
+          }
+          return Promise.reject(error)
+        },
+      },
+    },
   },
   refresh: async ({ http: refreshClient, refreshToken, signal }) => {
     const { data } = await refreshClient.post(
@@ -20,12 +105,24 @@ export const { http, refreshHttp, session } = createHttp({
       refreshToken ? { refresh_token: refreshToken } : {},
       { signal, skipAuth: true },
     )
-    const parsed = refreshSchema.parse(data, { api: 'auth/refresh' })
+    const accessToken = MapperQuery(data)
+      .keys('access_token', 'accessToken', 'token')
+      .string('', { emptyAsInvalid: true })
+    const nextRefreshToken = MapperQuery(data)
+      .keys('refresh_token', 'refreshToken')
+      .string('')
+    const expiresIn = MapperQuery(data)
+      .keys('expires_in', 'expiresIn')
+      .int(0, true)
+    const refreshExpiresIn = MapperQuery(data)
+      .keys('refresh_expires_in', 'refreshExpiresIn')
+      .int(0, true)
+    if (!accessToken) throw new Error('[refresh] 响应缺少 accessToken')
     return {
-      accessToken: parsed.accessToken,
-      refreshToken: parsed.refreshToken || undefined,
-      expiresIn: parsed.expiresIn,
-      refreshExpiresIn: parsed.refreshExpiresIn,
+      accessToken,
+      refreshToken: nextRefreshToken || undefined,
+      expiresIn: expiresIn || undefined,
+      refreshExpiresIn: refreshExpiresIn || undefined,
     }
   },
 })

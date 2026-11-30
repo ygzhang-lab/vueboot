@@ -47,6 +47,7 @@ useEventOnce(
   <van-tabbar v-if="!hideTabbar" route safe-area-inset-bottom>
     <van-tabbar-item replace to="/" icon="home-o">启动台</van-tabbar-item>
     <van-tabbar-item replace to="/notices" icon="orders-o">通知</van-tabbar-item>
+    <van-tabbar-item replace to="/lab" icon="apps-o">实验台</van-tabbar-item>
     <van-tabbar-item replace to="/profile" icon="user-o">我的</van-tabbar-item>
   </van-tabbar>
 </template>

@@ -6,9 +6,9 @@ packages: []
 allowBuilds:
   esbuild: true
 
-# @vueboot 0.3.0 发布时间较近，跳过最小发布年龄检查。
+# @vueboot 0.3.2 发布时间较近，跳过最小发布年龄检查。
 minimumReleaseAgeExclude:
-  - '@vueboot/composables@0.3.0'
-  - '@vueboot/event@0.3.0'
-  - '@vueboot/http@0.3.0'
-  - '@vueboot/mapper@0.3.0'
+  - '@vueboot/composables@0.3.2'
+  - '@vueboot/event@0.3.2'
+  - '@vueboot/http@0.3.2'
+  - '@vueboot/mapper@0.3.2'

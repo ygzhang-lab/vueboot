@@ -14,6 +14,10 @@ const notices = [
       '四个包统一升级到 0.3.0：新增 @vueboot/event/core 无 Vue 入口，构建移除 sourcemap，HTTP 补充跨域认证头开发期告警。',
     is_read: 0,
     create_time: '2026-11-30 09:30',
+    notice_level: 'info',
+    attachments: ['guide.pdf'],
+    // 字符串数字：演示 Mapper.int(..., { coerce: true })
+    view_count: '128',
   },
   {
     id: 'n-1002',
@@ -21,6 +25,10 @@ const notices = [
     content: '开发环境的 /api 请求由 vite-plugin-mock 拦截，无需启动后端服务。',
     read: true,
     createdAt: '2026-11-28 18:10',
+    level: 'warning',
+    // 候选键：attachments 的备选是 files
+    files: ['release-notes.pdf'],
+    view_count: 42,
   },
   {
     notice_id: 'n-1003',
@@ -28,6 +36,9 @@ const notices = [
     summary: '主题由 @vueboot/composables 写入 html，Vant 4 的 CSS 变量自动跟随。',
     is_read: 1,
     create_time: '2026-11-27 14:05',
+    notice_level: 'critical',
+    attachments: [],
+    view_count: 7,
   },
   {
     id: 'n-1004',
@@ -35,6 +46,10 @@ const notices = [
     content: 'useEvent 注册的监听会跟随组件卸载，App 级事件还能汇总到启动台。',
     read: false,
     createdAt: '2026-11-26 11:48',
+    level: 'info',
+    attachments: [],
+    // 候选键：views 是 view_count 的备选
+    views: 256,
   },
 ]
 

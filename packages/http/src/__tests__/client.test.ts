@@ -1,0 +1,543 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import axios from "axios";
+import type { InternalAxiosRequestConfig } from "axios";
+import { createHttp, type CreateHttpOptions } from "../client";
+import type {
+  HttpLogger,
+  NormalizedError,
+  RefreshContext,
+} from "../types";
+import {
+  httpError,
+  networkError,
+  okAdapter,
+  response,
+} from "./helpers";
+
+const clients: Array<{ dispose(): void }> = [];
+
+function createClient(overrides: Partial<CreateHttpOptions> = {}) {
+  const refresh = vi.fn(
+    async () => ({ accessToken: "refreshed", refreshToken: "rt2", expiresIn: 3_600 }),
+  );
+  const client = createHttp({
+    baseURL: "/api",
+    timeout: 1_234,
+    storage: false,
+    refresh,
+    ...overrides,
+  });
+  clients.push(client);
+  client.session.login({
+    accessToken: "old",
+    refreshToken: "rt",
+    expiresIn: 3_600,
+  });
+  return { client, refresh };
+}
+
+afterEach(() => {
+  for (const client of clients.splice(0)) client.dispose();
+  vi.restoreAllMocks();
+});
+
+describe("createHttp 装配", () => {
+  it("应用默认配置、静态 header、JWT 与响应解包", async () => {
+    const { client } = createClient({
+      headers: { "X-Client": "web", Authorization: "Bearer static" },
+    });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(
+      { code: 0, message: "ok", data: { id: 1 } },
+      (config) => {
+        seen = config;
+      },
+    );
+
+    const result = await client.http.get("/me");
+
+    expect(seen?.baseURL).toBe("/api");
+    expect(seen?.timeout).toBe(1_234);
+    expect(seen?.headers.get("X-Client")).toBe("web");
+    // JWT 在 header 之后写入，覆盖静态同名头
+    expect(seen?.headers.get("Authorization")).toBe("Bearer old");
+    expect(result.data).toEqual({ id: 1 });
+  });
+
+  it("skipAuth 时保留静态 Authorization", async () => {
+    const { client } = createClient({
+      headers: { Authorization: "Bearer static" },
+    });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/public", { skipAuth: true });
+
+    expect(seen?.headers.get("Authorization")).toBe("Bearer static");
+  });
+
+  it("传入 instance 时只追加拦截器，不覆盖 defaults", async () => {
+    const instance = axios.create({ baseURL: "/custom", timeout: 999 });
+    const client = createHttp({
+      instance,
+      storage: false,
+      refresh: async () => ({ accessToken: "x", expiresIn: 60 }),
+    });
+    clients.push(client);
+    client.session.login({ accessToken: "old", expiresIn: 3_600 });
+    let seen: InternalAxiosRequestConfig | undefined;
+    instance.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/demo");
+
+    expect(seen?.baseURL).toBe("/custom");
+    expect(seen?.headers.get("Authorization")).toBe("Bearer old");
+  });
+
+  it("缺少 baseURL 且未传 instance 时抛错", () => {
+    expect(() => createHttp({ storage: false })).toThrow("baseURL");
+  });
+});
+
+describe("业务拦截器插槽", () => {
+  it("请求按 beforeAuth → auth → afterAuth 执行", async () => {
+    const calls: string[] = [];
+    const { client } = createClient({
+      interceptors: {
+        request: {
+          beforeAuth: (config) => {
+            calls.push(`before:${config.headers.get("Authorization") ?? "none"}`);
+            return config;
+          },
+          afterAuth: (config) => {
+            calls.push(`after:${config.headers.get("Authorization") ?? "none"}`);
+            return config;
+          },
+        },
+      },
+    });
+    client.http.defaults.adapter = okAdapter();
+
+    await client.http.get("/demo");
+
+    expect(calls).toEqual(["before:none", "after:Bearer old"]);
+  });
+
+  it("响应 beforeUnwrap 看到原始信封，afterSettled 看到解包数据与信封元数据", async () => {
+    const calls: string[] = [];
+    const envelopes: Array<{ code?: unknown; message?: string }> = [];
+    const { client } = createClient({
+      interceptors: {
+        response: {
+          beforeUnwrap: async (res) => {
+            calls.push(`raw:${JSON.stringify(res.data)}`);
+            return res;
+          },
+          afterSettled: (res) => {
+            calls.push(`settled:${JSON.stringify(res.data)}`);
+            if (res.envelope) envelopes.push(res.envelope);
+            return res;
+          },
+        },
+      },
+    });
+    client.http.defaults.adapter = okAdapter({
+      code: 0,
+      message: "ok",
+      data: { id: 1 },
+    });
+
+    await client.http.get("/demo");
+
+    expect(calls).toEqual([
+      'raw:{"code":0,"message":"ok","data":{"id":1}}',
+      'settled:{"id":1}',
+    ]);
+    expect(envelopes[0]).toEqual({ code: 0, message: "ok" });
+  });
+
+  it("业务错误的 afterSettled 能拿到 code / message / raw", async () => {
+    let captured: NormalizedError | undefined;
+    const { client } = createClient({
+      interceptors: {
+        response: {
+          afterSettled: {
+            onRejected: (error) => {
+              captured = error as NormalizedError;
+              return Promise.reject(error);
+            },
+          },
+        },
+      },
+    });
+    client.http.defaults.adapter = okAdapter({
+      code: 4001,
+      message: "余额不足",
+      data: null,
+    });
+
+    await expect(client.http.get("/pay")).rejects.toMatchObject({
+      kind: "business",
+      code: 4001,
+      message: "余额不足",
+    });
+
+    expect(captured).toMatchObject({
+      kind: "business",
+      code: 4001,
+      message: "余额不足",
+    });
+    expect((captured?.raw as { message?: string }).message).toBe("余额不足");
+  });
+
+  it("响应错误：beforeUnwrap 收到 AxiosError，afterSettled 收到 NormalizedError", async () => {
+    const kinds: string[] = [];
+    const { client } = createClient({
+      interceptors: {
+        response: {
+          beforeUnwrap: { onRejected: (error) => Promise.reject(error) },
+          afterSettled: {
+            onRejected: (error) => {
+              kinds.push((error as NormalizedError).kind);
+              return Promise.reject(error);
+            },
+          },
+        },
+      },
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 500);
+    };
+
+    await expect(client.http.get("/demo")).rejects.toMatchObject({
+      kind: "http",
+      status: 500,
+    });
+    expect(kinds).toEqual(["http"]);
+  });
+});
+
+describe("JWT 刷新与重放", () => {
+  it("HTTP 401 → 刷新 → 用新 token 重放一次", async () => {
+    const { client, refresh } = createClient();
+    const authHeaders: string[] = [];
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      authHeaders.push(config.headers.get("Authorization") as string);
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: { ok: true } });
+    };
+
+    const result = await client.http.get("/me");
+
+    expect(attempts).toBe(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(authHeaders).toEqual(["Bearer old", "Bearer refreshed"]);
+    expect(result.data).toEqual({ ok: true });
+  });
+
+  it("并发 401 只刷新一次，所有请求都重放成功", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      const auth = config.headers.get("Authorization");
+      if (auth === "Bearer old") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const results = await Promise.all([
+      client.http.get("/a"),
+      client.http.get("/b"),
+    ]);
+
+    expect(results.map((result) => result.data)).toEqual(["ok", "ok"]);
+    expect(attempts).toBe(4);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(client.session.getAccessToken()).toBe("refreshed");
+  });
+
+  it("业务码 401 也触发刷新", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return response(config, 200, { code: 401, message: "expired" });
+      }
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(2);
+  });
+
+  it("refreshWhen 可识别自定义业务码", async () => {
+    const { client, refresh } = createClient({
+      refreshWhen: ({ code }) => code === 10001,
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return response(config, 200, { code: 10001, message: "expired" });
+      }
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("skipAuth 的 401 不触发刷新", async () => {
+    const { client, refresh } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.post("/auth/login", {}, { skipAuth: true }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("刷新失败时保留原始错误并派发 invalid", async () => {
+    const refresh = vi.fn(async () => {
+      throw new Error("refresh down");
+    });
+    const { client } = createClient({ refresh });
+    const invalid = vi.fn();
+    client.session.on("invalid", invalid);
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(invalid).toHaveBeenCalledTimes(1);
+  });
+
+  it("jwt: false 时既不注入也不刷新", async () => {
+    const { client, refresh } = createClient({ jwt: false });
+    const headers: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      headers.push(config.headers.get("Authorization") as string | undefined);
+    });
+
+    await client.http.get("/me");
+
+    expect(headers).toEqual([undefined]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("API Key 与错误分类", () => {
+  it("API Key 默认写入 X-Api-Key，skipApiKey 可跳过", async () => {
+    const { client } = createClient({
+      jwt: false,
+      apiKey: { getApiKey: () => "secret" },
+    });
+    const headers: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      headers.push(config.headers.get("X-Api-Key") as string | undefined);
+    });
+
+    await client.http.get("/one");
+    await client.http.get("/two", { skipApiKey: true });
+
+    expect(headers).toEqual(["secret", undefined]);
+  });
+
+  it("jwt: false 时 API Key 可走 Authorization", async () => {
+    const { client } = createClient({
+      jwt: false,
+      apiKey: {
+        getApiKey: () => "secret",
+        transport: "authorization",
+        authorizationScheme: "ApiKey",
+      },
+    });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/machine");
+
+    expect(seen?.headers.get("Authorization")).toBe("ApiKey secret");
+  });
+
+  it("JWT 与 API Key 同时开启时拒绝 authorization 传输", () => {
+    expect(() =>
+      createClient({
+        apiKey: { getApiKey: () => "secret", transport: "authorization" },
+      }),
+    ).toThrow("jwt: false");
+  });
+
+  it("网络错误与超时归一化", async () => {
+    const { client } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      throw networkError(config);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "network",
+    });
+  });
+});
+
+describe("非 JSON 响应", () => {
+  it("blob / arraybuffer 原样透出，不参与解包", async () => {
+    const { client } = createClient();
+    const blob = new Blob(["image"], { type: "image/png" });
+    client.http.defaults.adapter = okAdapter(blob);
+
+    const image = await client.http.get("/avatar", { responseType: "blob" });
+    expect(image.data).toBe(blob);
+    expect(image.envelope).toBeUndefined();
+
+    const buffer = new Uint8Array([1, 2, 3]).buffer;
+    client.http.defaults.adapter = okAdapter(buffer);
+    const file = await client.http.get("/file", { responseType: "arraybuffer" });
+    expect(file.data).toBe(buffer);
+  });
+
+  it("未声明 responseType 但返回 Blob 时同样透出", async () => {
+    const { client } = createClient();
+    const blob = new Blob(["video"], { type: "video/mp4" });
+    client.http.defaults.adapter = okAdapter(blob);
+
+    const result = await client.http.get("/media");
+
+    expect(result.data).toBe(blob);
+  });
+});
+
+describe("请求级开关与刷新上下文", () => {
+  it("skipUnwrap 原样透出响应体", async () => {
+    const { client } = createClient();
+    client.http.defaults.adapter = okAdapter({ code: 7, data: { raw: true } });
+
+    const result = await client.http.get("/raw", { skipUnwrap: true });
+
+    expect(result.data).toEqual({ code: 7, data: { raw: true } });
+  });
+
+  it("skipRefresh 保留认证但不触发刷新", async () => {
+    const { client, refresh } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.get("/probe", { skipRefresh: true }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("刷新回调能拿到 reason", async () => {
+    const reasons: string[] = [];
+    const refresh = vi.fn(async (context: RefreshContext) => {
+      reasons.push(context.reason);
+      return { accessToken: "new", expiresIn: 3_600 };
+    });
+    const { client } = createClient({ refresh });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(reasons).toEqual(["unauthorized"]);
+  });
+
+  it("cookieMode 可在不落盘时单独开启，刷新不外发 refreshToken", async () => {
+    let seenToken: string | undefined = "unset";
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      refresh: async ({ refreshToken }) => {
+        seenToken = refreshToken;
+        return { accessToken: "cookie", expiresIn: 3_600 };
+      },
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "a",
+      refreshToken: "should-not-be-sent",
+      expiresIn: 3_600,
+    });
+
+    await client.session.refresh("unauthorized");
+
+    expect(client.session.cookieMode).toBe(true);
+    expect(seenToken).toBeUndefined();
+  });
+
+  it("refreshInstance 会作为刷新回调的 http 传入", async () => {
+    const refreshInstance = axios.create();
+    let received: unknown;
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refreshInstance,
+      refresh: async (context) => {
+        received = context.http;
+        return { accessToken: "new", expiresIn: 3_600 };
+      },
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+
+    await client.session.refresh("proactive");
+
+    expect(received).toBe(refreshInstance);
+    expect(client.refreshHttp).toBe(refreshInstance);
+  });
+});
+
+describe("请求日志", () => {
+  it("失败日志拿到归一化后的状态码", async () => {
+    const logger: HttpLogger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const { client } = createClient({ logger });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 403, { message: "无权限" });
+    };
+
+    await expect(client.http.get("/me")).rejects.toBeTruthy();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("GET /me"),
+      expect.objectContaining({
+        kind: "http",
+        apiStatus: 403,
+        apiMsg: "无权限",
+      }),
+    );
+  });
+});

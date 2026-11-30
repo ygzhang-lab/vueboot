@@ -1,0 +1,463 @@
+import {
+  computed,
+  effectScope,
+  reactive,
+  readonly,
+  ref,
+  watch,
+} from "vue";
+import type { ComputedRef, EffectScope } from "vue";
+import { useColorMode, useEventListener, usePreferredDark } from "@vueuse/core";
+import {
+  resolveOrientation,
+  type Orientation,
+  type OrientationSource,
+} from "./orientation";
+
+export type { Orientation, OrientationSource } from "./orientation";
+export type ThemeMode = "auto" | "light" | "dark";
+
+export interface EnvironmentOptions {
+  /**
+   * 主题持久化 key，默认 `"vueboot-color-mode"`。
+   * 同一 origin 上的多个应用应各自使用不同的 key，避免主题互相串。
+   * 需要兼容旧版本时传 `"h5.color-mode"`。
+   */
+  storageKey?: string;
+  /**
+   * 额外的第三方 UI 暗色 class（例如 Vant 4 的 `"van-theme-dark"`）。
+   * 默认不写任何第三方 class；`.light` / `.dark` 始终由 useColorMode 维护。
+   */
+  darkClass?: string | null;
+  /**
+   * 额外的第三方 UI 亮色 class（例如 `"van-theme-light"`）。
+   * 默认不写；与 `darkClass` 不应相同。
+   */
+  lightClass?: string | null;
+}
+
+const DEFAULT_STORAGE_KEY = "vueboot-color-mode";
+
+/** 模块顶层可在 SSR / node（测试）环境下安全加载，DOM 相关逻辑全部依赖此开关 */
+const canUseDOM =
+  typeof window !== "undefined" && typeof document !== "undefined";
+
+/**
+ * 读取已持久化的主题原始值。
+ *
+ * 返回 `null` 表示「确实不存在」，`undefined` 表示「读不到 / 不确定」
+ * （SSR 无 DOM，或 Safari 隐私模式下访问 localStorage 抛异常）。
+ * 两者必须区分：只有确定「初始化前不存在」时才允许在回滚里删除。
+ */
+function readStoredRawValue(storageKey: string): string | null | undefined {
+  if (!canUseDOM) return undefined;
+  try {
+    return window.localStorage.getItem(storageKey);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 初始化失败时清掉本次写入的默认值。
+ *
+ * `useStorage` 的 `writeDefaults` 会在读取阶段把 `initialValue` 写回存储，
+ * 初始化若随后失败，这条记录就是残留（下次用自定义 storageKey 重试时尤其脏）。
+ * 只删「初始化前不存在、失败后存在」的 key；初始化前已有值或状态未知时一律不动。
+ */
+function discardStorageDefaults(
+  storageKey: string,
+  storedBeforeInit: string | null | undefined,
+): void {
+  if (storedBeforeInit !== null || !canUseDOM) return;
+  try {
+    if (window.localStorage.getItem(storageKey) === null) return;
+    window.localStorage.removeItem(storageKey);
+  } catch {
+    /* 存储不可用（Safari 隐私模式 / 配额异常）：没有可清理的内容 */
+  }
+}
+
+/** jsdom（默认配置）/ 老 WebView 可能没有 rAF，降级用 setTimeout 合帧 */
+const canUseAnimationFrame =
+  canUseDOM && typeof window.requestAnimationFrame === "function";
+
+function requestViewportFrame(cb: FrameRequestCallback): number {
+  if (canUseAnimationFrame) return window.requestAnimationFrame(cb);
+  return setTimeout(() => cb(performance.now()), 16) as unknown as number;
+}
+
+function cancelViewportFrame(id: number): void {
+  if (canUseAnimationFrame) window.cancelAnimationFrame(id);
+  else clearTimeout(id);
+}
+
+interface ScreenOrientationSnapshot {
+  type?: string;
+  angle: number;
+  supported: boolean;
+}
+
+function readViewportSize(): { width: number; height: number } {
+  if (!canUseDOM) return { width: 0, height: 0 };
+  const root = document.documentElement;
+  // 0 是合法状态（预渲染、display:none 容器、隐藏 iframe、首帧），
+  // 不要用 screen 的物理尺寸冒充视口：两者单位与语义都不同，
+  // 混用会把方向判错。方向由 resolveOrientation 回退到 orientation API。
+  return {
+    width: window.innerWidth || root.clientWidth || 0,
+    height: window.innerHeight || root.clientHeight || 0,
+  };
+}
+
+function readLegacyOrientation(): number | undefined {
+  if (!canUseDOM) return undefined;
+  try {
+    const value = (window as Window & { orientation?: unknown }).orientation;
+    return typeof value === "number" && Number.isFinite(value)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 部分 iOS WebView 上 screen.orientation 可能不存在或为 undefined，
+ * 直接读取会抛错，因此这里必须 try/catch 并允许返回 unsupported。
+ */
+function readScreenOrientation(): ScreenOrientationSnapshot {
+  if (!canUseDOM) return { type: undefined, angle: 0, supported: false };
+  try {
+    const orientation = window.screen?.orientation as
+      | ScreenOrientation
+      | undefined;
+    if (orientation && typeof orientation.type === "string") {
+      return {
+        type: orientation.type,
+        angle: typeof orientation.angle === "number" ? orientation.angle : 0,
+        supported: true,
+      };
+    }
+  } catch {
+    /* 忽略：交给 window.orientation / viewport 兜底 */
+  }
+  return { type: undefined, angle: 0, supported: false };
+}
+
+const preferredDark = usePreferredDark();
+
+type ColorModeRef = ReturnType<typeof useColorMode>;
+
+/**
+ * 主题相关状态在首次初始化时创建，因为 storageKey / darkClass 只能在
+ * 首次调用前配置。`preferredDark` 不依赖配置，保持在模块顶层。
+ */
+let colorMode: ColorModeRef | undefined;
+let isDark: ComputedRef<boolean> | undefined;
+let darkThemeClass: string | undefined;
+let lightThemeClass: string | undefined;
+
+const viewport = ref(readViewportSize());
+const screenOrientation = ref<ScreenOrientationSnapshot>(
+  readScreenOrientation(),
+);
+const screenType = computed(() => screenOrientation.value.type);
+const angle = computed(() => screenOrientation.value.angle);
+const orientationSupported = computed(() => screenOrientation.value.supported);
+
+const legacyWindowOrientation = ref<number | undefined>(
+  readLegacyOrientation(),
+);
+
+const viewportWidth = computed(() => viewport.value.width);
+const viewportHeight = computed(() => viewport.value.height);
+
+const resolved = computed(() =>
+  resolveOrientation({
+    screenType: screenType.value,
+    legacyWindowOrientation: legacyWindowOrientation.value,
+    width: viewportWidth.value,
+    height: viewportHeight.value,
+  }),
+);
+const resolvedOrientation = computed(() => resolved.value.value);
+const orientationSource = computed(() => resolved.value.source);
+const isPortrait = computed(() => resolvedOrientation.value === "portrait");
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let viewportFrame: number | undefined;
+let stopEnvironmentWatch: (() => void) | undefined;
+let environmentScope: EffectScope | undefined;
+
+function refreshViewport(): void {
+  viewport.value = readViewportSize();
+  legacyWindowOrientation.value = readLegacyOrientation();
+  screenOrientation.value = readScreenOrientation();
+}
+
+function refreshOrientation(): void {
+  // 先立即读取；iOS 的 orientationchange 可能早于尺寸更新，再延迟一拍补读
+  refreshViewport();
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshViewport, 120);
+}
+
+/**
+ * resize 会连续触发（拖动窗口、地址栏收起、软键盘弹出），
+ * 用 rAF 合帧，每帧最多读一次布局；
+ * 120ms 补读只对 orientationchange / pageshow 有意义，不要挂在 resize 上。
+ */
+function refreshViewportOnNextFrame(): void {
+  if (!canUseDOM) return;
+  if (viewportFrame !== undefined) {
+    cancelViewportFrame(viewportFrame);
+  }
+  viewportFrame = requestViewportFrame(() => {
+    viewportFrame = undefined;
+    refreshViewport();
+  });
+}
+
+if (canUseDOM) {
+  const stops = [
+    useEventListener(window, "orientationchange", refreshOrientation, {
+      passive: true,
+    }),
+    useEventListener(window, "resize", refreshViewportOnNextFrame, {
+      passive: true,
+    }),
+    useEventListener(window, "pageshow", refreshOrientation, { passive: true }),
+    ...(window.visualViewport
+      ? [
+          useEventListener(
+            window.visualViewport,
+            "resize",
+            refreshViewportOnNextFrame,
+            { passive: true },
+          ),
+        ]
+      : []),
+  ];
+
+  // HMR 重新执行本模块时摘掉旧监听，避免回调和定时器越叠越多
+  const hot = (
+    import.meta as ImportMeta & {
+      hot?: { dispose: (cb: () => void) => void };
+    }
+  ).hot;
+  hot?.dispose(() => {
+    for (const stop of stops) stop();
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+    if (viewportFrame !== undefined) {
+      cancelViewportFrame(viewportFrame);
+      viewportFrame = undefined;
+    }
+    // watch 可能在首次 useEnvironment() 后才创建，这里一并停掉，避免 HMR 残留旧状态
+    stopEnvironmentWatch?.();
+    environmentScope?.stop();
+    stopEnvironmentWatch = undefined;
+    environmentScope = undefined;
+  });
+}
+
+let initialized = false;
+
+/** 应用主题与屏幕方向到 document.root 属性 */
+function applyEnvironment(): void {
+  if (!canUseDOM || !isDark) return;
+  const root = document.documentElement || null;
+  if (root) {
+    root.dataset.theme = isDark.value ? "dark" : "light";
+    root.dataset.orientation = resolvedOrientation.value;
+    root.dataset.orientationSource = orientationSource.value;
+    root.style.colorScheme = isDark.value ? "dark" : "light";
+    // 默认不写第三方 UI 的亮色 / 暗色 class；Vant 等项目按需配置
+    const dark = isDark.value;
+    if (darkThemeClass) {
+      root.classList.toggle(darkThemeClass, dark);
+    }
+    if (lightThemeClass && lightThemeClass !== darkThemeClass) {
+      root.classList.toggle(lightThemeClass, !dark);
+    }
+  }
+}
+
+function ensureEnvironment(options?: EnvironmentOptions): void {
+  if (initialized) return;
+
+  const storageKey = options?.storageKey ?? DEFAULT_STORAGE_KEY;
+  // useStorage 的 writeDefaults 在读取阶段就会写入 initialValue，
+  // 初始化一旦失败这条记录会留在 storage 里，先记下原始值以便回滚时还原。
+  const storedBeforeInit = readStoredRawValue(storageKey);
+  darkThemeClass = options?.darkClass || undefined;
+  lightThemeClass = options?.lightClass || undefined;
+
+  // 模块加载时读到的视口可能已经过期（预渲染、隐藏容器、首帧 0），
+  // 首次初始化补读一次，避免 width / height 一直停在旧值直到下一次 resize。
+  refreshViewport();
+
+  // watcher 与 useColorMode 的内部 watch 都必须属于模块而不是首次调用方：
+  // 若在组件 setup() 里直接调用，组件卸载（路由切换 / v-if / HMR）会停掉它们，
+  // 而 initialized 又阻止重建，导致主题与方向属性永久冻结。
+  // detached scope 的生命周期由模块自己管理。
+  environmentScope = effectScope(true);
+  try {
+    environmentScope.run(() => {
+      const mode = useColorMode({
+        storageKey,
+        initialValue: "auto",
+        emitAuto: true,
+      });
+      const dark = computed(() =>
+        mode.value === "auto" ? preferredDark.value : mode.value === "dark",
+      );
+      const theme = computed<"light" | "dark">(() =>
+        dark.value ? "dark" : "light",
+      );
+
+      colorMode = mode;
+      isDark = dark;
+      state = createEnvironmentState(mode, dark, theme);
+
+      stopEnvironmentWatch = watch(
+        [
+          mode,
+          dark,
+          theme,
+          resolved,
+          viewportWidth,
+          viewportHeight,
+          legacyWindowOrientation,
+          screenOrientation,
+          angle,
+        ],
+        applyEnvironment,
+        { immediate: true },
+      );
+    });
+  } catch (error) {
+    // 初始化失败必须回滚：否则 initialized 已置位而 state 不存在，
+    // 之后每次调用都会失败且无法重试（受限 WebView 的 querySelector 抛错即可触发）。
+    environmentScope.stop();
+    environmentScope = undefined;
+    colorMode = undefined;
+    isDark = undefined;
+    state = undefined;
+    stopEnvironmentWatch = undefined;
+    darkThemeClass = undefined;
+    lightThemeClass = undefined;
+    discardStorageDefaults(storageKey, storedBeforeInit);
+    throw error;
+  }
+
+  initialized = true;
+}
+
+/** 首次初始化之后再配置不会生效；只在 dev 下提示，避免使用方以为配置已应用 */
+function warnIgnoredOptions(): void {
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV !== true) return;
+  console.warn(
+    "[@vueboot/composables] setupEnvironment() 在首次 useEnvironment() 之后调用，" +
+      "配置已被忽略；请在应用入口最先调用 setupEnvironment(options)。",
+  );
+}
+
+/**
+ * 初始化主题与屏幕方向。
+ *
+ * 必须在首次 `useEnvironment()` 之前调用才能生效；首次初始化后配置固定。
+ * 主题默认持久化在 `vueboot-color-mode`，auto 跟随系统；
+ * 默认只维护 `.light` / `.dark` class，第三方 UI 的亮色 / 暗色 class
+ * 通过 `lightClass` / `darkClass` 配置。
+ *
+ * @example
+ * setupEnvironment({
+ *   storageKey: "my-app-color-mode",
+ *   lightClass: "van-theme-light",
+ *   darkClass: "van-theme-dark",
+ * });
+ */
+export function setupEnvironment(options?: EnvironmentOptions): void {
+  if (initialized) {
+    if (options) warnIgnoredOptions();
+    return;
+  }
+  ensureEnvironment(options);
+}
+
+function setThemeMode(mode: ThemeMode): void {
+  if (!colorMode) return;
+  colorMode.value =
+    mode === "auto" ? "auto" : mode === "dark" ? "dark" : "light";
+}
+
+/**
+ * 只读环境状态，属性已经是解包后的值。
+ *
+ * 与 `useUserAgent` 一致：内部 ref / computed 在属性访问时自动解包，
+ * 模板里直接写 `env.isPortrait`，脚本里也不要再写 `.value`。
+ */
+export interface EnvironmentState {
+  readonly colorMode: ThemeMode;
+  readonly isDark: boolean;
+  readonly colorTheme: "light" | "dark";
+  readonly isPortrait: boolean;
+  readonly orientation: string | undefined;
+  readonly resolvedOrientation: Orientation;
+  readonly orientationSource: OrientationSource;
+  readonly orientationSupported: boolean;
+  readonly angle: number;
+  readonly width: number;
+  readonly height: number;
+  readonly setThemeMode: (mode: ThemeMode) => void;
+}
+
+function createEnvironmentState(
+  colorModeRef: ColorModeRef,
+  isDarkRef: ComputedRef<boolean>,
+  colorThemeRef: ComputedRef<"light" | "dark">,
+): EnvironmentState {
+  return readonly(
+    reactive({
+      // useColorMode 的 ref 类型比 ThemeMode 宽，这里收窄为公共类型
+      colorMode: computed<ThemeMode>(() => colorModeRef.value as ThemeMode),
+      isDark: isDarkRef,
+      colorTheme: colorThemeRef,
+      isPortrait,
+      orientation: screenType,
+      resolvedOrientation,
+      orientationSource,
+      orientationSupported,
+      angle,
+      width: viewportWidth,
+      height: viewportHeight,
+      setThemeMode,
+    }),
+  );
+}
+
+/** 模块级单例：主题与方向是全局事实，首次初始化时创建，多处调用共享 */
+let state: EnvironmentState | undefined;
+
+/**
+ * 主题与屏幕方向状态（只读 reactive，模板里属性自动解包）。
+ *
+ * @example
+ * const env = useEnvironment();
+ * env.colorMode;                  // "auto" | "light" | "dark"，不需要 .value
+ * env.isPortrait;                 // boolean
+ * env.setThemeMode("dark");       // 写入口只有这一个
+ *
+ * 主题配置（storageKey / darkClass）请使用 `setupEnvironment(options)`，
+ * 且必须在首次调用前执行。
+ */
+export function useEnvironment(): EnvironmentState {
+  ensureEnvironment();
+  if (!state) throw new Error("useEnvironment 初始化失败：环境状态未创建");
+  return state;
+}

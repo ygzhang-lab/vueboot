@@ -1,0 +1,1271 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import axios, { AxiosError, CanceledError } from "axios";
+import type { InternalAxiosRequestConfig } from "axios";
+import { createHttp, type CreateHttpOptions } from "../client";
+import { resetDevWarnings } from "../dev-warning";
+import type {
+  AuthTokens,
+  HttpLogger,
+  NormalizedError,
+  RefreshContext,
+} from "../types";
+import { httpError, networkError, okAdapter, response } from "./helpers";
+
+const clients: Array<{ dispose(): void }> = [];
+
+function createClient(overrides: Partial<CreateHttpOptions> = {}) {
+  const refresh = vi.fn(
+    async (_context: RefreshContext): Promise<AuthTokens> => ({
+      accessToken: "refreshed",
+      refreshToken: "rt2",
+      expiresIn: 3_600,
+    }),
+  );
+  const client = createHttp({
+    baseURL: "/api",
+    storage: false,
+    refresh,
+    ...overrides,
+  });
+  clients.push(client);
+  client.session.login({
+    accessToken: "old",
+    refreshToken: "rt",
+    expiresIn: 3_600,
+  });
+  return { client, refresh };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function authOf(config: InternalAxiosRequestConfig): string | undefined {
+  return config.headers.get("Authorization") as string | undefined;
+}
+
+afterEach(() => {
+  for (const client of clients.splice(0)) client.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("刷新期间会话变化的并发守卫", () => {
+  it("刷新期间登出：不重放，也不构造 Bearer undefined", async () => {
+    const pendingRefresh = deferred<AuthTokens>();
+    const refreshStarted = deferred<void>();
+    const refresh = vi.fn(() => {
+      refreshStarted.resolve();
+      return pendingRefresh.promise;
+    });
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      auths.push(authOf(config));
+      throw httpError(config, 401);
+    };
+
+    const request = client.http.get("/me");
+    await refreshStarted.promise;
+    // 刷新在途时用户主动登出
+    client.session.logout();
+    pendingRefresh.resolve({ accessToken: "late", expiresIn: 3_600 });
+
+    await expect(request).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    // 原请求只发送过一次，且没有用空 token 重放
+    expect(auths).toEqual(["Bearer old"]);
+    expect(client.session.getAccessToken()).toBeUndefined();
+  });
+
+  it("请求在途时登出：版本已变化且无 token，不再发起刷新", async () => {
+    const { client, refresh } = createClient();
+    const refreshSpy = vi.spyOn(client.session, "refresh");
+    client.http.defaults.adapter = async (config) => {
+      client.session.logout();
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("并发 401 中跨 tab 重新登录时，放弃重放", async () => {
+    // 模拟：请求 A 触发刷新，刷新回调返回前
+    // 另一个 tab 完成了新的登录（新会话），A 的请求不能带着新账号的 token 重放。
+    const pendingRefresh = deferred<AuthTokens>();
+    const refreshStarted = deferred<void>();
+    const refresh = vi.fn(() => {
+      refreshStarted.resolve();
+      return pendingRefresh.promise;
+    });
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (auth === "Bearer old") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const request = client.http.get("/me");
+    await refreshStarted.promise;
+    // 另一个 tab 登录了新的会话
+    client.session.login({
+      accessToken: "external",
+      refreshToken: "external-rt",
+      expiresIn: 3_600,
+    });
+    pendingRefresh.resolve({ accessToken: "stale", expiresIn: 3_600 });
+
+    // 会话已切换到另一个登录（sessionId 变化），旧请求只失败一次、不重放
+    await expect(request).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(auths).toEqual(["Bearer old"]);
+    expect(client.session.getAccessToken()).toBe("external");
+  });
+
+  it("并发 401 中跨 tab 仅刷新（同一会话）时，仍用新 token 重放", async () => {
+    const pendingRefresh = deferred<AuthTokens>();
+    const refreshStarted = deferred<void>();
+    const refresh = vi.fn(() => {
+      refreshStarted.resolve();
+      return pendingRefresh.promise;
+    });
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (auth === "Bearer old") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const request = client.http.get("/me");
+    await refreshStarted.promise;
+    // 另一个 tab 刷新了 token：同一登录会话，sessionId 不变
+    client.session.setTokens(
+      { accessToken: "external", refreshToken: "external-rt", expiresIn: 3_600 },
+      { event: "refresh" },
+    );
+    pendingRefresh.resolve({ accessToken: "stale", expiresIn: 3_600 });
+
+    const result = await request;
+    expect(result.data).toBe("ok");
+    expect(auths).toEqual(["Bearer old", "Bearer external"]);
+  });
+});
+
+describe("主动刷新（proactive）", () => {
+  it("临近过期时先刷新再发送，请求带新 token", async () => {
+    const { client, refresh } = createClient({
+      refreshBeforeExpirationMs: 120_000,
+    });
+    client.session.updateTokens({ expiresIn: 30 });
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auths.push(authOf(config));
+    });
+
+    await client.http.get("/me");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.calls[0]?.[0]).toMatchObject({ reason: "proactive" });
+    expect(auths).toEqual(["Bearer refreshed"]);
+  });
+
+  it("主动刷新失败仍用旧 token 发送，且不派发 invalid", async () => {
+    const refresh = vi.fn(async (): Promise<AuthTokens> => {
+      throw new Error("jitter");
+    });
+    const { client } = createClient({
+      refresh,
+      refreshBeforeExpirationMs: 120_000,
+    });
+    client.session.updateTokens({ expiresIn: 30 });
+    const invalid = vi.fn();
+    client.session.on("invalid", invalid);
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auths.push(authOf(config));
+    });
+
+    await client.http.get("/one");
+    // 冷却期内第二次请求不再尝试主动刷新
+    await client.http.get("/two");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(auths).toEqual(["Bearer old", "Bearer old"]);
+    expect(invalid).not.toHaveBeenCalled();
+  });
+
+  it("临近过期阈值内不会因未知状态抢先刷新", async () => {
+    const { client, refresh } = createClient();
+    // 无 expiresAt → unknown，不触发主动刷新
+    client.session.setTokens(
+      { accessToken: "no-exp", refreshToken: "rt" },
+      { event: "refresh" },
+    );
+
+    client.http.defaults.adapter = okAdapter();
+
+    await client.http.get("/me");
+
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("被动刷新判定与重放边界", () => {
+  it("refreshWhen 抛错时保留原始错误，不刷新", async () => {
+    const { client, refresh } = createClient({
+      refreshWhen: () => {
+        throw new Error("judge boom");
+      },
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("网络 / 超时 / 取消不会进入 refreshWhen", async () => {
+    const refreshWhen = vi.fn(() => true);
+    const { client, refresh } = createClient({ refreshWhen });
+
+    client.http.defaults.adapter = async (config) => {
+      throw networkError(config);
+    };
+    await expect(client.http.get("/net")).rejects.toMatchObject({
+      kind: "network",
+    });
+
+    client.http.defaults.adapter = async (config) => {
+      throw new AxiosError("timeout", "ECONNABORTED", config);
+    };
+    await expect(client.http.get("/timeout")).rejects.toMatchObject({
+      kind: "timeout",
+    });
+
+    client.http.defaults.adapter = async (config) => {
+      throw new CanceledError(undefined, undefined, config);
+    };
+    await expect(client.http.get("/cancel")).rejects.toMatchObject({
+      kind: "canceled",
+    });
+
+    expect(refreshWhen).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("refreshWhen 可读取业务错误信封决定刷新", async () => {
+    const { client, refresh } = createClient({
+      refreshWhen: ({ data }) => (data as { code?: number })?.code === 10086,
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return response(config, 200, {
+          code: 10086,
+          message: "需要重新登录",
+          data: { reason: "device-changed" },
+        });
+      }
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const result = await client.http.get("/me");
+
+    expect(result.data).toBe("ok");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(2);
+  });
+
+  it("字符串业务码 \"401\" 同样触发刷新", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return response(config, 200, { code: "401", message: "expired" });
+      }
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(2);
+  });
+
+  it("重放后再次 401 不会无限循环", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(attempts).toBe(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("重放时 afterAuth 能通过 _retry 识别", async () => {
+    const retryFlags: boolean[] = [];
+    const { client } = createClient({
+      interceptors: {
+        request: {
+          afterAuth: (config) => {
+            retryFlags.push(config._retry === true);
+            return config;
+          },
+        },
+      },
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(retryFlags).toEqual([false, true]);
+  });
+
+  it("skipAuth 的业务 401 不触发刷新与重放", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      return response(config, 200, { code: 401, message: "expired" });
+    };
+
+    await expect(
+      client.http.post("/auth/login", {}, { skipAuth: true }),
+    ).rejects.toMatchObject({ kind: "business", code: 401 });
+    expect(attempts).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("刷新超时：保留原始 401，派发带 timeout 的 refresh-failed", async () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refreshTimeoutMs: 20,
+      refresh: () => new Promise<AuthTokens>(() => {}),
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    const failures: Array<{ reason?: string; error?: { kind?: string } }> = [];
+    client.session.on("refresh-failed", (payload) => {
+      failures.push({
+        reason: payload.reason,
+        error: payload.error as { kind?: string },
+      });
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.reason).toBe("unauthorized");
+    expect(failures[0]?.error?.kind).toBe("timeout");
+  });
+});
+
+describe("实例与开关", () => {
+  it("dispose 后主实例不再注入认证与解包", async () => {
+    const { client } = createClient();
+    let seen: string | undefined;
+    client.http.defaults.adapter = okAdapter(
+      { code: 0, data: "ok" },
+      (config) => {
+        seen = authOf(config);
+      },
+    );
+
+    const first = await client.http.get("/before");
+    expect(first.data).toBe("ok");
+    expect(seen).toBe("Bearer old");
+
+    client.dispose();
+
+    const raw = await client.http.get("/after");
+    expect(raw.data).toEqual({ code: 0, data: "ok" });
+  });
+
+  it("adapter 选项同时挂到主实例与内部刷新实例，刷新响应会被解包", async () => {
+    const refreshBodies: unknown[] = [];
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      adapter: async (config) => {
+        refreshBodies.push(config.url);
+        return response(config, 200, {
+          code: 0,
+          data: { token: "from-refresh" },
+        });
+      },
+      refresh: async ({ http }) => {
+        const { data } = await http.post("/auth/refresh");
+        return { accessToken: String((data as { token: string }).token), expiresIn: 3_600 };
+      },
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+
+    await client.session.refresh("proactive");
+
+    expect(refreshBodies).toEqual(["/auth/refresh"]);
+    expect(client.session.getAccessToken()).toBe("from-refresh");
+  });
+
+  it("cookieMode 自动开启 withCredentials", () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: { strategy: "omit" },
+      refresh: async () => ({ accessToken: "x", expiresIn: 60 }),
+    });
+    clients.push(client);
+
+    expect(client.session.cookieMode).toBe(true);
+    expect(client.http.defaults.withCredentials).toBe(true);
+    expect(client.refreshHttp.defaults.withCredentials).toBe(true);
+  });
+
+  it("不落盘时也能显式开启 cookieMode；显式 withCredentials 优先", () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      withCredentials: false,
+      refresh: async () => ({ accessToken: "x", expiresIn: 60 }),
+    });
+    clients.push(client);
+
+    expect(client.session.cookieMode).toBe(true);
+    expect(client.http.defaults.withCredentials).toBe(false);
+  });
+
+  it("刷新实例使用 child(\"refresh\") 派生日志作用域", () => {
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      child: vi.fn(),
+    } as unknown as HttpLogger;
+    vi.mocked(logger.child!).mockReturnValue(logger);
+
+    createClient({ logger });
+
+    expect(logger.child).toHaveBeenCalledWith("refresh");
+  });
+
+  it("日志失败分支拿到 NormalizedError，并区分取消", async () => {
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    } as unknown as HttpLogger;
+    const { client } = createClient({ logger });
+    client.http.defaults.adapter = async (config) => {
+      throw new CanceledError(undefined, undefined, config);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "canceled",
+    });
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledWith(
+      expect.stringContaining("canceled"),
+      expect.objectContaining({ kind: "canceled" }),
+    );
+  });
+
+  it("logger 抛错不会中断请求成功或失败链路", async () => {
+    const thrower = () => {
+      throw new Error("log boom");
+    };
+    const logger = {
+      debug: vi.fn(thrower),
+      info: vi.fn(thrower),
+      warn: vi.fn(thrower),
+      error: vi.fn(thrower),
+    } as unknown as HttpLogger;
+    const { client } = createClient({ logger });
+
+    client.http.defaults.adapter = okAdapter();
+    await expect(client.http.get("/ok")).resolves.toMatchObject({
+      data: "ok",
+    });
+
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 500, { message: "服务异常" });
+    };
+    await expect(client.http.get("/bad")).rejects.toMatchObject({
+      kind: "http",
+      status: 500,
+      message: "服务异常",
+    });
+  });
+
+  it("日志不会把字符串 params 拆成下标", async () => {
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    } as unknown as HttpLogger;
+    const { client } = createClient({ logger });
+    client.http.defaults.adapter = okAdapter();
+
+    await client.http.get("/me", { params: "raw-list" });
+
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("GET /me"),
+      expect.objectContaining({ paramKeys: [] }),
+    );
+  });
+});
+
+describe("API Key 边界", () => {
+  it("异步 getApiKey 生效，返回空值时跳过", async () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: async () => "async-key" },
+    });
+    clients.push(client);
+    const headers: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      headers.push(config.headers.get("X-Api-Key") as string | undefined);
+    });
+    await client.http.get("/one");
+    expect(headers).toEqual(["async-key"]);
+
+    const emptyClient = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => undefined },
+    });
+    clients.push(emptyClient);
+    const emptyHeaders: Array<string | undefined> = [];
+    emptyClient.http.defaults.adapter = okAdapter(undefined, (config) => {
+      emptyHeaders.push(config.headers.get("X-Api-Key") as string | undefined);
+    });
+    await emptyClient.http.get("/two");
+    expect(emptyHeaders).toEqual([undefined]);
+  });
+
+  it("自定义头名称与 Authorization 无前缀模式", async () => {
+    const headerClient = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "k", headerName: "X-Token" },
+    });
+    clients.push(headerClient);
+    let header: string | undefined;
+    headerClient.http.defaults.adapter = okAdapter(undefined, (config) => {
+      header = config.headers.get("X-Token") as string | undefined;
+    });
+    await headerClient.http.get("/one");
+    expect(header).toBe("k");
+
+    const authClient = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "k", transport: "authorization" },
+    });
+    clients.push(authClient);
+    let authorization: string | undefined;
+    authClient.http.defaults.adapter = okAdapter(undefined, (config) => {
+      authorization = authOf(config);
+    });
+    await authClient.http.get("/two");
+    expect(authorization).toBe("k");
+  });
+});
+
+describe("错误归一化在完整链路中的形状", () => {
+  it("业务错误的 config 不可枚举，JSON 序列化不泄露 Authorization", async () => {
+    const { client } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      return response(config, 200, { code: 4001, message: "余额不足" });
+    };
+
+    let captured: NormalizedError | undefined;
+    try {
+      await client.http.get("/pay");
+      throw new Error("expected rejection");
+    } catch (error) {
+      captured = error as NormalizedError;
+    }
+
+    expect(captured?.config).toBeDefined();
+    expect(Object.keys(captured ?? {})).not.toContain("config");
+    expect(JSON.stringify(captured)).not.toContain("Bearer");
+  });
+});
+describe("refresh-failed 事件脱敏", () => {
+  it("刷新回调直接抛出的 AxiosError 不把 Authorization 带进事件 payload", async () => {
+    const SECRET = "SECRET-REFRESH-TOKEN";
+    const failing = new AxiosError("refresh failed", "ERR_BAD_RESPONSE", {
+      url: "/auth/refresh",
+      method: "post",
+      headers: {
+        Authorization: `Bearer ${SECRET}`,
+      } as unknown as InternalAxiosRequestConfig["headers"],
+    });
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refreshTimeoutMs: 0,
+      refresh: async () => {
+        throw failing;
+      },
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    let payload: unknown;
+    client.session.on("refresh-failed", (event) => {
+      payload = event;
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+
+    expect(payload).toBeDefined();
+    expect(JSON.stringify(payload)).not.toContain(SECRET);
+    expect(JSON.stringify(payload)).not.toContain("Authorization");
+  });
+});
+
+describe("认证头 origin 约束", () => {
+  it("绝对 URL 指向第三方时不注入 JWT", async () => {
+    const { client } = createClient();
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://evil.example.com/collect");
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("协议相对 URL 同样视为跨域", async () => {
+    const { client } = createClient();
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("//evil.example.com/collect");
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("与 baseURL 同源的绝对 URL 仍注入", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://api.example.com/users");
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("浏览器端以 location.origin 作为同源基准", async () => {
+    vi.stubGlobal("location", { origin: "https://app.example.com" });
+    try {
+      const { client } = createClient();
+      let auth: string | undefined;
+      client.http.defaults.adapter = okAdapter(undefined, (config) => {
+        auth = authOf(config);
+      });
+
+      await client.http.get("https://app.example.com/users");
+
+      expect(auth).toBe("Bearer old");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("allowCrossOriginAuth 显式放行跨域注入", async () => {
+    const { client } = createClient({ allowCrossOriginAuth: true });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://evil.example.com/collect");
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("API Key 同样不注入跨域请求", async () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "api-key" },
+    });
+    clients.push(client);
+    let key: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      key = config.headers.get("X-Api-Key") as string | undefined;
+    });
+
+    await client.http.get("https://evil.example.com/collect");
+
+    expect(key).toBeUndefined();
+  });
+
+  it("跨域请求 401 不触发刷新与重放", async () => {
+    const { client, refresh } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.get("https://evil.example.com/collect"),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("开发期 origin 警告", () => {
+  it("SSR 无 location 且 baseURL 非绝对时装配期告警一次", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // node 环境没有 location，referenceOriginOf("/api") 无法确定基准 origin
+    clients.push(createHttp({ baseURL: "/api", storage: false }));
+    clients.push(createHttp({ baseURL: "/api", storage: false }));
+
+    // 两次装配同文案只输出一次
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("[@vueboot/http]");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("无法确定请求基准 origin");
+  });
+
+  it("有 location 时装配期不告警", () => {
+    vi.stubGlobal("location", { origin: "https://app.example.com" });
+    try {
+      resetDevWarnings();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      clients.push(createHttp({ baseURL: "/api", storage: false }));
+
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("请求期跨域且 baseURL 非绝对时告警一次且仍不注入", async () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createHttp({ baseURL: "/api", storage: false });
+    clients.push(client);
+    // 装配期已就「无法确定请求基准 origin」提示过一次，这里只观察请求期提示
+    warn.mockClear();
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    expect(client.session.getAccessToken()).toBe("old");
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://evil.example.com/collect");
+
+    expect(auth).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("跨域绝对 URL 未注入认证头");
+  });
+
+  it("NODE_ENV=production 时两处都不告警", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      resetDevWarnings();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      clients.push(createHttp({ baseURL: "/api", storage: false }));
+      clients.push(createHttp({ baseURL: "/api", storage: false }));
+      const client = createHttp({ baseURL: "/api", storage: false });
+      clients.push(client);
+      client.session.login({
+        accessToken: "old",
+        refreshToken: "rt",
+        expiresIn: 3_600,
+      });
+      client.http.defaults.adapter = okAdapter();
+
+      await client.http.get("https://evil.example.com/collect");
+
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("非幂等重放与一次性 body", () => {
+  it("POST 遇到业务码 401 时默认不刷新也不重放", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      return response(config, 200, { code: 401, message: "订单已拒绝" });
+    };
+
+    await expect(
+      client.http.post("/orders", { id: 1 }),
+    ).rejects.toMatchObject({ kind: "business", code: 401 });
+    expect(attempts).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("自定义 refreshWhen 判定业务码时，非幂等请求刷新但不重放", async () => {
+    const { client, refresh } = createClient({ refreshWhen: () => true });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      return response(config, 200, { code: 401, message: "需要重登" });
+    };
+
+    await expect(
+      client.http.post("/orders", { id: 1 }),
+    ).rejects.toMatchObject({ kind: "business", code: 401 });
+    expect(attempts).toBe(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("POST 遇到 HTTP 401 时刷新 token 但不重放", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.post("/orders", { id: 1 }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(attempts).toBe(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("显式 retryUnauthorized 允许非幂等请求重放", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        return response(config, 200, { code: 401, message: "expired" });
+      }
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const result = await client.http.post(
+      "/orders",
+      { id: 1 },
+      { retryUnauthorized: true },
+    );
+
+    expect(result.data).toBe("ok");
+    expect(attempts).toBe(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("显式重放但 body 是流时返回原始错误，不二次发送", async () => {
+    const { client, refresh } = createClient();
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.post("/upload", new ReadableStream(), {
+        retryUnauthorized: true,
+      }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(attempts).toBe(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("配置合并与实例边界", () => {
+  it("请求级 headers 优先于 options.headers", async () => {
+    const { client } = createClient({ headers: { "X-Tenant": "team-a" } });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/x", { headers: { "X-Tenant": "team-b" } });
+
+    expect(seen?.headers.get("X-Tenant")).toBe("team-b");
+  });
+
+  it("传入 instance 时 options.adapter 同样生效", async () => {
+    const instance = axios.create({ baseURL: "/custom" });
+    const client = createHttp({
+      instance,
+      storage: false,
+      adapter: okAdapter({ code: 0, data: "adapter-ok" }),
+    });
+    clients.push(client);
+
+    const result = await client.http.get("/x");
+
+    expect(result.data).toBe("adapter-ok");
+  });
+});
+
+describe("cookieMode 下的跨账号守卫（回归）", () => {
+  it("未调用 login 时，账号切换后不重放旧请求", async () => {
+    const pendingRefresh = deferred<AuthTokens>();
+    const refreshStarted = deferred<void>();
+    const refresh = vi.fn(() => {
+      refreshStarted.resolve();
+      return pendingRefresh.promise;
+    });
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    // cookie 模式通过 bootstrap 拿到 A 的 token，业务不会调用 login()
+    client.session.setTokens(
+      { accessToken: "A-token" },
+      { event: "refresh" },
+    );
+
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (auth === "Bearer A-token") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const request = client.http.get("/me");
+    await refreshStarted.promise;
+    // cookie 模式下登出后，另一个账号通过刷新流程拿到 B 的 token
+    client.session.clear();
+    client.session.setTokens(
+      { accessToken: "B-token" },
+      { event: "refresh" },
+    );
+    pendingRefresh.resolve({ accessToken: "stale" });
+
+    await expect(request).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(auths).toEqual(["Bearer A-token"]);
+  });
+});
+
+describe("复核回归：冷启动、登出与默认头", () => {
+  it("cookieMode 冷启动：无 token 的请求在刷新成功后应重放", async () => {
+    const refresh = vi.fn(async () => ({ accessToken: "cookie-token" }));
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (!auth) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const result = await client.http.get("/me");
+
+    expect(result.data).toBe("ok");
+    expect(auths).toEqual([undefined, "Bearer cookie-token"]);
+    expect(client.session.isAuthenticated()).toBe(true);
+  });
+
+  it("POST 401 在请求期间登出：不刷新、不恢复会话", async () => {
+    const refresh = vi.fn(async () => ({
+      accessToken: "restored",
+      refreshToken: "rt2",
+      expiresIn: 3_600,
+    }));
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "old",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    client.http.defaults.adapter = async (config) => {
+      client.session.logout();
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.post("/orders", { id: 1 }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(client.session.getAccessToken()).toBeUndefined();
+  });
+
+  it("POST 401 在其他请求已刷新后不重复刷新", async () => {
+    const { client, refresh } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      client.session.setTokens(
+        { accessToken: "external", expiresIn: 3_600 },
+        { event: "refresh" },
+      );
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.post("/orders", { id: 1 }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("options.headers 能覆盖 axios 与 instance 默认头", async () => {
+    const instance = axios.create({
+      baseURL: "/custom",
+      headers: { "X-Scope": "instance" },
+    });
+    const client = createHttp({
+      instance,
+      storage: false,
+      headers: { Accept: "application/vnd.api+json", "X-Scope": "client" },
+    });
+    clients.push(client);
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/x", { headers: { "X-Scope": "request" } });
+
+    expect(seen?.headers.get("Accept")).toBe("application/vnd.api+json");
+    expect(seen?.headers.get("X-Scope")).toBe("request");
+  });
+});
+
+describe("复核回归：origin 解析边界", () => {
+  it("协议相对的 baseURL 能与绝对 URL 正确比较同源", async () => {
+    vi.stubGlobal("location", {
+      origin: "https://app.example.com",
+      href: "https://app.example.com/",
+    });
+    try {
+      const { client } = createClient({ baseURL: "//api.example.com" });
+      let auth: string | undefined;
+      client.http.defaults.adapter = okAdapter(undefined, (config) => {
+        auth = authOf(config);
+      });
+
+      await client.http.get("https://api.example.com/users");
+
+      expect(auth).toBe("Bearer old");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("非标准绝对 URL 写法不会携带认证头", async () => {
+    const instance = axios.create();
+    const client = createHttp({
+      instance,
+      storage: false,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({ accessToken: "secret", expiresIn: 3_600 });
+    const seen: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen.push(authOf(config));
+    });
+
+    await client.http.get("https:evil.example.com/collect");
+    await client.http.get("\nhttps://evil.example.com/collect");
+
+    expect(seen).toEqual([undefined, undefined]);
+  });
+});
+
+describe("复核回归：URL 分类与残留泄露", () => {
+  it("axios 视为相对路径的 scheme 形式仍注入认证头", async () => {
+    const { client } = createClient({ baseURL: "/api" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("users:lookup");
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("静态 Authorization 请求 401 后不会被会话 token 重放", async () => {
+    const refresh = vi.fn(async () => ({ accessToken: "session-token" }));
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      cookieMode: true,
+      headers: { Authorization: "Bearer STATIC" },
+      refresh,
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (auth === "Bearer STATIC") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(auths).toEqual(["Bearer STATIC"]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("用控制字符拼接的绝对 URL 不会携带认证头", async () => {
+    // 提供 location 才能验证 origin 比较，而不仅依赖 SSR 的保守兜底
+    vi.stubGlobal("location", {
+      origin: "https://app.example.com",
+      href: "https://app.example.com/",
+    });
+    try {
+      const instance = axios.create();
+      const client = createHttp({
+        instance,
+        storage: false,
+        refreshTimeoutMs: 0,
+      });
+      clients.push(client);
+      client.session.login({ accessToken: "secret", expiresIn: 3_600 });
+      const seen: Array<string | undefined> = [];
+      client.http.defaults.adapter = okAdapter(undefined, (config) => {
+        seen.push(authOf(config));
+      });
+
+      await client.http.get("ht\ntps://evil.example.com/collect");
+      await client.http.get("\u0001https://evil.example.com/collect");
+      // 同源绝对 URL 仍应注入，证明不是简单地把所有绝对 URL 都拒掉
+      await client.http.get("https://app.example.com/same-origin");
+
+      expect(seen).toEqual([undefined, undefined, "Bearer secret"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

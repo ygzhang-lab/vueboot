@@ -1,0 +1,58 @@
+{
+  "name": "@vueboot/http",
+  "version": "0.3.0",
+  "description": "开箱即用的状态化 Axios HTTP 客户端：JWT、刷新编排、持久化、解包与错误归一化",
+  "keywords": [
+    "vue",
+    "vue3",
+    "axios",
+    "http",
+    "jwt",
+    "token-refresh",
+    "session",
+    "interceptor",
+    "typescript"
+  ],
+  "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/http#readme",
+  "bugs": {
+    "url": "https://github.com/ygzhang-lab/vueboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygzhang-lab/vueboot.git",
+    "directory": "packages/http"
+  },
+  "author": "ygzhang-lab",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm -w test && pnpm typecheck && pnpm build"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "peerDependencies": {
+    "axios": "^1.7.0"
+  }
+}

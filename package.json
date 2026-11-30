@@ -1,0 +1,50 @@
+{
+  "name": "vueboot-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vue 3 基础能力库：HTTP 客户端、事件总线、Composables 与数据映射",
+  "keywords": [
+    "vue",
+    "vue3",
+    "monorepo",
+    "pnpm",
+    "typescript",
+    "http",
+    "event-bus",
+    "composables"
+  ],
+  "homepage": "https://github.com/ygzhang-lab/vueboot#readme",
+  "bugs": {
+    "url": "https://github.com/ygzhang-lab/vueboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygzhang-lab/vueboot.git"
+  },
+  "author": "ygzhang-lab",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "typecheck": "pnpm -r --filter \"./packages/*\" run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "pnpm -r --filter \"./packages/*\" run build",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "pnpm test && pnpm typecheck && pnpm build && pnpm -r --filter \"./packages/*\" --workspace-concurrency=1 publish --access public --registry https://registry.npmjs.org/"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.1.0",
+    "@types/node": "^22.20.5",
+    "@vueuse/core": "^15.0.0",
+    "axios": "^1.21.0",
+    "tsup": "^8.5.0",
+    "typescript": "~5.8.3",
+    "vitest": "^5.0.5",
+    "vue": "^3.5.21"
+  }
+}

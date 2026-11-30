@@ -1,0 +1,58 @@
+# AGENTS.md — VueBoot
+
+pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清晰。
+
+## 结构
+
+| 包 | 目录 | 依赖 | 文档 |
+| --- | --- | --- | --- |
+| `@vueboot/http` | `packages/http` | axios | [README](packages/http/README.md) · [AGENTS](packages/http/AGENTS.md) |
+| `@vueboot/event` | `packages/event` | vue | [README](packages/event/README.md) · [AGENTS](packages/event/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue + @vueuse/core | [README](packages/composables/README.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper` | `packages/mapper` | 无 | [README](packages/mapper/README.md) · [AGENTS](packages/mapper/AGENTS.md) |
+
+每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
+
+## 硬约束
+
+1. **包之间不互相 import**；每个包必须可独立安装、独立 tree-shake。
+2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue + @vueuse/core，mapper → 无。
+3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
+4. **ESM only**：不产出 CJS，不引入 Node 内置模块。
+5. **DOM/SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` / `Blob` 前必须守卫。
+6. **文档分工**：包 README 面向使用者；AGENTS 面向协作者（不变量、测试、发布）。
+
+## 测试
+
+- 根目录执行 `pnpm test`；Vitest node 环境，无 jsdom。
+- 测试使用相对导入（`../index` / `../user-agent`），不要依赖 `@` 别名。
+- event 测试使用自定义渲染器；composables 的模块级单例需在 `finally` 还原。
+- 单例（session / UA / environment / active EventManager）在 `--no-isolate` 下会串用。
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+## 版本 / 发布
+
+- Changesets `fixed`：四包共用版本号，任一条 changeset 会把四包一起升到同一版本。
+- 改动后 `pnpm changeset`。发布流程：
+  1. `pnpm changeset status` 确认版本级别与受影响包；
+  2. `pnpm version-packages` 写入版本号并生成 CHANGELOG；
+  3. 提交版本变更，确保 `git status` 干净（`publish` 默认做 git 检查）；
+  4. `npm login --registry https://registry.npmjs.org/`（本机 npm registry 已指向 npmjs；
+     若被 npmmirror 覆盖需重新登录）；
+  5. `pnpm release`：test → typecheck → build → 按包串行 `--fail-fast` publish。
+- 四个包的 `prepublishOnly` 统一为 `pnpm -w test && pnpm typecheck && pnpm build`，
+  即使误用单包 `pnpm publish` 也会先跑测试与类型检查。
+- 当前阶段手动发布，暂未配置 CI。
+- 发布目标是 npmjs（四个包的 `publishConfig.registry` 已固定）。
+- 许可证 `MIT`，与仓库根目录 `LICENSE` 保持一致；修改时同步四个包的 `package.json`,
+  以及 `packages/*/LICENSE`（npm 只收集包目录内的许可证文件）。
+- 四个包的入口元数据保持一致：`main` 统一指向 `./dist/index.js`（供忽略 `exports` 的旧解析器
+  落到确定入口），`exports` 里每个子路径都要同时给 `types` 与 `import` / `default`。
+  `@vueboot/event` 另有 `./core` 无 Vue 入口；`@vueboot/composables` 另有 `./user-agent`、
+  `./orientation`。新增或调整子路径后必须 `pnpm build` 并确认对应 `dist/*.js` 与
+  `dist/*.d.ts` 都已产出。

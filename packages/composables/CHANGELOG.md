@@ -1,0 +1,52 @@
+# @vueboot/composables
+
+## 0.3.0
+
+### Patch Changes
+
+- 495aa05: `useEnvironment` 初始化健壮性：首次初始化失败时回滚环境状态并允许下次重试（不再永久抛错）；首次初始化补读一次视口，避免在隐藏容器 / 预渲染场景一直停留在 0；首次初始化之后再调用 `setupEnvironment()` 会在 dev 下给出警告。初始化失败回滚时还会删除本次由 `useStorage` 写下的默认主题值（只有初始化前不存在的 key 才删，已有用户主题值保持原样）；存储访问带 `canUseDOM` + `try/catch` 守卫。
+- f54e70d: 关闭 esbuild / tsup 的 sourcemap 输出：四个包的 `dist` 不再附带 `*.js.map`，构建产物不包含任何源码映射或源码文本
+  （此前仅去掉 `sourcesContent`，仍会发布行列映射文件）。包体积与发布内容随之收敛。
+- f54e70d: 补齐 `main` 字段（指向 `./dist/index.js`）：让忽略 `exports` 的旧解析器（webpack 4、
+  旧 Jest resolver）落到确定入口，而不是报 "Cannot find module"。
+
+## 0.2.0
+
+### Minor Changes
+
+- 4522306: 安全与生命周期修复：
+  
+  - `useEnvironment` 的环境 watcher 改用 detached `effectScope`，在组件 `setup()` 中首次调用后，
+    组件卸载（路由切换 / `v-if` / HMR）不会再冻结 `<html>` 上的主题与方向属性
+  - `readUserAgentSnapshot()` 要求 `window` + `document` 同时存在；Node 21+ / Deno / Bun
+    自带 `navigator` 时 SSR 返回空快照，不再把 `Node.js/22` 判成桌面浏览器
+  - 经典 Opera 正则改为有界匹配，消除重复 `Opera` 长输入上的二次回溯
+  - `resize` / `visualViewport.resize` 改用 `requestAnimationFrame` 合帧（无 rAF 时回退
+    `setTimeout`）；120ms 延迟补读只保留给 `orientationchange` / `pageshow`
+  - `resolveOrientation` 在没有任何可用读数时返回 `source: "fallback"`，不再冒充 `viewport`
+  - 未知 UA（`curl` / `Node.js/22` / 爬虫等）不再被判为桌面：`isDesktop` 仅在平台
+    可识别且非移动 / 平板时为 true，`isMobile` / `isTablet` / `isDesktop` 可能全为 false
+  - 视口为 0（预渲染、隐藏容器、首帧）时 `width` / `height` 保持 0，不再回退到
+    `screen` 物理尺寸
+  - 主题 storage key 与第三方亮色 / 暗色 class 改为可配置：
+    `setupEnvironment({ storageKey, lightClass, darkClass })`。
+    默认 key 改为 `vueboot-color-mode`；默认只维护 `.light` / `.dark`，不再写
+    `.van-theme-dark` 等第三方 class
+  - `prepublishOnly` 增加仓库测试、包级 typecheck 与构建
+  
+  ### 迁移提示
+  
+  - `orientationSource` 联合类型新增 `"fallback"`；穷举判断需要补分支
+  - 未知 UA / 平台无法识别时 `isDesktop` 现在为 `false`。把 `isDesktop` 当作
+    “非移动端”else 分支的代码，需要显式处理三者为 false 的未知状态
+  - 视口不可读时 `width` / `height` 为 0；需要估算设备尺寸的场景请直接用
+    `window.screen`，不要依赖本 composable
+  - SSR / Node 环境下 `useUserAgent()` 现在返回空快照（`isDesktop` 等为 false / null）；
+    服务端按请求 UA 判断请显式调用 `parseUserAgent({ userAgent })`
+  - 主题默认 storage key 从 `h5.color-mode` 变为 `vueboot-color-mode`；
+    需要保留用户已保存的旧偏好时传 `setupEnvironment({ storageKey: "h5.color-mode" })`
+  - Vant 4 等依赖第三方亮色 / 暗色 class 的项目需要显式配置
+    `setupEnvironment({ lightClass: "van-theme-light", darkClass: "van-theme-dark" })`；
+    默认不再写这些 class
+  - 主题配置只在首次 `useEnvironment()` / `setupEnvironment()` 时生效；
+    请在应用入口先调用 `setupEnvironment(options)`

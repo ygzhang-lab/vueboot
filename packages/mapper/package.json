@@ -1,0 +1,53 @@
+{
+  "name": "@vueboot/mapper",
+  "version": "0.3.0",
+  "description": "零依赖纯函数取值与实体映射：候选键、类型回退、原型链安全、错误聚合",
+  "keywords": [
+    "typescript",
+    "mapper",
+    "data-mapping",
+    "api",
+    "normalization",
+    "schema",
+    "zero-dependency"
+  ],
+  "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/mapper#readme",
+  "bugs": {
+    "url": "https://github.com/ygzhang-lab/vueboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygzhang-lab/vueboot.git",
+    "directory": "packages/mapper"
+  },
+  "author": "ygzhang-lab",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm -w test && pnpm typecheck && pnpm build"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

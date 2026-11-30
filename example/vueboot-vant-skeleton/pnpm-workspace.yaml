@@ -1,0 +1,14 @@
+# 独立示例项目：作为自己的 workspace 根，避免被仓库根目录的 workspace 收编。
+# 依赖仍然从 npm 安装（@vueboot/* 为已发布的 0.2.x），不会软链到本地 packages。
+packages: []
+
+# Vite 依赖 esbuild，需要允许其安装期构建脚本。
+allowBuilds:
+  esbuild: true
+
+# @vueboot 0.2.0 发布时间较近，跳过最小发布年龄检查。
+minimumReleaseAgeExclude:
+  - '@vueboot/composables@0.2.0'
+  - '@vueboot/event@0.2.0'
+  - '@vueboot/http@0.2.0'
+  - '@vueboot/mapper@0.2.0'

@@ -1,0 +1,160 @@
+:root {
+  color-scheme: light;
+
+  /* VueBoot 启动台配色：森林绿主色 + 墨色正文 + 琥珀强调 */
+  --vb-canvas: #f1f5f2;
+  --vb-surface: #ffffff;
+  --vb-ink: #14231c;
+  --vb-muted: #5d6f66;
+  --vb-line: #dde6e0;
+  --vb-primary: #0d6b4f;
+  --vb-primary-strong: #0d6b4f;
+  --vb-primary-soft: #dcefe6;
+  --vb-accent: #a8640a;
+  --vb-mono: "SFMono-Regular", "Cascadia Code", Consolas, "Liberation Mono", monospace;
+
+  /* 把 Vant 4 的主题变量接到同一套 token 上 */
+  --van-primary-color: var(--vb-primary);
+  --van-success-color: #15803d;
+  --van-danger-color: #b42318;
+  --van-text-color: var(--vb-ink);
+  --van-text-color-2: var(--vb-muted);
+  --van-background: var(--vb-canvas);
+  --van-background-2: var(--vb-surface);
+  --van-border-color: var(--vb-line);
+  --van-tabbar-item-active-color: var(--vb-primary);
+  --van-nav-bar-icon-color: var(--vb-primary);
+  --van-nav-bar-title-text-color: var(--vb-ink);
+  --van-nav-bar-background: transparent;
+}
+
+html.van-theme-dark {
+  color-scheme: dark;
+  --vb-canvas: #0d1712;
+  --vb-surface: #15231c;
+  --vb-ink: #e9f2ec;
+  --vb-muted: #95a89e;
+  --vb-line: #26362d;
+  --vb-primary: #5fd0a4;
+  --vb-primary-strong: #14805e;
+  --vb-primary-soft: #173c2e;
+  --vb-accent: #e3a94f;
+  /* 暗色下区分「文字用的亮绿」与「实心按钮的深绿」，保证白字对比度 */
+  --van-button-primary-background: var(--vb-primary-strong);
+  --van-button-primary-border-color: var(--vb-primary-strong);
+  --van-button-primary-color: #ffffff;
+  --van-text-color: var(--vb-ink);
+  --van-text-color-2: var(--vb-muted);
+  --van-background: var(--vb-canvas);
+  --van-background-2: var(--vb-surface);
+  --van-border-color: var(--vb-line);
+  --van-tabbar-background: var(--vb-surface);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(120% 70% at 50% -10%, var(--vb-primary-soft), transparent 62%),
+    var(--vb-canvas);
+  color: var(--vb-ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  width: 100%;
+  max-width: 560px;
+  min-height: 100dvh;
+  margin: 0 auto;
+}
+
+:focus-visible {
+  outline: 2px solid var(--vb-primary);
+  outline-offset: 2px;
+}
+
+code,
+time {
+  font-family: var(--vb-mono);
+}
+
+.vb-page {
+  padding: 8px 16px calc(84px + env(safe-area-inset-bottom));
+}
+
+.vb-panel {
+  padding: 16px;
+  margin-bottom: 14px;
+  background: var(--vb-surface);
+  border: 1px solid var(--vb-line);
+  border-radius: 18px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.panel-head span {
+  color: var(--vb-muted);
+  font-family: var(--vb-mono);
+  font-size: 11.5px;
+}
+
+.panel-action {
+  padding: 4px;
+  color: var(--vb-primary);
+  font-size: 12px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.panel-empty {
+  margin: 0;
+  color: var(--vb-muted);
+  font-size: 13px;
+}
+
+/* 底部导航在桌面端也保持在手机列宽内 */
+.van-tabbar--fixed {
+  right: 0;
+  left: 0;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  border-top: 1px solid var(--vb-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

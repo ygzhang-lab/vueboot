@@ -1,0 +1,925 @@
+/**
+ * Session —— 会话领域核心。
+ *
+ * 合并了状态、事件、持久化、过期调度、刷新编排与启动恢复：
+ * - token 的唯一数据源；业务层只通过本对象读写
+ * - 显式 restore() 完成水合、跨 tab 同步、过期调度与静默刷新
+ * - 刷新单飞 + 会话代际守卫：并发请求只刷新一次，旧会话结果不会覆盖新会话
+ * - 失败冷却按原因拆分：proactive 短冷却，unauthorized 使用常规冷却
+ * - 刷新失败只派发 invalid 事件，不自动登出（由业务决定跳转）
+ */
+import type {
+  AuthTokens,
+  RefreshReason,
+  SessionStorage,
+  TokenSnapshot,
+  TokenStatus,
+} from "./types";
+import { sanitizeErrorForPayload } from "./errors";
+
+/** refreshToken 自身状态；missing 表示当前策略下本地没有 refreshToken（如 cookie 模式） */
+export type RefreshTokenStatus =
+  | "missing"
+  | "valid"
+  | "expiring"
+  | "expired"
+  | "unknown";
+
+export interface SessionEventPayload {
+  type: SessionEventType;
+  snapshot: TokenSnapshot;
+  previous: TokenSnapshot | null;
+  /** 事件原因；refresh-failed 并发时可能是 "proactive+unauthorized" 这样的汇总值 */
+  reason?: string;
+  /** 仅 refresh-failed 事件携带 */
+  error?: unknown;
+}
+
+export type SessionEventType =
+  | "change"
+  | "hydrate"
+  | "login"
+  | "refresh"
+  | "expire"
+  | "invalid"
+  | "clear"
+  | "refresh-failed";
+
+export type RestoreStatus =
+  | "anonymous"
+  | "authenticated"
+  | "refreshed"
+  | "expired";
+
+/** 启动恢复过程中刷新尝试的结果 */
+export type RestoreRefresh =
+  /** token 可用，未尝试刷新 */
+  | "not-needed"
+  /** 需要刷新，但未配置 refresh 回调 */
+  | "no-handler"
+  /** 需要刷新，但本地没有 refreshToken（非 cookie 模式） */
+  | "no-token"
+  | "succeeded"
+  | "failed";
+
+export interface RestoreResult {
+  /**
+   * 身份恢复结果：
+   * - anonymous：没有任何 token
+   * - authenticated：有可用 token（含 expiring / unknown，或刷新失败但仍可用）
+   * - refreshed：启动刷新成功且结果可用
+   * - expired：有 token，但 accessToken 已不可用
+   */
+  status: RestoreStatus;
+  tokenStatus: TokenStatus;
+  /** 刷新尝试的结果；需要区分“刷新失败”与“token 不可用”时看这里 */
+  refresh: RestoreRefresh;
+  /** 等价于 session.isAuthenticated()，建议业务用它判断能否访问受保护页面 */
+  authenticated: boolean;
+  /** refresh 为 failed / no-handler / no-token 时的原始错误 */
+  error?: unknown;
+}
+
+export interface RestoreOptions {
+  /** cookie 模式：本地无 token 时也尝试一次刷新，用于按需探测会话 */
+  cookieProbe?: boolean;
+}
+
+export type SessionRefresh = (
+  refreshToken: string | undefined,
+  signal: AbortSignal,
+  reason: RefreshReason,
+) => Promise<AuthTokens>;
+
+export interface SessionOptions {
+  /** null / 省略表示不持久化（纯内存） */
+  storage?: SessionStorage | null;
+  refresh?: SessionRefresh;
+  /** refreshToken 只存在于 httpOnly cookie（strategy = 'omit'） */
+  cookieMode?: boolean;
+  /** 刷新超时，默认 10s；超时会 abort signal */
+  refreshTimeoutMs?: number;
+  /** unauthorized / bootstrap 失败冷却，默认 10s */
+  refreshCooldownMs?: number;
+  /** proactive 失败冷却，默认 3s；不阻塞 401 刷新 */
+  proactiveCooldownMs?: number;
+  /** getStatus / isExpiringSoon 的默认阈值，默认 60s */
+  expiringThresholdMs?: number;
+}
+
+type Listener = (payload: SessionEventPayload) => void;
+
+const EMPTY: TokenSnapshot = { tokenType: "Bearer", version: 0 };
+
+const DEFAULT_REFRESH_COOLDOWN_MS = 10_000;
+const DEFAULT_PROACTIVE_COOLDOWN_MS = 3_000;
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function normalizeExpiresAt(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return value;
+}
+
+function normalizeToken(value: unknown): string | undefined {
+  // 空字符串按「没有 token」处理，避免 Authorization: "Bearer "
+  return typeof value === "string" && value ? value : undefined;
+}
+
+function createSessionId(): string {
+  const cryptoRef = globalThis.crypto as
+    | { randomUUID?: () => string }
+    | undefined;
+  if (typeof cryptoRef?.randomUUID === "function") {
+    return cryptoRef.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function normalizeVersion(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : 0;
+}
+
+function normalizeSnapshot(raw: unknown): TokenSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const snapshot = raw as Partial<TokenSnapshot>;
+  const accessToken = normalizeToken(snapshot.accessToken);
+  const refreshToken = normalizeToken(snapshot.refreshToken);
+  if (!accessToken && !refreshToken) return null;
+  return {
+    accessToken,
+    refreshToken,
+    tokenType:
+      typeof snapshot.tokenType === "string" && snapshot.tokenType
+        ? snapshot.tokenType
+        : "Bearer",
+    expiresAt: normalizeExpiresAt(snapshot.expiresAt),
+    refreshExpiresAt: normalizeExpiresAt(snapshot.refreshExpiresAt),
+    sessionId:
+      typeof snapshot.sessionId === "string" && snapshot.sessionId
+        ? snapshot.sessionId
+        : undefined,
+    version: normalizeVersion(snapshot.version),
+  };
+}
+
+function refreshError(kind: "timeout" | "unknown", message: string): Error {
+  const error = new Error(message);
+  Object.assign(error, { kind });
+  return error;
+}
+
+export class Session {
+  private state: TokenSnapshot = { ...EMPTY };
+  private hydrated = false;
+  private hydratePromise: Promise<boolean> | null = null;
+  private inflight: Promise<TokenSnapshot> | null = null;
+  /** 当前 inflight 的所有参与原因：并发调用方可能来自 proactive / unauthorized / bootstrap */
+  private inflightReasons: Set<RefreshReason> | null = null;
+  private lastProactiveFailedAt = 0;
+  private lastAuthFailedAt = 0;
+  private expirationTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshController: AbortController | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** dispose 时主动结算 inflight，避免刷新实现忽略 abort 后请求永久挂起 */
+  private rejectInflightOnDispose: ((error: unknown) => void) | null = null;
+  private disposed = false;
+  private expiredEmitted = false;
+  private sideEffectsInstalled = false;
+  private readonly unsubscribers: Array<() => void> = [];
+  private readonly listeners = new Map<SessionEventType, Set<Listener>>();
+  private readonly storage: SessionStorage | null;
+  private readonly refreshImpl?: SessionRefresh;
+  private readonly refreshTimeoutMs: number;
+  private readonly refreshCooldownMs: number;
+  private readonly proactiveCooldownMs: number;
+  private readonly expiringThresholdMs: number;
+  /** refreshToken 只存在于 httpOnly cookie */
+  readonly cookieMode: boolean;
+
+  constructor(options: SessionOptions = {}) {
+    this.storage = options.storage ?? null;
+    this.refreshImpl = options.refresh;
+    this.cookieMode = options.cookieMode ?? false;
+    this.refreshTimeoutMs = options.refreshTimeoutMs ?? 10_000;
+    this.refreshCooldownMs =
+      options.refreshCooldownMs ?? DEFAULT_REFRESH_COOLDOWN_MS;
+    this.proactiveCooldownMs =
+      options.proactiveCooldownMs ?? DEFAULT_PROACTIVE_COOLDOWN_MS;
+    this.expiringThresholdMs = options.expiringThresholdMs ?? 60_000;
+  }
+
+  // ───────────────────────── 启动恢复 ─────────────────────────
+
+  /**
+   * 水合 + 安装副作用 + 按状态静默恢复。可重复调用。
+   * 不会抛出：存储 / 刷新失败都折算成 RestoreResult。
+   *
+   * `status` 只表示身份是否可用；刷新是否尝试/成功看 `refresh`，
+   * 判断能否访问受保护页面请用 `authenticated`（或 isAuthenticated()）。
+   */
+  async restore(options: RestoreOptions = {}): Promise<RestoreResult> {
+    // dispose 是终态：不再水合、不重新安装订阅
+    if (this.disposed) {
+      const tokenStatus = this.getStatus();
+      return {
+        status:
+          tokenStatus === "anonymous"
+            ? "anonymous"
+            : this.isAuthenticated()
+              ? "authenticated"
+              : "expired",
+        tokenStatus,
+        refresh: "not-needed",
+        authenticated: this.isAuthenticated(),
+      };
+    }
+    try {
+      await this.hydrate();
+    } catch {
+      /* 存储异常按未登录继续 */
+    }
+    this.installSideEffects();
+
+    const tokenStatus = this.getStatus();
+    if (tokenStatus === "anonymous") {
+      // 非 cookie 模式没有可探测的凭据；cookieProbe 才值得尝试刷新
+      if (!options.cookieProbe || !this.cookieMode) {
+        return {
+          status: "anonymous",
+          tokenStatus,
+          refresh: "not-needed",
+          authenticated: false,
+        };
+      }
+      return this.restoreWithRefresh();
+    }
+
+    if (tokenStatus === "valid") {
+      return {
+        status: "authenticated",
+        tokenStatus,
+        refresh: "not-needed",
+        authenticated: true,
+      };
+    }
+
+    // expiring / expired / unknown → 尝试静默刷新
+    return this.restoreWithRefresh();
+  }
+
+  /** 执行一次 bootstrap 刷新，并把结果拆成身份 + 刷新结果两个维度 */
+  private async restoreWithRefresh(): Promise<RestoreResult> {
+    const unavailable: RestoreRefresh | null = !this.refreshImpl
+      ? "no-handler"
+      : !this.cookieMode && !this.hasRefreshToken()
+        ? "no-token"
+        : null;
+
+    try {
+      await this.refresh("bootstrap");
+      const tokenStatus = this.getStatus();
+      const authenticated = this.isAuthenticated();
+      return {
+        // 刷新成功但后端给了已过期 token 时，身份仍然是不可用
+        status:
+          tokenStatus === "anonymous"
+            ? "anonymous"
+            : authenticated
+              ? "refreshed"
+              : "expired",
+        tokenStatus,
+        refresh: "succeeded",
+        authenticated,
+      };
+    } catch (error) {
+      const tokenStatus = this.getStatus();
+      const authenticated = this.isAuthenticated();
+      return {
+        // 刷新失败但 token 仍可用（如 expiring / unknown）→ 保持 authenticated
+        status:
+          tokenStatus === "anonymous"
+            ? "anonymous"
+            : authenticated
+              ? "authenticated"
+              : "expired",
+        tokenStatus,
+        refresh: unavailable ?? "failed",
+        authenticated,
+        // 失败原因同样脱敏，避免业务记录 RestoreResult 时泄露认证头
+        error: sanitizeErrorForPayload(error),
+      };
+    }
+  }
+
+  /** cookie 模式下按需探测会话；非 cookie 模式等价于 restore */
+  probe(): Promise<RestoreResult> {
+    return this.restore({ cookieProbe: true });
+  }
+
+  /** 从存储恢复；仅执行一次，失败后可重试 */
+  private hydrate(): Promise<boolean> {
+    if (this.hydrated) {
+      return Promise.resolve(
+        Boolean(this.state.accessToken || this.state.refreshToken),
+      );
+    }
+    if (!this.hydratePromise) {
+      this.hydratePromise = this.hydrateOnce().finally(() => {
+        this.hydratePromise = null;
+      });
+    }
+    return this.hydratePromise;
+  }
+
+  private async hydrateOnce(): Promise<boolean> {
+    const versionAtStart = this.state.version;
+    const raw = await Promise.resolve(this.storage?.read() ?? null);
+    // 慢存储读取期间可能已被 dispose，不能再覆盖状态或标记已水合
+    if (this.disposed) return false;
+    this.hydrated = true;
+    const normalized = normalizeSnapshot(raw);
+    if (!normalized) return false;
+
+    const previous = this.getSnapshot();
+    // 慢存储读取期间可能已经登录 / 刷新 / 收到跨 tab 新状态
+    if (
+      previous.version > versionAtStart &&
+      (previous.accessToken || previous.refreshToken) &&
+      normalized.version < previous.version
+    ) {
+      return false;
+    }
+    this.state = {
+      ...normalized,
+      // 旧版本快照可能没有 sessionId：水合时补发，后续请求才能绑定会话
+      sessionId: normalized.sessionId ?? createSessionId(),
+      version: Math.max(normalized.version, previous.version + 1),
+    };
+    this.expiredEmitted = false;
+    this.scheduleExpiration();
+    this.emit("hydrate", previous, "storage-restore");
+    return true;
+  }
+
+  private installSideEffects(): void {
+    if (this.disposed || this.sideEffectsInstalled) return;
+    this.sideEffectsInstalled = true;
+    const unsubscribe = this.storage?.subscribe?.((snapshot) => {
+      this.hydrateFromExternal(snapshot);
+    });
+    if (unsubscribe) this.unsubscribers.push(unsubscribe);
+    this.scheduleExpiration();
+  }
+
+  /** 从其他 tab 注入状态；version 守卫防止旧数据回退 */
+  private hydrateFromExternal(snapshot: TokenSnapshot | null): void {
+    if (snapshot === null) {
+      if (!this.state.accessToken && !this.state.refreshToken) return;
+      const previous = this.getSnapshot();
+      this.state = {
+        tokenType: this.state.tokenType ?? "Bearer",
+        version: this.nextVersion(),
+      };
+      this.expiredEmitted = false;
+      this.scheduleExpiration();
+      this.emit("clear", previous, "external-sync");
+      return;
+    }
+
+    const normalized = normalizeSnapshot(snapshot);
+    if (!normalized || normalized.version <= this.state.version) return;
+
+    const previous = this.getSnapshot();
+    this.state = {
+      ...normalized,
+      // 旧版本写出的快照可能没有 sessionId，本 tab 补发一个
+      sessionId: normalized.sessionId ?? createSessionId(),
+    };
+    this.expiredEmitted = false;
+    // 其他 tab 已拿到可用 token，本 tab 的失败冷却随之失效
+    this.resetCooldown();
+    this.scheduleExpiration();
+    const type: SessionEventType = previous.accessToken ? "refresh" : "login";
+    this.emit(type, previous, "external-sync");
+  }
+
+  // ───────────────────────── 业务入口 ─────────────────────────
+
+  /** 登录成功：业务完成 token 适配后按契约交进来 */
+  login(tokens: AuthTokens): TokenSnapshot {
+    return this.setTokens(tokens, { event: "login" });
+  }
+
+  /** 本地登出；是否调用退出接口由业务决定 */
+  logout(reason = "logout"): void {
+    this.clear(reason);
+  }
+
+  setTokens(
+    tokens: AuthTokens,
+    options: { event?: "login" | "refresh"; reason?: string } = {},
+  ): TokenSnapshot {
+    if (this.disposed) throw new Error("[session] disposed");
+    if (typeof tokens?.accessToken !== "string" || !tokens.accessToken) {
+      throw new Error("[session] accessToken is required");
+    }
+    const previous = this.getSnapshot();
+    const now = Date.now();
+    const rawExpiresAt =
+      typeof tokens.expiresAt === "number" && Number.isFinite(tokens.expiresAt)
+        ? tokens.expiresAt
+        : undefined;
+    const rawExpiresIn =
+      typeof tokens.expiresIn === "number" && Number.isFinite(tokens.expiresIn)
+        ? tokens.expiresIn
+        : undefined;
+    const expiresAt =
+      rawExpiresAt ??
+      (rawExpiresIn !== undefined
+        ? Math.floor(now / 1000) + rawExpiresIn
+        : undefined);
+
+    // refreshToken 过期时间与 refreshToken 成对维护：
+    // - 本次给了 refreshToken / refresh 过期信息 → 以本次为准；
+    // - 只给新 refreshToken 没给过期信息 → 过期时间置为未知（不沿用旧 token 的）
+    // - 两者都没给（accessToken 续期、不轮换 refreshToken）→ 保留旧值
+    const rawRefreshExpiresAt =
+      typeof tokens.refreshExpiresAt === "number" &&
+      Number.isFinite(tokens.refreshExpiresAt)
+        ? tokens.refreshExpiresAt
+        : undefined;
+    const rawRefreshExpiresIn =
+      typeof tokens.refreshExpiresIn === "number" &&
+      Number.isFinite(tokens.refreshExpiresIn)
+        ? tokens.refreshExpiresIn
+        : undefined;
+    let refreshExpiresAt = this.state.refreshExpiresAt;
+    if (rawRefreshExpiresAt !== undefined) {
+      refreshExpiresAt = rawRefreshExpiresAt;
+    } else if (rawRefreshExpiresIn !== undefined) {
+      refreshExpiresAt = Math.floor(now / 1000) + rawRefreshExpiresIn;
+    } else if (tokens.refreshToken !== undefined) {
+      refreshExpiresAt = undefined;
+    }
+
+    const type: SessionEventType =
+      options.event ?? (previous.accessToken ? "refresh" : "login");
+    this.state = {
+      accessToken: tokens.accessToken,
+      // 显式传入空字符串表示「移除 refreshToken」，缺省则沿用旧值
+      refreshToken:
+        tokens.refreshToken === undefined
+          ? this.state.refreshToken
+          : tokens.refreshToken || undefined,
+      tokenType:
+        (typeof tokens.tokenType === "string" && tokens.tokenType) ||
+        this.state.tokenType ||
+        "Bearer",
+      expiresAt,
+      refreshExpiresAt,
+      // 新的登录换会话标识；刷新沿用，避免把旧请求重放到新会话上
+      // cookieMode 可能从不调用 login：任何首次拿到 token 的写入都补发会话标识
+      sessionId:
+        type === "login" || !this.state.sessionId
+          ? createSessionId()
+          : this.state.sessionId,
+      version: this.nextVersion(),
+    };
+    this.expiredEmitted = false;
+    // 新登录意味着上一次失败冷却不再适用（例如登出后立刻重新登录）
+    if (type === "login") this.resetCooldown();
+    this.persist();
+    this.scheduleExpiration();
+    this.emit(type, previous, options.reason);
+    return this.getSnapshot();
+  }
+
+  updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot {
+    if (!this.state.accessToken) {
+      throw new Error("[session] updateTokens requires existing token");
+    }
+    const previous = this.state;
+    const accessToken = partial.accessToken ?? previous.accessToken;
+    if (!accessToken) {
+      throw new Error("[session] updateTokens requires existing token");
+    }
+    const expiresAt =
+      partial.expiresAt ??
+      (partial.expiresIn === undefined ? previous.expiresAt : undefined);
+    return this.setTokens(
+      {
+        accessToken,
+        // 只在显式传入时覆盖 refreshToken / 过期信息，避免局部更新把它清掉
+        refreshToken: partial.refreshToken,
+        refreshExpiresIn: partial.refreshExpiresIn,
+        refreshExpiresAt: partial.refreshExpiresAt,
+        tokenType: partial.tokenType ?? previous.tokenType,
+        expiresIn: partial.expiresIn,
+        expiresAt,
+      },
+      { event: "refresh", reason },
+    );
+  }
+
+  clear(reason = "logout"): void {
+    const previous = this.getSnapshot();
+    this.state = {
+      tokenType: this.state.tokenType ?? "Bearer",
+      version: this.nextVersion(),
+    };
+    this.expiredEmitted = false;
+    // 写 null 而非空快照：存储层删除 key，其他 tab 才能感知登出
+    this.persist(null);
+    this.cancelExpiration();
+    this.emit("clear", previous, reason);
+  }
+
+  markInvalid(reason = "invalid"): void {
+    this.emit("invalid", this.getSnapshot(), reason);
+  }
+
+  markExpired(reason = "expired"): void {
+    if (this.expiredEmitted) return;
+    this.expiredEmitted = true;
+    this.emit("expire", this.getSnapshot(), reason);
+  }
+
+  // ───────────────────────── 刷新 ─────────────────────────
+
+  /**
+   * 刷新 token。jwt 插件（proactive / unauthorized）、restore（bootstrap）
+   * 与调试面板共用。并发调用共享同一个 inflight。
+   */
+  async refresh(reason: RefreshReason = "proactive"): Promise<TokenSnapshot> {
+    if (this.disposed) {
+      throw refreshError("unknown", "[session] disposed");
+    }
+    if (this.inflight) {
+      // 加入已有刷新：记录参与原因，失败时一并进入冷却
+      this.inflightReasons?.add(reason);
+      return this.inflight;
+    }
+
+    if (reason !== "bootstrap" && this.isCoolingDown(reason)) {
+      throw refreshError("unknown", "登录已过期，请稍后重试");
+    }
+
+    const refreshImpl = this.refreshImpl;
+    if (!refreshImpl) {
+      throw refreshError("unknown", "未配置刷新回调");
+    }
+    // cookie 模式下刷新凭据只走 httpOnly cookie
+    const refreshToken = this.cookieMode
+      ? undefined
+      : this.state.refreshToken;
+    const versionBefore = this.state.version;
+    const reasons = new Set<RefreshReason>([reason]);
+    this.inflightReasons = reasons;
+
+    const core = (async () => {
+      try {
+        // 落盘策略下 refreshToken 已过期时不再发起无意义请求，直接按会话失效处理。
+        // cookie 模式以浏览器 cookie 为准，本地过期时间可能不可靠，不做本地拦截。
+        if (!this.cookieMode && this.isRefreshTokenExpired()) {
+          throw refreshError("unknown", "登录凭证已过期，请重新登录");
+        }
+        // 落盘策略下没有 refreshToken 时刷新没有意义；放在 inflight 内，
+        // 并发调用共享同一次失败，避免重复派发 invalid
+        if (!refreshToken && !this.cookieMode) {
+          throw refreshError("unknown", "登录状态已失效，请重新登录");
+        }
+        const tokens = await this.withTimeout((signal) =>
+          refreshImpl(refreshToken, signal, reason),
+        );
+        // 刷新返回时会话已变化（登出 / 重新登录 / 跨 tab 同步）→ 丢弃结果
+        if (this.state.version !== versionBefore) {
+          return this.getSnapshot();
+        }
+        // 后端不返回过期信息时沿用旧值，避免会话退化成 unknown 后不再主动刷新；
+        // 但旧值已经过去时不能沿用，否则刷新成功会被立即判为过期。
+        const hasExpiry =
+          (typeof tokens.expiresAt === "number" &&
+            Number.isFinite(tokens.expiresAt)) ||
+          (typeof tokens.expiresIn === "number" &&
+            Number.isFinite(tokens.expiresIn));
+        const reusableExpiry =
+          this.state.expiresAt !== undefined &&
+          this.state.expiresAt * 1000 > Date.now();
+        const nextTokens =
+          !hasExpiry && reusableExpiry
+            ? { ...tokens, expiresAt: this.state.expiresAt }
+            : tokens;
+        const snapshot = this.setTokens(nextTokens, { event: "refresh" });
+        this.lastProactiveFailedAt = 0;
+        this.lastAuthFailedAt = 0;
+        return snapshot;
+      } catch (error) {
+        // 失败副作用只在共享的 inflight 内执行一次，
+        // 并发等待者不会重复派发 invalid / refresh-failed；
+        // 冷却按本次所有参与原因记录，避免 unauthorized 等待者下次立即重试
+        this.recordFailure(error, reasons);
+        throw error;
+      }
+    })();
+
+    const disposal = new Promise<never>((_, reject) => {
+      this.rejectInflightOnDispose = reject;
+    });
+    this.inflight = Promise.race([core, disposal]);
+
+    try {
+      return await this.inflight;
+    } finally {
+      this.inflight = null;
+      this.inflightReasons = null;
+      this.refreshController = null;
+      this.refreshTimer = null;
+      this.rejectInflightOnDispose = null;
+    }
+  }
+
+  isCoolingDown(reason: RefreshReason = "proactive"): boolean {
+    const failedAt =
+      reason === "proactive" ? this.lastProactiveFailedAt : this.lastAuthFailedAt;
+    const cooldownMs =
+      reason === "proactive" ? this.proactiveCooldownMs : this.refreshCooldownMs;
+    return Date.now() - failedAt < cooldownMs;
+  }
+
+  resetCooldown(): void {
+    this.lastProactiveFailedAt = 0;
+    this.lastAuthFailedAt = 0;
+  }
+
+  private recordFailure(
+    error: unknown,
+    reasons: ReadonlySet<RefreshReason>,
+  ): void {
+    if (this.disposed) return;
+    const now = Date.now();
+    if (reasons.has("proactive")) this.lastProactiveFailedAt = now;
+    if (reasons.has("unauthorized") || reasons.has("bootstrap")) {
+      this.lastAuthFailedAt = now;
+    }
+
+    // 服务端 401（unauthorized）是权威失效；proactive / bootstrap 是客户端主动刷新，
+    // 只有 accessToken 已不可用时才判失效，避免网络抖动把手机会话踢下线。
+    const hasUnauthorized = reasons.has("unauthorized");
+    const sessionStillUsable = !hasUnauthorized && this.isAccessTokenValid();
+    const nothingToInvalidate =
+      !this.hasAccessToken() && !this.hasRefreshToken();
+    const reasonLabel = [...reasons].join("+");
+    if (!sessionStillUsable && !nothingToInvalidate) {
+      this.markInvalid(`refresh failed: ${reasonLabel}`);
+    }
+    this.dispatch("refresh-failed", {
+      type: "refresh-failed",
+      snapshot: this.getSnapshot(),
+      previous: null,
+      // 并发刷新可能同时服务多个原因，例如 "proactive+unauthorized"
+      reason: reasonLabel,
+      error: sanitizeErrorForPayload(error),
+    });
+  }
+
+  private withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    this.refreshController = controller;
+    const promise = run(controller.signal);
+    if (!this.refreshTimeoutMs) return promise;
+
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.refreshTimer = null;
+        controller.abort();
+        reject(refreshError("timeout", "刷新登录状态超时，请稍后重试"));
+      }, this.refreshTimeoutMs);
+      this.refreshTimer = timer;
+      (timer as unknown as { unref?: () => void }).unref?.();
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          if (this.refreshTimer === timer) this.refreshTimer = null;
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          if (this.refreshTimer === timer) this.refreshTimer = null;
+          reject(error);
+        },
+      );
+    });
+  }
+
+  // ───────────────────────── 读取 ─────────────────────────
+
+  getAccessToken(): string | undefined {
+    return this.state.accessToken;
+  }
+
+  getRefreshToken(): string | undefined {
+    return this.state.refreshToken;
+  }
+
+  getTokenType(): string {
+    return this.state.tokenType;
+  }
+
+  getVersion(): number {
+    return this.state.version;
+  }
+
+  /** 当前登录会话标识；未登录时为 undefined */
+  getSessionId(): string | undefined {
+    return this.state.sessionId;
+  }
+
+  getSnapshot(): TokenSnapshot {
+    return { ...this.state };
+  }
+
+  hasAccessToken(): boolean {
+    return Boolean(this.state.accessToken);
+  }
+
+  hasRefreshToken(): boolean {
+    return Boolean(this.state.refreshToken);
+  }
+
+  /** refreshToken 是否已过期；无 refreshToken 或无过期时间时返回 false */
+  isRefreshTokenExpired(now = Date.now()): boolean {
+    return this.getRefreshTokenStatus(undefined, now) === "expired";
+  }
+
+  /**
+   * refreshToken 自身状态。cookie 模式下本地没有 refreshToken，返回 missing；
+   * 后端未下发 refresh 过期时间时返回 unknown。
+   */
+  getRefreshTokenStatus(
+    thresholdMs?: number,
+    now = Date.now(),
+  ): RefreshTokenStatus {
+    const { refreshToken, refreshExpiresAt } = this.state;
+    if (!refreshToken) return "missing";
+    if (refreshExpiresAt === undefined) return "unknown";
+    const remain = refreshExpiresAt * 1000 - now;
+    if (remain <= 0) return "expired";
+    if (remain <= (thresholdMs ?? this.expiringThresholdMs)) return "expiring";
+    return "valid";
+  }
+
+  isHydrated(): boolean {
+    return this.hydrated;
+  }
+
+  isAccessTokenValid(): boolean {
+    return this.hasAccessToken() && this.getStatus() !== "expired";
+  }
+
+  isExpiringSoon(thresholdMs?: number): boolean {
+    if (this.state.expiresAt === undefined || !this.state.accessToken) {
+      return false;
+    }
+    const remain = this.state.expiresAt * 1000 - Date.now();
+    return remain > 0 && remain <= (thresholdMs ?? this.expiringThresholdMs);
+  }
+
+  /** 路由守卫用；unknown 视为已登录（交给 401 兜底） */
+  isAuthenticated(): boolean {
+    const status = this.getStatus();
+    return status === "valid" || status === "expiring" || status === "unknown";
+  }
+
+  getStatus(thresholdMs?: number): TokenStatus {
+    const snapshot = this.state;
+    if (!snapshot.accessToken) {
+      return snapshot.refreshToken ? "expired" : "anonymous";
+    }
+    if (snapshot.expiresAt === undefined) return "unknown";
+    const remain = snapshot.expiresAt * 1000 - Date.now();
+    if (remain <= 0) return "expired";
+    if (remain <= (thresholdMs ?? this.expiringThresholdMs)) return "expiring";
+    return "valid";
+  }
+
+  // ───────────────────────── 事件 ─────────────────────────
+
+  on(type: SessionEventType, listener: Listener): () => void {
+    let set = this.listeners.get(type);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(listener);
+    return () => this.off(type, listener);
+  }
+
+  off(type: SessionEventType, listener: Listener): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  // ───────────────────────── 生命周期 ─────────────────────────
+
+  /** 停止过期调度、注销存储订阅；在途刷新会被中止且不再写回存储 */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const rejectInflight = this.rejectInflightOnDispose;
+    this.rejectInflightOnDispose = null;
+    this.refreshController?.abort();
+    this.refreshController = null;
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    // 刷新实现可能不响应 abort；显式结算 inflight，避免调用方永久等待
+    rejectInflight?.(refreshError("unknown", "[session] disposed"));
+    this.cancelExpiration();
+    for (const unsubscribe of this.unsubscribers.splice(0)) {
+      try {
+        unsubscribe();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    this.listeners.clear();
+  }
+
+  // ───────────────────────── 内部 ─────────────────────────
+
+  private nextVersion(): number {
+    return Math.max(this.state.version + 1, Date.now());
+  }
+
+  private persist(snapshot: TokenSnapshot | null = this.state): void {
+    if (this.disposed) return;
+    try {
+      const result = this.storage?.write(snapshot);
+      void Promise.resolve(result).catch(() => {});
+    } catch {
+      /* 持久化失败不影响内存态 */
+    }
+  }
+
+  private emit(
+    type: SessionEventType,
+    previous: TokenSnapshot | null,
+    reason?: string,
+  ): void {
+    const payload: SessionEventPayload = {
+      type,
+      snapshot: this.getSnapshot(),
+      previous,
+      reason,
+    };
+    this.dispatch(type, payload);
+    if (type !== "change") {
+      this.dispatch("change", { ...payload, type: "change" });
+    }
+  }
+
+  private dispatch(type: SessionEventType, payload: SessionEventPayload): void {
+    const set = this.listeners.get(type);
+    if (!set) return;
+    for (const listener of set) {
+      try {
+        listener(payload);
+      } catch {
+        /* 订阅者异常隔离 */
+      }
+    }
+  }
+
+  /** 按 expiresAt 精确调度一次过期事件；token 变化时重排 */
+  private scheduleExpiration(): void {
+    if (this.disposed) return;
+    this.cancelExpiration();
+    const { accessToken, expiresAt } = this.state;
+    if (!accessToken || expiresAt === undefined) return;
+
+    const delay = expiresAt * 1000 - Date.now();
+    this.expirationTimer = setTimeout(() => {
+      this.expirationTimer = null;
+      if (this.expiredEmitted) return;
+      // 超时被 MAX_TIMEOUT_MS 截断时，未到点则继续排下一次
+      if (Date.now() < expiresAt * 1000) {
+        this.scheduleExpiration();
+        return;
+      }
+      this.markExpired("access token expired");
+    }, Math.min(Math.max(delay, 0), MAX_TIMEOUT_MS));
+    (
+      this.expirationTimer as unknown as { unref?: () => void }
+    ).unref?.();
+  }
+
+  private cancelExpiration(): void {
+    if (this.expirationTimer) {
+      clearTimeout(this.expirationTimer);
+      this.expirationTimer = null;
+    }
+  }
+}

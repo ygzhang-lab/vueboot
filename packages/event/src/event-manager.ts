@@ -1,0 +1,252 @@
+/**
+ * 事件管理器
+ * - 零运行时依赖
+ * - 支持多参数 emit
+ * - handler 异常隔离
+ * - once 支持通过原始 handler 卸载
+ */
+
+const ORIGINAL_HANDLER = Symbol('original-handler')
+
+/**
+ * 安全地把事件名转成日志文案。事件名在运行时可能不是 string / symbol
+ * （Map 接受任意 key），其 toString 也可能抛错；日志格式化绝不能反过来打断派发。
+ */
+function describeEvent(event: unknown): string {
+  try {
+    return typeof event === 'symbol' ? event.toString() : String(event)
+  } catch {
+    return '<unstringifiable>'
+  }
+}
+
+export type EventHandler = (...args: any[]) => void
+export type EventKey = string | symbol
+export type EventMap = Record<EventKey, any[]>
+
+/**
+ * 结构化日志能力。任何带 error(message, data) 的对象都兼容，可直接传入；
+ * 只声明 error 方法，避免 event 插件运行时依赖 logger 插件。
+ */
+export interface EventLogger {
+  error(message: string, data?: unknown): void
+}
+
+/**
+ * handler 的参数类型。
+ * 用 `T[K] & any[]` 而不是直接用 `T[K]`：泛型约束放宽到 `object` 后（这样才能用
+ * `interface` 声明事件表，interface 没有隐式索引签名，无法满足 `Record<EventKey, any[]>`），
+ * TS 仍需确认 rest 参数是数组类型，交叉 `any[]` 即可，且不丢失参数类型的推导。
+ */
+type EventArgs<T, K extends keyof T> = T[K] & any[]
+
+export interface EventManagerOptions {
+  /**
+   * handler 抛错时的回调，优先级高于 logger。
+   * 未配置时：有 logger 走 logger.error，否则打印到 console.error。
+   * 该回调自身抛错不会中断本次派发，会退化为 console.error。
+   */
+  onError?: (error: unknown, event: EventKey) => void
+  /**
+   * 可选日志实例（任何带 error(message, data) 的对象均可传入）。
+   * 用于生产环境替换默认 console.error；未配置时保持 console.error 行为。
+   */
+  logger?: EventLogger
+}
+
+/**
+ * @typeParam T 事件表：key 为事件名，value 为 handler 参数元组。
+ * 可以是 `interface` 也可以是 `type` 字面量，不要求索引签名。
+ */
+export class EventManager<T extends object = EventMap> {
+  private listeners = new Map<EventKey, Set<EventHandler>>()
+  private readonly onError: (error: unknown, event: EventKey) => void
+  private logger?: EventLogger
+
+  constructor(options: EventManagerOptions = {}) {
+    this.logger = options.logger
+    this.onError =
+      options.onError ??
+      ((err, event) => {
+        if (this.logger) {
+          try {
+            this.logger.error(
+              `[EventManager] Listener error for "${describeEvent(event)}":`,
+              err,
+            )
+            return
+          } catch {
+            // logger 自身失败时退回 console.error，不能吞掉原始异常
+          }
+        }
+        console.error(
+          `[EventManager] Listener error for "${describeEvent(event)}":`,
+          err,
+        )
+      })
+
+    // 绑定公开方法，允许安全解构（const { emit } = manager）与作为回调传递
+    this.on = this.on.bind(this)
+    this.once = this.once.bind(this)
+    this.off = this.off.bind(this)
+    this.emit = this.emit.bind(this)
+    this.clear = this.clear.bind(this)
+    this.listenerCount = this.listenerCount.bind(this)
+    this.hasListeners = this.hasListeners.bind(this)
+    this.setLogger = this.setLogger.bind(this)
+  }
+
+  /** 运行时替换 / 关闭日志实例；传 undefined 恢复 console.error 默认行为 */
+  setLogger(logger?: EventLogger): void {
+    this.logger = logger
+  }
+
+  /**
+   * 注册监听器。
+   * @returns 卸载函数（幂等，重复调用无害）
+   */
+  on<K extends keyof T & EventKey>(
+    event: K,
+    handler: (...args: EventArgs<T, K>) => void,
+  ): () => void {
+    let set = this.listeners.get(event)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(event, set)
+    }
+    set.add(handler as EventHandler)
+    // 只卸载本次注册；不反查同一 handler 的 once 包装（那是 off 的语义）
+    return () => {
+      const current = this.listeners.get(event)
+      if (!current) return
+      current.delete(handler as EventHandler)
+      if (current.size === 0) this.listeners.delete(event)
+    }
+  }
+
+  /**
+   * 注册一次性监听器。
+   * 注意：即使通过 `off(event, originalHandler)` 也能正确卸载。
+   */
+  once<K extends keyof T & EventKey>(
+    event: K,
+    handler: (...args: EventArgs<T, K>) => void,
+  ): () => void {
+    const original = handler as EventHandler
+    const wrapped: EventHandler = (...args: any[]) => {
+      // 先卸载自身，再执行：保证 handler 抛错时不会残留。
+      // 直接删除而不是走 off：off 会 Array.from(set) 全表反查，n 个 once 同一次
+      // emit 会退化成 O(n²)。这里 wrapped 一定在对应 Set 中，直接删即可。
+      const set = this.listeners.get(event)
+      if (set) {
+        set.delete(wrapped)
+        if (set.size === 0) this.listeners.delete(event)
+      }
+      original(...args)
+    }
+    // 用 Symbol 标记原始 handler，支持 off(event, originalHandler) 反查
+    ;(wrapped as any)[ORIGINAL_HANDLER] = original
+    this.on(event, wrapped as (...args: EventArgs<T, K>) => void)
+    return () => this.off(event, wrapped)
+  }
+
+  /**
+   * 卸载监听器。
+   * - 不传 handler：卸载该事件所有监听器
+   * - 传普通 handler：卸载直接注册的
+   * - 传 once 的原始 handler：卸载对应的 wrapped
+   */
+  off<K extends keyof T & EventKey>(
+    event: K,
+    handler?: (...args: EventArgs<T, K>) => void,
+  ): void {
+    if (handler === undefined) {
+      this.listeners.delete(event)
+      return
+    }
+    const set = this.listeners.get(event)
+    if (!set) return
+
+    const target = handler as EventHandler
+    set.delete(target)
+
+    // 反查以 target 为原始 handler 的 once 包装（支持同一 handler 多次 once）
+    for (const fn of Array.from(set)) {
+      if ((fn as any)[ORIGINAL_HANDLER] === target) {
+        set.delete(fn)
+      }
+    }
+
+    if (set.size === 0) this.listeners.delete(event)
+  }
+
+  /**
+   * 触发事件。
+   * - 同步派发
+   * - 快照遍历，handler 内增删监听器不影响本次派发
+   * - 单个 handler 抛错不影响其他 handler
+   */
+  emit<K extends keyof T & EventKey>(event: K, ...args: EventArgs<T, K>): void {
+    const set = this.listeners.get(event)
+    if (!set || set.size === 0) return
+
+    for (const handler of Array.from(set)) {
+      try {
+        handler(...args)
+      } catch (err) {
+        this.notifyError(err, event)
+      }
+    }
+  }
+
+  /** onError 自身失败时优先用 logger 兜底，最后才回落 console.error */
+  private notifyError(error: unknown, event: EventKey): void {
+    try {
+      this.onError(error, event)
+    } catch (reportError) {
+      // 兜底链路自身（日志格式化 / logger / console）任何一环抛错都不能
+      // 冒泡到 emit，否则会打断剩余 handler 的派发。
+      try {
+        if (this.logger) {
+          try {
+            this.logger.error(
+              `[EventManager] onError callback failed for "${describeEvent(event)}":`,
+              reportError,
+            )
+            return
+          } catch {
+            // logger 也失败时继续走 console 兜底
+          }
+        }
+        console.error(
+          `[EventManager] onError callback failed for "${describeEvent(event)}":`,
+          reportError,
+        )
+      } catch {
+        // 上报链路全部失败：吞掉，保证本次派发继续
+      }
+    }
+  }
+
+  /** 清空全部或指定事件的监听器。用于 App 销毁 / SSR 请求结束兜底。 */
+  clear(event?: EventKey): void {
+    if (event === undefined) this.listeners.clear()
+    else this.listeners.delete(event)
+  }
+
+  /** 调试用：当前事件的监听器数量 */
+  listenerCount(event: EventKey): number {
+    return this.listeners.get(event)?.size ?? 0
+  }
+
+  /** 调试用：是否有监听器 */
+  hasListeners(event: EventKey): boolean {
+    return this.listenerCount(event) > 0
+  }
+}
+
+export function createEventManager<T extends object = EventMap>(
+  options?: EventManagerOptions,
+): EventManager<T> {
+  return new EventManager<T>(options)
+}

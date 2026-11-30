@@ -1,0 +1,99 @@
+/**
+ * mapper 公共类型、选项与错误。
+ */
+
+/** 路径段：对象字段名或数组下标 */
+export type Segment = string | number;
+
+/** 候选键：`string` 为一级键，`string[]` 为多级路径 */
+export type KeysInput = string | string[];
+
+/** `string()` 终结器 / 字段构造器的选项 */
+export interface MapperStringOptions {
+  /** 是否对结果做 `trim()`，默认 `true` */
+  trim?: boolean;
+  /**
+   * 是否把「空字符串或纯空白」视为无效，从而回退到下一候选/默认值。
+   * 默认 `false`（即空串是合法字符串）。
+   */
+  emptyAsInvalid?: boolean;
+}
+
+/** `int()` / `float()` / `number()` 的选项 */
+export interface MapperNumberOptions {
+  /**
+   * 是否允许把字符串形式的 JSON 数字字面量（如 `"18"`、`"3.14"`）转为数字。
+   * 默认 `false`（严格模式，类型不符即回退）。
+   *
+   * 只认 JSON 数字文法：拒绝 `0x10` / `0b101` / `Infinity` / `NaN` /
+   * `1_000` / `+1` / `.5` / `5.` / 空串；`"1e3"` 是合法 JSON 数字，接受。
+   */
+  coerce?: boolean;
+}
+
+/** `bool()` 的选项：自定义「真 / 假」字符串集合 */
+export interface MapperBoolOptions {
+  /**
+   * 视为 `true` 的字符串集合（先 `trim()` 再转小写后比对）。
+   * 默认 {@link DEFAULT_TRUE_STRINGS}：`"true"` / `"1"` / `"t"` / `"on"` / `"yes"` / `"y"`。
+   *
+   * 传入时**整体覆盖**默认集合（不是追加）；两个集合都未命中的非空字符串仍按 `true` 处理。
+   */
+  trueStrings?: readonly string[];
+  /**
+   * 视为 `false` 的字符串集合（先 `trim()` 再转小写后比对）。
+   * 默认 {@link DEFAULT_FALSE_STRINGS}：`"false"` / `"0"` / `"f"` / `"off"` / `"no"` / `"n"`。
+   *
+   * 传入时**整体覆盖**默认集合；与 `trueStrings` 同时命中时以本集合为准（先判 `false`）。
+   */
+  falseStrings?: readonly string[];
+}
+
+/** `bool()` 视为 `true` 的默认字符串集合（比对前会 `trim()` 并转小写） */
+export const DEFAULT_TRUE_STRINGS: readonly string[] = Object.freeze([
+  "true",
+  "1",
+  "t",
+  "on",
+  "yes",
+  "y",
+]);
+
+/** `bool()` 视为 `false` 的默认字符串集合（比对前会 `trim()` 并转小写） */
+export const DEFAULT_FALSE_STRINGS: readonly string[] = Object.freeze([
+  "false",
+  "0",
+  "f",
+  "off",
+  "no",
+  "n",
+]);
+
+/** 单条映射错误 */
+export interface MapperIssue {
+  /** 字段路径，如 `banner.title` / `notices[0].id` */
+  path: string;
+  /** 失败原因 */
+  message: string;
+}
+
+/**
+ * 映射错误：`.parse()` 聚合全部问题后一次性抛出。
+ * 业务层可捕获后转成自己的错误类型（如 `ApiMappingError`）。
+ */
+export class MapperError extends Error {
+  /** 接口标识（`.parse()` 的 `api` 选项），可选 */
+  readonly api: string | undefined;
+  /** 全部失败项 */
+  readonly issues: readonly MapperIssue[];
+
+  constructor(api: string | undefined, issues: readonly MapperIssue[]) {
+    const head = api ? `[api:${api}] ` : "";
+    super(
+      head + issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "),
+    );
+    this.name = "MapperError";
+    this.api = api;
+    this.issues = issues;
+  }
+}

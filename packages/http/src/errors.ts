@@ -1,0 +1,244 @@
+/**
+ * 错误归一化：把所有失败统一成 NormalizedError。
+ *
+ * 响应链上必须排在解包之后，解包抛出的业务错误才会落到这里的 rejected 分支。
+ * 分类：business / canceled / timeout / network / http / unknown。
+ */
+import type { AxiosError, InternalAxiosRequestConfig } from "axios";
+import type { NormalizedError, ResponseRejected } from "./types";
+
+export function createErrorNormalizer(): ResponseRejected {
+  return async (error) => {
+    const normalized = await normalize(error);
+    return Promise.reject(hideConfig(normalized));
+  };
+}
+
+/**
+ * config 里可能带 Authorization，只供代码读取，不参与 JSON / console 序列化。
+ */
+function hideConfig(error: NormalizedError): NormalizedError {
+  if (!error.config) return error;
+  try {
+    Object.defineProperty(error, "config", {
+      value: error.config,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  } catch {
+    // 外部传入的对象可能已有不可配置的 config 属性；
+    // 重定义失败不应覆盖原始错误。
+  }
+  return error;
+}
+
+/**
+ * 脱敏后的原始错误：只保留诊断需要的字段。
+ *
+ * 不能直接把 AxiosError 挂在 `raw` 上——axios 的 `toJSON()` 会主动读取
+ * `config` 并序列化，把 Authorization 带进任何 JSON.stringify / 错误上报。
+ * 注意 README 承诺 `raw.response.data` 可读，这里必须保留。
+ */
+function safeAxiosRaw(error: AxiosError): Record<string, unknown> {
+  const raw: Record<string, unknown> = {
+    isAxiosError: true,
+    name: error.name,
+    message: error.message,
+  };
+  if (error.code !== undefined) raw.code = error.code;
+  if (error.status !== undefined) raw.status = error.status;
+  if (error.response) {
+    raw.response = {
+      status: error.response.status,
+      statusText: error.response.statusText,
+      data: error.response.data,
+    };
+  }
+  return raw;
+}
+
+/**
+ * 事件 / 日志等对外暴露的错误统一脱敏。
+ * 业务直接用 refreshHttp 以外的渠道抛出的 AxiosError 也不会泄露认证头。
+ */
+export function sanitizeErrorForPayload(error: unknown): unknown {
+  if (
+    error &&
+    typeof error === "object" &&
+    (error as AxiosError).isAxiosError === true
+  ) {
+    return safeAxiosRaw(error as AxiosError);
+  }
+  return error;
+}
+
+const KINDS: ReadonlySet<string> = new Set([
+  "network",
+  "timeout",
+  "http",
+  "business",
+  "canceled",
+  "unknown",
+]);
+
+/** 重放产生的新请求会再次经过本拦截器，需保证归一化幂等 */
+function isNormalized(error: unknown): error is NormalizedError {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as Partial<NormalizedError>;
+  return (
+    typeof candidate.message === "string" && KINDS.has(candidate.kind as string)
+  );
+}
+
+/** 非 axios 错误的可读文案：Error.message / 直接抛出的字符串 */
+function readableMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (typeof error === "string" && error.trim()) return error.trim();
+  return "未知错误";
+}
+
+async function normalize(error: unknown): Promise<NormalizedError> {
+  if (isNormalized(error)) return error;
+
+  if (
+    error instanceof Error &&
+    "__business__" in error &&
+    (error as { __business__?: boolean }).__business__
+  ) {
+    const business = error as Error & {
+      code?: NormalizedError["code"];
+      raw?: unknown;
+      config?: InternalAxiosRequestConfig;
+    };
+    return {
+      kind: "business",
+      code: business.code,
+      message: business.message?.trim() ? business.message : "业务处理失败",
+      config: business.config,
+      raw: business.raw ?? business,
+    };
+  }
+
+  const axiosError = error as AxiosError | undefined;
+  if (!axiosError?.isAxiosError) {
+    return {
+      kind: "unknown",
+      message: readableMessage(error),
+      config: (error as { config?: InternalAxiosRequestConfig })?.config,
+      raw: error,
+    };
+  }
+
+  if (axiosError.code === "ERR_CANCELED") {
+    return {
+      kind: "canceled",
+      message: "请求已取消",
+      config: axiosError.config,
+      raw: safeAxiosRaw(axiosError),
+    };
+  }
+  if (
+    axiosError.code === "ECONNABORTED" ||
+    axiosError.code === "ETIMEDOUT" ||
+    axiosError.message?.includes("timeout")
+  ) {
+    return {
+      kind: "timeout",
+      message: "请求超时，请稍后重试",
+      config: axiosError.config,
+      raw: safeAxiosRaw(axiosError),
+    };
+  }
+  if (!axiosError.response) {
+    return {
+      kind: "network",
+      message: "网络异常，请检查连接",
+      config: axiosError.config,
+      raw: safeAxiosRaw(axiosError),
+    };
+  }
+  const { status, data } = axiosError.response;
+  // responseType 为 blob / arraybuffer 时，错误体也是二进制；尝试解出其中的 JSON 信封
+  const body = await readMessageBody(data);
+  return {
+    kind: "http",
+    status,
+    message: pickServerMessage(body) ?? `请求失败（${status}）`,
+    config: axiosError.config,
+    raw: safeAxiosRaw(axiosError),
+  };
+}
+
+/**
+ * 读取错误响应体的可读内容：
+ * - Blob：只处理空 type / JSON / text 类型，避免把图片二进制当文案
+ * - ArrayBuffer / TypedArray：尝试按文本解码并解析 JSON
+ * 解析失败时返回原值，最终由 pickServerMessage 决定是否可用。
+ */
+async function readMessageBody(data: unknown): Promise<unknown> {
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    const type = data.type ?? "";
+    const textual = !type || type.includes("json") || type.startsWith("text/");
+    if (!textual) return data;
+    try {
+      const text = await data.text();
+      // JSON 解析失败时允许展示纯文本错误；二进制由 type 检查挡在上面
+      return parseJsonText(text) ?? text;
+    } catch {
+      return data;
+    }
+  }
+  if (typeof ArrayBuffer !== "undefined") {
+    // 无法判断二进制内容是否可读，只在能解析出 JSON 时采用，避免展示乱码
+    if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+      try {
+        return parseJsonText(new TextDecoder().decode(data)) ?? data;
+      } catch {
+        // 分离 / 损坏的 buffer 解码失败，保持原始错误体
+        return data;
+      }
+    }
+  }
+  return data;
+}
+
+function parseJsonText(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 从后端错误响应体中提取可展示文案（兼容字符串 / message / msg / MSG） */
+function pickServerMessage(data: unknown): string | undefined {
+  if (typeof data === "string") {
+    const text = data.trim();
+    return text || undefined;
+  }
+  if (data && typeof data === "object") {
+    const body = data as { message?: unknown; msg?: unknown; MSG?: unknown };
+    for (const value of [body.message, body.msg, body.MSG]) {
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return undefined;
+}
+
+/** NormalizedError / Error → 可展示文案 */
+export function toErrorText(error: unknown): string {
+  const normalized = error as Partial<NormalizedError> | null;
+  if (
+    normalized &&
+    typeof normalized === "object" &&
+    typeof normalized.message === "string" &&
+    normalized.message.trim()
+  ) {
+    return normalized.message;
+  }
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return "操作失败，请稍后重试";
+}

@@ -1,0 +1,71 @@
+{
+  "name": "@vueboot/composables",
+  "version": "0.3.0",
+  "description": "Vue 3 主题、屏幕方向与 User-Agent 响应式状态",
+  "keywords": [
+    "vue",
+    "vue3",
+    "composables",
+    "vueuse",
+    "theme",
+    "dark-mode",
+    "orientation",
+    "user-agent",
+    "typescript"
+  ],
+  "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/composables#readme",
+  "bugs": {
+    "url": "https://github.com/ygzhang-lab/vueboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygzhang-lab/vueboot.git",
+    "directory": "packages/composables"
+  },
+  "author": "ygzhang-lab",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./dist/index.js"
+  ],
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./user-agent": {
+      "types": "./dist/user-agent.d.ts",
+      "import": "./dist/user-agent.js",
+      "default": "./dist/user-agent.js"
+    },
+    "./orientation": {
+      "types": "./dist/orientation.d.ts",
+      "import": "./dist/orientation.js",
+      "default": "./dist/orientation.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm -w test && pnpm typecheck && pnpm build"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "peerDependencies": {
+    "@vueuse/core": "^15.0.0",
+    "vue": "^3.5.0"
+  }
+}

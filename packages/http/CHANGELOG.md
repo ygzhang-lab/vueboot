@@ -1,0 +1,48 @@
+# @vueboot/http
+
+## 0.3.0
+
+### Patch Changes
+
+- 19d2714: 为 origin 无法判定 / 跨域跳过注入导致认证头被静默丢弃的情形补充开发期警告：非生产构建各输出
+  一次（同文案去重），提示显式设置 `baseURL` 或开启 `allowCrossOriginAuth`；生产构建不输出，
+  不改变认证头注入行为。
+- f54e70d: 关闭 esbuild / tsup 的 sourcemap 输出：四个包的 `dist` 不再附带 `*.js.map`，构建产物不包含任何源码映射或源码文本
+  （此前仅去掉 `sourcesContent`，仍会发布行列映射文件）。包体积与发布内容随之收敛。
+- f54e70d: 补齐 `main` 字段（指向 `./dist/index.js`）：让忽略 `exports` 的旧解析器（webpack 4、
+  旧 Jest resolver）落到确定入口，而不是报 "Cannot find module"。
+
+## 0.2.0
+
+### Minor Changes
+
+- 4522306: 安全与行为修复：
+  
+  - `NormalizedError.raw` 脱敏，避免 Authorization 随错误序列化泄露；`refresh-failed` 事件同样处理
+  - 跨域绝对 URL 默认不注入 JWT / API Key，新增 `allowCrossOriginAuth`
+  - 非幂等请求默认不自动重放，新增 `retryOnUnauthorized` / `retryUnauthorized`；流式 body 不重放
+  - 新增 `sessionId` 会话守卫，跨 tab 重新登录后不再用新账号 token 重放旧请求；
+    cookieMode 下 bootstrap / refresh 首次拿到 token、以及水合旧快照时都会补发
+  - `dispose()` 中止并显式结算在途刷新，销毁后不再写回存储或水合
+  - `options.headers` 写入实例 defaults，请求级同名头按 axios 规则优先覆盖
+  - 刷新结果缺过期信息时，仅在旧 `expiresAt` 仍在未来时沿用；已过期时保持 `unknown`
+  - 存储拒绝超过 60s 时钟偏移的未来 `_savedAt`；传入 `instance` 时 `adapter` 生效
+  - 发布脚本增加 test / typecheck / build 校验
+  
+  ### 迁移提示
+  
+  - `POST` / `PUT` / `PATCH` / `DELETE` 遇到 401 默认不再自动重放：
+    - HTTP 401 会刷新 token，但原请求返回 401；
+    - 默认规则命中的业务码 401（HTTP 200 + `code: 401`）既不刷新也不重放。
+    依赖自动重放的接入方需显式开启 `retryOnUnauthorized`（实例级）或
+    `retryUnauthorized`（请求级），并自行确认接口幂等。
+  - `options.headers` 现在是实例默认头，不再强制覆盖请求级同名头。需要强制头的接入方
+    请在 `request.beforeAuth` 中显式 `config.headers.set(...)`。
+  - 静态 `options.headers` 不经过 origin 过滤，会随跨域绝对 URL 发送；不要把长期凭据
+    放在这里，需要按域控制请改用 `request.beforeAuth`。
+  - `refresh-failed` / `RestoreResult.error` 中的 AxiosError 已脱敏为普通对象
+    （不再保留 `stack` / `config` / `request`）；依赖 `instanceof AxiosError` 的订阅方需调整。
+  - 绝对 URL 指向与 `baseURL` 不同源时不再携带认证头；确需跨域携带请传
+    `allowCrossOriginAuth: true`。
+  - `instance` 未设置 `baseURL` 且 SSR 无 `location` 时，绝对 URL 会按跨域处理；请显式设置
+    `baseURL`，否则认证头不会注入。

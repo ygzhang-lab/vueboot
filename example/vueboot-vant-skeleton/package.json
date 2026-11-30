@@ -15,10 +15,10 @@
     "typecheck": "vue-tsc -b"
   },
   "dependencies": {
-    "@vueboot/composables": "^0.3.0",
-    "@vueboot/event": "^0.3.0",
-    "@vueboot/http": "^0.3.0",
-    "@vueboot/mapper": "^0.3.0",
+    "@vueboot/composables": "^0.3.2",
+    "@vueboot/event": "^0.3.2",
+    "@vueboot/http": "^0.3.2",
+    "@vueboot/mapper": "^0.3.2",
     "@vueuse/core": "^15.0.0",
     "axios": "^1.7.0",
     "pinia": "^3.0.0",

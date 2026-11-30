@@ -94,7 +94,7 @@ pnpm typecheck
 ## 改动检查清单
 
 1. 是否把 Vue / DOM / 日志实现带进了 `event-manager.ts`？
-2. 是否改变了派发快照、Set 去重或 once 自移除语义？同步更新 README。
+2. 是否改变了派发快照、Set 去重或 once 自移除语义？同步更新 `API.md`，用户可见用法变化再更新 `README.md`。
 3. 新增的全局状态是否会影响多 app / SSR？是否需要 `isolate`？
 4. 错误上报链路是否仍保证「不中断派发」？
 5. 单例是否在测试中被重置？

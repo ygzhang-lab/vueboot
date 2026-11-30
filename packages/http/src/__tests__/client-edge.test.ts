@@ -729,6 +729,8 @@ describe("refresh-failed 事件脱敏", () => {
 
 describe("认证头 origin 约束", () => {
   it("绝对 URL 指向第三方时不注入 JWT", async () => {
+    // 跨域场景会走请求期警告路径，本用例只关注认证头，静音控制台输出
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const { client } = createClient();
     let auth: string | undefined;
     client.http.defaults.adapter = okAdapter(undefined, (config) => {
@@ -825,17 +827,30 @@ describe("认证头 origin 约束", () => {
 });
 
 describe("开发期 origin 警告", () => {
-  it("SSR 无 location 且 baseURL 非绝对时装配期告警一次", () => {
+  it("SSR 无 location 且 baseURL 是相对地址时装配期不告警", () => {
     resetDevWarnings();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // node 环境没有 location，referenceOriginOf("/api") 无法确定基准 origin
+    // 相对 baseURL 在无 location 环境下请求落在当前页源，属正常配置
     clients.push(createHttp({ baseURL: "/api", storage: false }));
     clients.push(createHttp({ baseURL: "/api", storage: false }));
 
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("协议相对 baseURL 在无 location 时装配期告警一次", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // 协议相对地址需要 location 提供 scheme，没有 location 就解析不出 origin
+    clients.push(createHttp({ baseURL: "//api.example.com", storage: false }));
+    clients.push(createHttp({ baseURL: "//api.example.com", storage: false }));
+
     // 两次装配同文案只输出一次
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("[@vueboot/http]");
-    expect(String(warn.mock.calls[0]?.[0])).toContain("无法确定请求基准 origin");
+    const text = String(warn.mock.calls[0]?.[0]);
+    expect(text).toContain("[@vueboot/http]");
+    expect(text).toContain("无法解析出 origin");
+    // 旧文案已废弃，这里断言其片段不再出现
+    expect(text).not.toContain("请求基准 origin");
   });
 
   it("有 location 时装配期不告警", () => {
@@ -844,6 +859,7 @@ describe("开发期 origin 警告", () => {
       resetDevWarnings();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       clients.push(createHttp({ baseURL: "/api", storage: false }));
+      clients.push(createHttp({ baseURL: "//api.example.com", storage: false }));
 
       expect(warn).not.toHaveBeenCalled();
     } finally {
@@ -856,7 +872,7 @@ describe("开发期 origin 警告", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const client = createHttp({ baseURL: "/api", storage: false });
     clients.push(client);
-    // 装配期已就「无法确定请求基准 origin」提示过一次，这里只观察请求期提示
+    // 相对 baseURL 装配期没有任何提示，这里只观察请求期提示
     warn.mockClear();
     client.session.login({
       accessToken: "old",
@@ -882,7 +898,7 @@ describe("开发期 origin 警告", () => {
       resetDevWarnings();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       clients.push(createHttp({ baseURL: "/api", storage: false }));
-      clients.push(createHttp({ baseURL: "/api", storage: false }));
+      clients.push(createHttp({ baseURL: "//api.example.com", storage: false }));
       const client = createHttp({ baseURL: "/api", storage: false });
       clients.push(client);
       client.session.login({
@@ -1178,6 +1194,8 @@ describe("复核回归：origin 解析边界", () => {
   });
 
   it("非标准绝对 URL 写法不会携带认证头", async () => {
+    // 跨域场景会走请求期警告路径，本用例只关注认证头，静音控制台输出
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const instance = axios.create();
     const client = createHttp({
       instance,

@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/composables",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Vue 3 主题、屏幕方向与 User-Agent 响应式状态",
   "keywords": [
     "vue",

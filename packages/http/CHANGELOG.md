@@ -1,5 +1,13 @@
 # @vueboot/http
 
+## 0.3.2
+
+### Patch Changes
+
+- 新增 `refreshInterceptors` 选项：为 `refreshHttp` 刷新实例提供声明式请求 / 响应插槽
+  （`request`、`response.beforeUnwrap`、`response.afterSettled`），并导出 `RefreshInterceptorsOptions`
+  类型。刷新实例仍不挂 JWT / API Key，避免 401 递归；插槽随 `dispose()` 一并注销。
+
 ## 0.3.1
 
 ### Patch Changes

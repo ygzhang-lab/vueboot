@@ -265,6 +265,38 @@ createHttp({
 - `response.beforeUnwrap` 会看到将被刷新的 401；`response.afterSettled` 只看到最终结果。
 - 传入自定义 `instance` 时，实例上已有的拦截器不受插件控制，推荐传干净实例。
 
+### 刷新实例插槽 `refreshInterceptors`
+
+`interceptors` 只作用于 `http`（带认证的主实例）。刷新请求走独立的 `refreshHttp`，
+它同样支持声明式插槽，只是**没有认证段**（不挂 JWT / API Key，避免 401 递归）：
+
+```ts
+createHttp({
+  refreshInterceptors: {
+    request: (config) => {
+      config.headers.set("X-Refresh-Trace", "1"); // 只在刷新请求上生效
+      return config;
+    },
+    response: {
+      beforeUnwrap: (response) => response, // 原始 AxiosResponse
+      afterSettled: (response) => response, // 解包后的数据 / NormalizedError
+    },
+  },
+});
+```
+
+**执行顺序**
+
+```text
+请求：logger → refreshInterceptors.request
+响应：refreshInterceptors.response.beforeUnwrap → unwrap → error-normalizer → logger → refreshInterceptors.response.afterSettled
+```
+
+- 插槽同时作用于刷新回调与业务直接用 `refreshHttp` 发出的请求；`dispose()` 会一并注销。
+- **不要在 `afterSettled.onRejected` 里吞掉错误或改写成成功响应**：刷新结果会被当作
+  `AuthTokens` 解析，改写会污染会话。
+- 刷新链上的插槽抛错会让本次刷新失败并进入冷却，只适合做加 header、埋点这类轻量处理。
+
 ---
 
 ## 存储
@@ -422,7 +454,8 @@ const { data: raw } = await http.get("/third-party", { skipUnwrap: true });
 | `apiKey` | `{ getApiKey, transport, headerName, authorizationScheme }`；`getApiKey` 抛错时请求以 `kind: "unknown"` 失败 |
 | `unwrap` | 信封字段 / 函数适配 |
 | `logger` | `HttpLogger`，刷新实例自动派生 `child("refresh")`；日志实现抛错会被隔离，不影响请求 |
-| `interceptors` | 业务拦截器插槽 |
+| `interceptors` | 业务拦截器插槽，作用于 `http` 主实例 |
+| `refreshInterceptors` | 业务拦截器插槽，作用于 `refreshHttp` 刷新实例；只有 `request` / `response.beforeUnwrap` / `response.afterSettled`，不提供认证段插槽 |
 
 返回值：
 

@@ -15,14 +15,18 @@
 
 ```text
 静态 headers 作为实例 defaults 在拦截器前合并
-请求：logger → business.beforeAuth → api-key → jwt → business.afterAuth
-响应：business.beforeUnwrap → unwrap → jwt → error-normalizer → logger → business.afterSettled
+主实例请求：logger → business.beforeAuth → api-key → jwt → business.afterAuth
+主实例响应：business.beforeUnwrap → unwrap → jwt → error-normalizer → logger → business.afterSettled
+刷新实例请求：logger → refreshInterceptors.request
+刷新实例响应：refreshInterceptors.response.beforeUnwrap → unwrap → error-normalizer → logger → refreshInterceptors.response.afterSettled
 ```
 
 - axios 请求拦截器是 LIFO、响应是 FIFO；`client.ts` 已按执行顺序倒序/正序注册。
 - `unwrap` 必须在 `error-normalizer` **之前**，否则业务错误拿不到 `kind: "business"`。
 - `logger` 的响应段必须在归一化之后，失败分支才能拿到 `NormalizedError`。
-- `refreshHttp` 只挂 `unwrap` / `error-normalizer` / logger，**绝不能挂认证插件**，避免 401 递归。
+- `refreshHttp` 只挂 `unwrap` / `error-normalizer` / logger 与 `refreshInterceptors` 业务插槽，
+  **绝不能挂认证插件**，避免 401 递归。刷新链插槽抛错会让刷新失败并进入冷却；
+  `afterSettled.onRejected` 不得吞错或改写成成功响应（刷新结果会被当作 `AuthTokens` 解析）。
 
 ## 会话与刷新不变量
 

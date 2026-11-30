@@ -27,7 +27,7 @@
   `map()` 会立即对 **当时的** 默认值执行一次转换（默认值属于当前输出域）；
   `.default(v)` 传入的是当前字段输出域的值，不会再被 transforms 处理。
 - **数组 / 对象**：`array(item)` 逐项解析且错误路径带 `[i]`；`record(fields)` 递归解析字段表。
-  缺失兜底 `[]` / `{}` 是构造时原值，**不会** 再按元素字段 / 字段表解析（README 已注明）。
+  缺失兜底 `[]` / `{}` 是构造时原值，**不会** 再按元素字段 / 字段表解析（API.md 已注明）。
 - **oneOf**：`defaultVal` 必须在白名单内，否则构造时抛 `TypeError`。
 - **错误**：`.parse()` 一次遍历聚合全部 issue 后抛 `MapperError`；`path` 用点号 + 数组下标。
   `MapperError` 不认识业务层 `ApiMappingError`，业务包装不要反向依赖。
@@ -51,7 +51,7 @@
   两者都基于 `internal.ts` 的 `toFiniteNumber`；不要引入 `parseInt` 的宽松语义
   （`0x10` / `1_000` / `+1` / `.5` / `5.` 都必须拒绝）。
 - 新路径能力只改 `internal.ts`，保证链式与声明式行为一致。
-- 新增公共导出时同步 README 的“类型转换规则”与示例。
+- 新增公共导出时同步 `API.md` 的“类型转换规则”与 `README.md` 示例。
 
 ## 测试
 
@@ -76,4 +76,4 @@ pnpm typecheck
 3. 是否仍拒绝危险路径段，并用 defineProperty 输出字段？
 4. 新数字 / 布尔规则是否有边界用例？
 5. 是否把业务错误文案 / 错误类型 / 接口契约塞进了 base？
-6. README 与 JSDoc 是否同步？
+6. `README.md` / `API.md` 与 JSDoc 是否同步？

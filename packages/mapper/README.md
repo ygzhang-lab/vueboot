@@ -1,20 +1,18 @@
 # @vueboot/mapper — 取值与实体映射
 
-零依赖、纯函数的取值与实体映射工具，专为「接口返回结构不稳定」的前端开发快速适配后端API场景设计：
-多候选键名按序尝试、类型不符自动回退、原型链安全、错误可聚合。
+← [项目根 README](../../README.md) · [接口参考（API）](./API.md)
 
-导入：`import { Mapper, MapperQuery, MapperError } from "@vueboot/mapper"`。
+零依赖、纯函数，专治「接口返回结构不稳定」：同一份数据换个后端就字段改名、数字给成字符串、字段时有时无。`@vueboot/mapper` 用候选键按序回退、类型不符兜底、错误一次性聚合，把这些判断从业务代码里抽出来。
 
-## 两套入口
+## 安装
 
-| 入口 | 形态 | 适用场景 |
-| --- | --- | --- |
-| `MapperQuery(source)` | 链式 | 从深层结构取单个值：token、配置、局部字段 |
-| `Mapper.define(fields)` | 声明式 | mapper 适配层：一次定义整个实体形状 |
+```bash
+pnpm add @vueboot/mapper
+```
 
-两者共用同一套 `.keys()` 候选规则与类型转换，行为一致。
+没有 peer 依赖，Node 18+ / 任意现代打包器，ESM only，`sideEffects: false` 可安全 tree-shake。
 
-## 链式取值
+## 快速开始
 
 ```ts
 import { MapperQuery } from "@vueboot/mapper";
@@ -24,162 +22,107 @@ const name = MapperQuery(api)
   .string("匿名", { emptyAsInvalid: true });
 ```
 
-终结函数与默认值：
+依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，除 `oneOf()` 外省略默认值即用零值。声明式映射则一次定义整个实体：
 
 ```ts
-MapperQuery(api).keys("age").int(0);            // 整数
-MapperQuery(api).keys("price").float(0);        // 浮点/任意有限数字
-MapperQuery(api).keys("price").abs(0);          // 绝对值（默认值原样返回）
-MapperQuery(api).keys("vip").bool(false);       // 宽松布尔
-MapperQuery(api).keys("tags").array<string>();  // 数组
-MapperQuery(api).keys("meta").record();         // 普通对象
-MapperQuery(api).keys("state").oneOf(["on", "off"] as const, "off");
-MapperQuery(api).keys("payload").raw();         // 任意非 null 值
-MapperQuery(api).keys("id").exists();           // 是否可达且非 null
-```
-
-数字允许字符串形式时显式开启 `coerce`：
-
-```ts
-MapperQuery(api).keys("count").int(0, { coerce: true }); // "18" → 18
-```
-
-## 声明式映射
-
-```ts
-import { Mapper, Infer } from "@vueboot/mapper";
+import { Mapper, type Infer } from "@vueboot/mapper";
 
 const card = Mapper.define({
   cardId: Mapper.int().required(),
-  cardSn: Mapper.string().required(),
-  tenantId: Mapper.number(),
-  title: Mapper.string(),
-  isLimit: Mapper.bool(),                 // 0 / 1 / "1" / true 都能转
-  periodStartAt: Mapper.string().map(toDayjs),
-  remark: Mapper.string().optional(),
-  notices: Mapper.array(
-    Mapper.record({
-      id: Mapper.string().keys("notice_id", "noticeId").required(),
-      title: Mapper.string(),
-    }),
-  ),
+  periodStartAt: Mapper.string().map(toDayjs),   // 输出类型变为 Dayjs
+  remark: Mapper.string().optional(),            // 缺失时为 undefined
+  notices: Mapper.array(Mapper.record({          // 逐项解析，错误路径带下标
+    id: Mapper.string().keys("notice_id", "noticeId").required(),
+  })),
 });
-
 const entity = card.parse(raw, { api: "card/list" });
 type Card = Infer<typeof card>;
 ```
 
-字段修饰器：
+字段修饰器就 5 个，都返回新实例、可缓存复用：`.keys()` 追加候选、`.required()` 必填、`.optional()` 可缺省、`.default(v)` 兜底值、`.map(fn)` 转换输出。`required` / `optional` / `default` 三者互斥，最后一个生效。
 
-| 方法 | 含义 |
-| --- | --- |
-| `.keys(...)` | 追加候选键；声明后字段名不再参与匹配 |
-| `.required()` | 缺失或类型不符即收集错误 |
-| `.optional()` | 缺失时为 `undefined` |
-| `.default(v)` | 缺失时用 `v`（等价于构造器第一个参数） |
-| `.map(fn)` | 对结果做转换，输出类型随之改变 |
+转换速查（完整规则表见 [API.md](./API.md)）：
 
-字段构造器签名与链式终结器一致：`Mapper.xxx(defaultVal?, options?)`。
+- `string()` 默认 `trim()`；加 `{ emptyAsInvalid: true }` 后空串视为无效，继续回退。
+- `int()` / `float()` 严格只认 JS 数字；后端给字符串时加 `{ coerce: true }`。
+- `bool()` 宽松：`0/1`、`"1"/"0"`、`"true"/"false"`、`"yes"/"no"`、`"on"/"off"` 都能转。
 
-## keys 候选规则
+## 常用任务
 
-- `string` 视为**一级键名**：`.keys("data.name")` 查的是字面键 `"data.name"`。
-- `string[]` 视为**多级路径**：`.keys(["data", "name"])`；数组下标写成字符串 `"0"`。
-- 候选按声明顺序尝试，第一个「可达且类型匹配」的胜出。
-- `null` / `undefined` 视为缺失，继续尝试下一候选。
-- 多个候选可多次 `.keys()` 累积。
-- 不调用 `.keys()` 时，使用字段名本身作为唯一候选。
+### 数字字符串怎么办
+
+`int()` / `float()` / `number()` 默认严格，`"18"` 不会被当成数字。确认后端给的是 JSON 数字字符串时显式开启 `coerce`（只认 JSON 数字文法，`0x10`、`1_000`、`+1`、`.5`、`5.` 一律拒绝）：
 
 ```ts
-// 依次尝试 a、b、c.d，都没有才用 "兜底"
-Mapper.string("兜底").keys("a", "b", ["c", "d"]);
+MapperQuery(api).keys("count").int(0, { coerce: true }); // "18" → 18
+Mapper.int(0, true);                                     // boolean 简写
 ```
 
-## 类型转换规则
+### 多级路径与多候选
 
-| 类型 | 行为 |
-| --- | --- |
-| `string()` | 默认 `trim`；`emptyAsInvalid: true` 时空白视为无效 |
-| `int()` / `float()` / `number()` | 严格模式只接受 JS 数字；`{ coerce: true }` 额外接受 JSON 数字字符串 |
-| `bool()` | 宽松：`true/false`、非零数字、`"true"/"1"/"yes"/"on"` 等、包装对象走 `valueOf()` |
-| `array()` | 只校验是数组；传入元素字段时逐项解析 |
-| `record()` | 只接受原型为 `Object.prototype` 或 `null` 的普通对象 |
-| `oneOf(allowed, default)` | 值必须命中白名单；默认值必须在白名单内 |
-
-自定义「真/假」字符串集合：
+`string` 是一级字面键，`string[]` 是多级路径，可以混在同一个 `.keys()` 里、也可以多次调用累积，按声明顺序尝试；数组下标写成字符串，如 `["notices", "0", "id"]`：
 
 ```ts
-Mapper.bool(false, { trueStrings: ["ok"], falseStrings: ["ko"] });
+MapperQuery(api).keys("data.name", ["data", "name"], ["payload", "name"]).string();
 ```
 
-## 错误处理
+### bool 宽松转换
 
-`.parse()` 单次遍历、**聚合全部错误**后抛 `MapperError`：
+`Mapper.bool()` 默认把 `0/1`、`"1"/"0"`、`"true"/"false"`、`"yes"/"no"` 等都转成布尔，非空且不在假集合里的字符串按 `true` 处理。后端有自己的一套词时整体覆盖：`Mapper.bool(false, { trueStrings: ["ok"], falseStrings: ["ko"] })`。
+
+### 批量解析列表
+
+本包只解析单个对象，列表守卫和循环属于应用层。业务层写一个 5 行桥接即可：
+
+```ts
+// 业务层：不在 @vueboot/mapper 内
+export function parseList(schema, source, api) {
+  if (!Array.isArray(source)) throw new ApiMappingError(api, "响应不是数组");
+  return source.map((item) => schema.parse(item, { api }));
+}
+```
+
+### 错误聚合捕获
+
+`parse()` 一次遍历收集全部问题，最后抛出一个 `MapperError`，所以一次就能看到所有坏字段：
 
 ```ts
 import { MapperError } from "@vueboot/mapper";
-
 try {
   card.parse(raw, { api: "card/list" });
 } catch (error) {
   if (error instanceof MapperError) {
-    error.api;      // "card/list"
-    error.issues;   // [{ path: "cardSn", message: "字段缺失（尝试 cardSn）" }, ...]
+    error.api;    // "card/list"
+    error.issues; // [{ path: "notices[0].id", message: "字段缺失（尝试 notice_id / noticeId）" }]
   }
 }
 ```
 
-`path` 是完整字段路径，数组元素带下标：`notices[0].id`。
+`issues[].path` 是完整路径，数组元素带下标（`notices[0].id`），可直接用来渲染表单错误或拼日志。
 
-## 与业务适配层的边界（ApiMappingError）
+## FAQ
 
-`MapperError` 只提供**结构化 issues**，不认识业务层的 `ApiMappingError`、HTTP 语义或中文文案。
-业务错误契约由使用方的应用层适配（本包不包含）：
+**字段缺失该用 `default` 还是 `required`？**
+取决于这个字段缺失后业务能不能继续：有合理空值（标题、备注、列表）用 `default` / `optional`；缺失就意味着接口契约坏了（id、单号）用 `required`，让它进 `issues` 而不是被静默填空。`optional()` 保留键且值为 `undefined`，`default(v)` 给具体兜底值。
 
-```ts
-// 业务层：错误类型、文案、列表守卫都在这里
-export class ApiMappingError extends Error { /* [api:xxx] detail */ }
+**后端把数字给成字符串怎么办？**
+加 `{ coerce: true }`（或 `Mapper.int(0, true)`）。它只接受 JSON 数字字面量：`"18"`、`"-3.14"`、`"1e3"` 可以，`0x10` / `1_000` / `+1` / `.5` / `5.` 会被当成类型不符继续回退。
 
-export function parseEntity(schema, source, api) {
-  try {
-    return schema.parse(source);
-  } catch (error) {
-    if (error instanceof MapperError) {
-      throw new ApiMappingError(api, error.issues.map(formatIssue).join("; "));
-    }
-    throw error;
-  }
-}
+**多级路径 / 多个候选键怎么写？`data.name` 和 `["data","name"]` 有什么区别？**
+`"data.name"` 是**字面键名**，查的是对象上真实存在的 `"data.name"` 键；`["data", "name"]` 才是**多级路径**，依次下钻 `data` → `name`。多个候选直接并排传入 `.keys()` 或多次调用，按顺序回退。
 
-export function parseList(schema, source, api) {
-  if (!Array.isArray(source)) throw new ApiMappingError(api, "响应不是数组");
-  return source.map((item) => parseEntity(schema, item, api));
-}
-```
+**错误怎么聚合并映射成业务错误类型？**
+捕获 `MapperError` 后读 `error.api` 与 `error.issues`，在应用层转成自己的错误类型（如 `ApiMappingError`）和文案。包内不导出 `parseList` / `safeParse`，也不认识业务错误类型，桥接代码属于应用层。
 
-职责划分：
+**为什么 `__proto__` 字段不会污染原型？**
+任何路径段命中 `__proto__` / `constructor` / `prototype` 都直接判为不可达；即使它作为字段名出现，输出也会被安全地写成普通自有属性。细节见 [API.md](./API.md#原型安全与不可变性)。
 
-| 能力 | `@vueboot/mapper` | 使用方应用层 |
-| --- | --- | --- |
-| 字段表、候选路径、类型转换、`required/optional/default` | ✅ | 配置 |
-| `emptyAsInvalid` 等字段语义 | ✅ | 配置 |
-| `MapperError.issues` 结构化错误 | ✅ | 读取 |
-| `ApiMappingError`、`[api:...]` 前缀、中文文案、源字段标注 | ❌ | ✅ |
-| 顶层列表守卫（“响应不是数组”等接口契约） | ❌ | ✅ |
-| `parseEntity` / `parseList` 桥接 | ❌ | ✅ |
+## 与业务层的边界
 
-原则：**mapper 只回答“结构与类型对不对”，应用层回答“这个接口怎么报错”**。
-需要新的错误文案 / 错误类型时改应用层适配；只有当某个结构能力在多个业务中重复出现
-（例如通用的 `safeParse`、带 issue 聚合的顶层 `parseList`）才评估扩展本包。
-团队多个项目复用时，优先抽业务工具包（如 `@team/api-kit`），而不是扩大 mapper 的公共面。
+本包只回答「结构与类型对不对」：字段表、候选路径、`required` / `optional` / `default`、`MapperError.issues`。
+「这个接口怎么报错、文案怎么写、响应是不是数组」属于应用层。`ApiMappingError`、错误前缀、列表守卫、`parseEntity` / `parseList` 桥接都不在本包内，也不应下沉进来。完整职责表见 [API.md](./API.md#与业务层-apimappingerror-的边界)。
 
-**不要**把 `ApiMappingError`、接口前缀、错误文案、源字段展示、HTTP 语义放进本包。
+## 延伸阅读
 
-## 设计约束
-
-- 纯函数、零依赖，**不得** import Vue、axios、应用层代码或 `@/` 别名。
-- 字段与链式对象都**不可变**，每个修饰方法返回新实例，可安全缓存复用。
-- 访问 `__proto__` / `constructor` / `prototype` 一律判为路径不通，防止原型链污染；
-  字段名本身使用这些键时仍会作为普通自有属性写入输出对象，不会改写原型。
-- `Optional` 字段在结果中为 `undefined`（键存在，值为 `undefined`），类型上是 `T | undefined`。
-- `array()` / `record()` 的缺失兜底（`[]` / `{}`）是构造时给定的原值，不会再用元素字段 / 字段表重新解析。
+- [接口参考（API.md）](./API.md)：全部签名、转换规则表、错误形状、原型安全与边界。
+- [项目根 README](../../README.md)：VueBoot 整体定位、四个子包的分工与安装。

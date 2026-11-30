@@ -4,9 +4,11 @@
 
 ## 公共面
 
-- 唯一入口 `createHttp(options)`，返回 `{ http, refreshHttp, session, dispose }`。
-- `index.ts` 只导出 `createHttp` / `toErrorText` / `jsonTokenSerializer` 与公共类型；
-  `Session` 仅 **type** 导出，`createSessionStorage`、各 plugin 工厂函数属于内部实现。
+- 唯一装配入口 `createHttp(options)`，返回 `{ http, refreshHttp, session, dispose }`。
+- `index.ts` 的值导出只有 `createHttp` / `Session` / `toErrorText` / `jsonTokenSerializer`；
+  `Session` 是 **值导出**：`createHttp` 产出的 `session` 与 `new Session(options)` 是同一个类
+  （d.ts 之前就把它当值导出，运行时缺导出属产物缺陷，本次补齐），构造参数类型为
+  `SessionOptions`；`createSessionStorage`、各 plugin 工厂函数属于内部实现。
 - 新增导出前先问：它是否必须暴露？业务不应绕过 `session` 直接操作 axios。
 
 ## 装配顺序（不可随意调整）
@@ -42,8 +44,10 @@
   不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。
   SSR 无法确定基准 origin 时按跨域处理；`instance` 没有 `baseURL` 的接入方需要在
   README 中引导显式设置 `baseURL` 或 `allowCrossOriginAuth`。
-- 开发期警告：origin 无法判定（`referenceOriginOf(baseURL)` 为 undefined）与跨域跳过注入
-  （`isAbsoluteRequestUrl(config.baseURL)` 为 false 且确有 accessToken）各输出一次提示；
+- 开发期警告：装配期仅当 `isAbsoluteRequestUrl(baseURL)` 为 true 且
+  `referenceOriginOf(baseURL)` 为 undefined 时提示（相对 baseURL 在无 location 环境
+  **不得**告警，否则 SSR / 单测噪声回归）；请求期在 `isSameOriginRequest(config)` 为 false、
+  `isAbsoluteRequestUrl(config.baseURL)` 为 false 且确有 accessToken 时提示；
   工具在本包自建 `src/dev-warning.ts`（`isProductionEnv` / `warnDev` / `resetDevWarnings`），
   生产判断必须用 `process.env.NODE_ENV` 字面量、禁止 `typeof process` 守卫；文案静态
   （不拼 URL / token）以便按文案去重；`resetDevWarnings` 仅供测试、不得从 `index.ts` 导出；

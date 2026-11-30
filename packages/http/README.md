@@ -66,6 +66,8 @@ session.logout();
 
 ## Session
 
+推荐通过 `createHttp` 产出的 `session` 使用会话能力。`Session` 类同样从包入口导出，可以 `new Session({ refresh, storage, refreshTimeoutMs, ... })` 单独实例化（例如只想要会话状态、不装配 axios，或用于测试），构造参数类型为 `SessionOptions`。
+
 ### 状态
 
 | 状态 | 条件 | `isAuthenticated()` |
@@ -435,6 +437,19 @@ const { data: raw } = await http.get("/third-party", { skipUnwrap: true });
 
 `apiKey.transport = "authorization"` 与 JWT 同时启用会直接抛错。
 
+### 包入口导出
+
+值导出只有四个：
+
+| 导出 | 说明 |
+| --- | --- |
+| `createHttp` | 唯一装配入口，返回 `{ http, refreshHttp, session, dispose }` |
+| `Session` | 会话类（值导出）。`createHttp` 产出的 `session` 与 `new Session(options)` 是同一个类，可脱离 axios 单独实例化 |
+| `toErrorText` | 把任意错误归一化为可展示文案 |
+| `jsonTokenSerializer` | 默认 token 序列化器 |
+
+类型导出包含 `CreateHttpOptions`、`SessionOptions`、`SessionRefresh`、`SessionStorage`、`AuthTokens`、`NormalizedError`、`HttpLogger` 等；`SessionOptions.refresh` 的类型即 `SessionRefresh`。`createSessionStorage`、各 plugin 工厂函数、`resetDevWarnings` 属内部实现，不从入口导出。
+
 ---
 
 ## 边界
@@ -467,9 +482,11 @@ http.post("/orders", data, { retryUnauthorized: true }); // 显式允许非幂�
 - **无法判定 origin**：`instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法
   判定同源，会按跨域处理（认证头静默不注入）。这类接入请显式设置 `baseURL`，或确认目标可信后
   开启 `allowCrossOriginAuth`。
-- **开发期警告**：上述「无法判定 origin」与跨域跳过注入的情形会在非生产构建下输出一次
-  `[@vueboot/http]` 警告（同文案去重，生产构建不输出），提示显式设置 `baseURL` 或开启
-  `allowCrossOriginAuth`。警告不改变认证头注入行为。
+- **开发期警告**：两处触发条件不同——装配期只提示「`baseURL` 本身是绝对 / 协议相对地址
+  （如 `//api.example.com`）却解析不出 origin」，属配置缺陷；相对 `baseURL`（如 `/api`）在
+  node / SSR / 测试环境没有 `location` 是正常配置，**不再提示**。请求期在跨域绝对 URL 且确有
+  accessToken 时提示「未注入认证头」。两处都在非生产构建输出一次（同文案去重，生产构建不输出），
+  不改变认证头注入行为。
 - **静态 headers 不经过 origin 过滤**：`options.headers` 是实例默认头，会随包括跨域绝对 URL
   在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
 - **持久化**：`strategy: "same"`（默认）会把 refreshToken 明文写入 `localStorage`，

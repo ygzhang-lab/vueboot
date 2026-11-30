@@ -541,3 +541,79 @@ describe("请求日志", () => {
     );
   });
 });
+
+describe("刷新实例业务拦截器插槽", () => {
+  it("refreshInterceptors 请求与响应插槽按声明顺序执行", async () => {
+    const calls: string[] = [];
+    let envelopeSeen: unknown;
+    let settledSeen: unknown;
+    const { client } = createClient({
+      refreshInterceptors: {
+        request: (config) => {
+          calls.push("request");
+          return config;
+        },
+        response: {
+          beforeUnwrap: (response) => {
+            calls.push("beforeUnwrap");
+            envelopeSeen = response.data;
+            return response;
+          },
+          afterSettled: (response) => {
+            calls.push("afterSettled");
+            settledSeen = response.data;
+            return response;
+          },
+        },
+      },
+    });
+    client.refreshHttp.defaults.adapter = okAdapter({
+      code: 0,
+      message: "ok",
+      data: { token: "t1" },
+    });
+
+    await client.refreshHttp.get("/refresh");
+
+    expect(calls).toEqual(["request", "beforeUnwrap", "afterSettled"]);
+    // beforeUnwrap 看到原始信封，afterSettled 看到解包后的业务数据
+    expect(envelopeSeen).toEqual({ code: 0, message: "ok", data: { token: "t1" } });
+    expect(settledSeen).toEqual({ token: "t1" });
+  });
+
+  it("refreshInterceptors.afterSettled 在刷新请求失败时拿到归一化错误", async () => {
+    let settledError: unknown;
+    const { client } = createClient({
+      refreshInterceptors: {
+        response: {
+          afterSettled: {
+            onRejected: (error) => {
+              settledError = error;
+              return Promise.reject(error);
+            },
+          },
+        },
+      },
+    });
+    client.refreshHttp.defaults.adapter = async (config) => {
+      throw httpError(config, 500, { message: "刷新失败" });
+    };
+
+    await expect(client.refreshHttp.get("/refresh")).rejects.toBeTruthy();
+
+    expect(settledError).toMatchObject({ kind: "http", status: 500 });
+  });
+
+  it("dispose 后 refreshInterceptors 不再执行", async () => {
+    const request = vi.fn((config: InternalAxiosRequestConfig) => config);
+    const { client } = createClient({ refreshInterceptors: { request } });
+    client.refreshHttp.defaults.adapter = okAdapter();
+
+    await client.refreshHttp.get("/refresh");
+    expect(request).toHaveBeenCalledTimes(1);
+
+    client.dispose();
+    await client.refreshHttp.get("/refresh");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

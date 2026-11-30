@@ -1,7 +1,7 @@
 # VueBoot Vant Skeleton
 
-VueBoot 0.2.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
-四个 `@vueboot/*` 包均从 npm 安装（`^0.2.0`），不使用 monorepo 内的 workspace 软链。
+VueBoot 0.3.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
+四个 `@vueboot/*` 包均从 npm 安装（`^0.3.0`），不使用 monorepo 内的 workspace 软链。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@ pnpm dev
 - 其他命令：`pnpm build`、`pnpm preview`、`pnpm typecheck`
 
 > 本目录是独立项目，依赖与锁文件都在目录内。根目录的 `pnpm-workspace.yaml` 只包含
-> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.2.x 版本。
+> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.3.x 版本。
 
 ## 这个示例演示了什么
 
@@ -62,5 +62,5 @@ vueboot-vant-skeleton/
 
 ## 版本对齐
 
-示例锁定 `@vueboot/*` 为 `^0.2.0`。四个包通过 Changesets `fixed` 共用版本号，
+示例锁定 `@vueboot/*` 为 `^0.3.0`。四个包通过 Changesets `fixed` 共用版本号，
 升级时在 `package.json` 中统一改为同一版本即可。

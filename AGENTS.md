@@ -6,12 +6,37 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 
 | 包 | 目录 | 依赖 | 文档 |
 | --- | --- | --- | --- |
-| `@vueboot/http` | `packages/http` | axios | [README](packages/http/README.md) · [AGENTS](packages/http/AGENTS.md) |
-| `@vueboot/event` | `packages/event` | vue | [README](packages/event/README.md) · [AGENTS](packages/event/AGENTS.md) |
-| `@vueboot/composables` | `packages/composables` | vue + @vueuse/core | [README](packages/composables/README.md) · [AGENTS](packages/composables/AGENTS.md) |
-| `@vueboot/mapper` | `packages/mapper` | 无 | [README](packages/mapper/README.md) · [AGENTS](packages/mapper/AGENTS.md) |
+| `@vueboot/http` | `packages/http` | axios | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md) |
+| `@vueboot/event` | `packages/event` | vue | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue + @vueuse/core | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper` | `packages/mapper` | 无 | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
 
 每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
+
+## 文档分层
+
+每个包三份文档，职责不同，不要互相搬运内容：
+
+- 根 `README.md`：项目总览 —— 包一览、安装、快速上手、子包介绍、设计原则；不写单个包的接口细节。
+- `packages/<pkg>/README.md`：用户文档（给人看）—— 这个包解决什么问题、安装、快速开始、常见任务、
+  FAQ、边界提醒。顶部必须回链 `[项目根 README](../../README.md)`，并链到同包 `[API](./API.md)`。
+  复杂技术特性的内部实现不写在这里：一句话说明 + 链接到 `API.md`。
+- `packages/<pkg>/API.md`：接口文档 —— 完整选项表、函数签名、返回值、事件、执行顺序、错误形状、
+  边界条件。顶部回链 `../../README.md` 与 `./README.md`。必须随 npm 产物发布，
+  即该包 `package.json` 的 `files` 必须包含 `API.md`。
+- `packages/<pkg>/AGENTS.md`：智能体 / 协作者文档 —— 不变量、装配与执行顺序、易错点、测试方式、
+  发布检查；不复述用户教程。
+
+同步规则：
+
+- 新增 / 修改公共导出、选项、事件、拦截器顺序 → 更新同包 `API.md`；
+- 用户可见用法变化（新增常用场景、行为变化）→ 同时更新 `README.md` 的快速开始 / FAQ；
+- 仅内部实现变化 → 只更新 `AGENTS.md`。
+
+FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦截器」「刷新实例可以自定义吗」）
+写成 README 的 FAQ 条目，附可运行示例，细节指向 `API.md`。
+
+禁止：把 `packages/*/API.md` 的内容复制回 `AGENTS.md` 或根 `README.md`；在 README 里堆叠实现细节表格。
 
 ## 硬约束
 
@@ -23,7 +48,9 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
 4. **ESM only**：不产出 CJS，不引入 Node 内置模块。
 5. **DOM/SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` / `Blob` 前必须守卫。
-6. **文档分工**：包 README 面向使用者；AGENTS 面向协作者（不变量、测试、发布）。
+6. **文档分层**：每个包的 README 面向使用者、API.md 面向接口参考、AGENTS 面向协作者；
+   公共 API / 选项 / 事件 / 拦截器顺序变更必须同步同包 `API.md`，用户可见用法变化同步 `README.md`；
+   两份文档都不得与 `src` 行为脱节，且顶部必须回链根 `README.md`。详见上一节「文档分层」。
 
 ## 测试
 

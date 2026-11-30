@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/http",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "开箱即用的状态化 Axios HTTP 客户端：JWT、刷新编排、持久化、解包与错误归一化",
   "keywords": [
     "vue",

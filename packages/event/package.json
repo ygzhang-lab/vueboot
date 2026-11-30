@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/event",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "类型安全事件总线与 Vue 插件：EffectScope 自动清理、多 App / SSR 隔离",
   "keywords": [
     "vue",

@@ -41,7 +41,7 @@ import {
   type ResponseUnwrapOptions,
 } from "./plugins/unwrap";
 import { createLoggerInterceptors } from "./plugins/logger";
-import { referenceOriginOf } from "./request-origin";
+import { isAbsoluteRequestUrl, referenceOriginOf } from "./request-origin";
 import { warnDev } from "./dev-warning";
 
 export interface HttpInterceptorsOptions {
@@ -189,15 +189,18 @@ export function createHttp(
   }
 
   const baseURL = options.baseURL ?? options.instance?.defaults.baseURL;
-  // 装配期提示：无法确定基准 origin 时，绝对 URL 认证头会被静默跳过。
+  // 装配期提示只针对配置缺陷：baseURL 本身是绝对 / 协议相对地址却解析不出 origin。
+  // 相对 baseURL（如 "/api"）在 node / SSR / 测试环境没有 location 时请求落在当前页源，
+  // 属正常配置，不提示；此时也不会发绝对 URL，真实风险由请求期警告兜底。
   // 只提示一次（同文案去重），生产构建不输出，不改变任何注入行为。
   if (
     options.jwt !== false &&
     !options.allowCrossOriginAuth &&
+    isAbsoluteRequestUrl(baseURL) &&
     !referenceOriginOf(baseURL)
   ) {
     warnDev(
-      "无法确定请求基准 origin（baseURL 不是绝对地址，且当前环境没有 location）：绝对 URL 请求会被判定为跨域并跳过认证头注入。请为 instance 显式设置绝对 baseURL，或确认目标可信后开启 allowCrossOriginAuth。",
+      "baseURL 是绝对 / 协议相对地址但无法解析出 origin（例如协议相对地址且当前环境没有 location）：绝对 URL 请求会被判定为跨域并跳过认证头注入。请改用带 scheme 的绝对 baseURL，或确认目标可信后开启 allowCrossOriginAuth。",
     );
   }
   const timeout = options.timeout ?? options.instance?.defaults.timeout ?? 15_000;

@@ -1,8 +1,10 @@
 /**
  * @vueboot/http 公开出口。
  *
- * 只有一个入口：createHttp。其余模块（storage / session / plugins）
- * 属于内部实现，不对外导出，避免业务层绕过会话核心直接操作 axios。
+ * 装配入口只有 createHttp；Session 类同样在此导出，允许单独实例化
+ * （只要会话状态、不装配 axios，或用于测试）。其余模块（storage /
+ * session 内部方法 / plugins）属于内部实现，不对外导出，避免业务层
+ * 绕过会话核心直接操作 axios。
  */
 export { createHttp } from "./client";
 export type {
@@ -19,11 +21,13 @@ export type {
   TokenSerializer,
 } from "./storage";
 
+export { Session } from "./session";
 export type {
   RefreshTokenStatus,
-  Session,
   SessionEventPayload,
   SessionEventType,
+  SessionOptions,
+  SessionRefresh,
   RestoreOptions,
   RestoreRefresh,
   RestoreResult,

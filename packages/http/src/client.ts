@@ -10,8 +10,10 @@
  * 拦截器插槽由插件统一注册，业务不需要直接操作 axios 实例：
  *
  *   静态 headers 作为实例 defaults 在拦截器前合并
- *   请求执行顺序：logger → beforeAuth → api-key → jwt → afterAuth
- *   响应执行顺序：beforeUnwrap → unwrap → jwt → error-normalizer → logger → afterSettled
+ *   主实例请求：logger → beforeAuth → api-key → jwt → afterAuth
+ *   主实例响应：beforeUnwrap → unwrap → jwt → error-normalizer → logger → afterSettled
+ *   刷新实例请求：logger → refreshInterceptors.request
+ *   刷新实例响应：beforeUnwrap → unwrap → error-normalizer → logger → afterSettled
  */
 import axios from "axios";
 import type { AxiosAdapter, AxiosInstance } from "axios";
@@ -53,6 +55,18 @@ export interface HttpInterceptorsOptions {
   };
   response?: {
     /** 原始响应，早于解包；会看到将被刷新的 401 */
+    beforeUnwrap?: ResponseInterceptor | ResponseInterceptor[];
+    /** 最终结果：解包后的数据或 NormalizedError */
+    afterSettled?: ResponseInterceptor | ResponseInterceptor[];
+  };
+}
+
+/** refreshHttp 的业务拦截器插槽；刷新实例不挂认证插件，故没有 beforeAuth / afterAuth */
+export interface RefreshInterceptorsOptions {
+  /** 请求发送前，在日志之后执行 */
+  request?: RequestInterceptor | RequestInterceptor[];
+  response?: {
+    /** 原始响应，早于解包 */
     beforeUnwrap?: ResponseInterceptor | ResponseInterceptor[];
     /** 最终结果：解包后的数据或 NormalizedError */
     afterSettled?: ResponseInterceptor | ResponseInterceptor[];
@@ -113,8 +127,10 @@ export interface CreateHttpOptions {
   unwrap?: ResponseUnwrapOptions;
   /** 请求日志；不传则不记录 */
   logger?: HttpLogger;
-  /** 业务拦截器插槽 */
+  /** 业务拦截器插槽，作用于 http 主实例 */
   interceptors?: HttpInterceptorsOptions;
+  /** 业务拦截器插槽，作用于 refreshHttp 刷新实例；不要在此吞掉刷新请求的错误 */
+  refreshInterceptors?: RefreshInterceptorsOptions;
 }
 
 export interface HttpClient {
@@ -221,26 +237,66 @@ export function createHttp(
   const refreshRequestIds: number[] = [];
   const refreshResponseIds: number[] = [];
 
-  const unwrapInterceptor = createUnwrapInterceptor(options.unwrap);
-  refreshResponseIds.push(
-    refreshHttp.interceptors.response.use(unwrapInterceptor),
-  );
-  refreshResponseIds.push(
-    refreshHttp.interceptors.response.use(undefined, createErrorNormalizer()),
-  );
+  const refreshRequestSteps: RequestStep[] = [];
+  const refreshResponseSteps: ResponseStep[] = [];
+
   const refreshLogger = childLogger(options.logger, "refresh");
-  if (refreshLogger) {
-    const loggerInterceptors = createLoggerInterceptors(refreshLogger);
+  const refreshLoggerInterceptors = refreshLogger
+    ? createLoggerInterceptors(refreshLogger)
+    : null;
+  if (refreshLoggerInterceptors) {
+    refreshRequestSteps.push({
+      name: "logger",
+      spec: refreshLoggerInterceptors.request,
+    });
+  }
+
+  for (const spec of toRequestSpecs(options.refreshInterceptors?.request)) {
+    refreshRequestSteps.push({ name: "business:refreshRequest", spec });
+  }
+
+  for (const spec of toResponseSpecs(
+    options.refreshInterceptors?.response?.beforeUnwrap,
+  )) {
+    refreshResponseSteps.push({ name: "business:beforeUnwrap", spec });
+  }
+
+  refreshResponseSteps.push({
+    name: "unwrap",
+    spec: { onFulfilled: createUnwrapInterceptor(options.unwrap) },
+  });
+  refreshResponseSteps.push({
+    name: "error-normalizer",
+    spec: { onRejected: createErrorNormalizer() },
+  });
+  if (refreshLoggerInterceptors) {
+    refreshResponseSteps.push({
+      name: "logger",
+      spec: refreshLoggerInterceptors.response,
+    });
+  }
+
+  for (const spec of toResponseSpecs(
+    options.refreshInterceptors?.response?.afterSettled,
+  )) {
+    refreshResponseSteps.push({ name: "business:afterSettled", spec });
+  }
+
+  // 请求拦截器 LIFO：按执行顺序倒序注册
+  for (const step of [...refreshRequestSteps].reverse()) {
     refreshRequestIds.push(
       refreshHttp.interceptors.request.use(
-        loggerInterceptors.request.onFulfilled,
-        loggerInterceptors.request.onRejected,
+        step.spec.onFulfilled,
+        step.spec.onRejected,
       ),
     );
+  }
+  // 响应拦截器 FIFO：按执行顺序注册
+  for (const step of refreshResponseSteps) {
     refreshResponseIds.push(
       refreshHttp.interceptors.response.use(
-        loggerInterceptors.response.onFulfilled,
-        loggerInterceptors.response.onRejected,
+        step.spec.onFulfilled,
+        step.spec.onRejected,
       ),
     );
   }
@@ -336,7 +392,7 @@ export function createHttp(
 
   responseSteps.push({
     name: "unwrap",
-    spec: { onFulfilled: unwrapInterceptor },
+    spec: { onFulfilled: createUnwrapInterceptor(options.unwrap) },
   });
 
   if (options.jwt !== false && refresh) {

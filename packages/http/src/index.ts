@@ -11,6 +11,7 @@ export type {
   CreateHttpOptions,
   HttpClient,
   HttpInterceptorsOptions,
+  RefreshInterceptorsOptions,
 } from "./client";
 
 export { toErrorText } from "./errors";

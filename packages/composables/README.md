@@ -1,22 +1,26 @@
 # @vueboot/composables — 主题 / 横竖屏 / User-Agent
 
-← [项目根 README](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
 把每个项目都要写一遍的环境判断收敛成两行调用：主题（`auto` / `light` / `dark`）、横竖屏、
 视口尺寸、以及 UA 解析出的系统 / 浏览器 / App 容器。状态是模块级单例的只读响应式对象，
 同时自动把结果同步到 `<html>` 上，CSS 可以直接用。
 
-依赖：`vue` 3.5+、`@vueuse/core` 15+。
+依赖：`vue` 3.5+（无第三方运行时依赖）。
 
 | 入口 | 返回 | 作用 |
 | --- | --- | --- |
 | `useEnvironment()` | `EnvironmentState` | 主题模式、横竖屏、视口宽高 |
 | `useUserAgent()` | `UserAgentState` | 系统、设备形态、浏览器、内核、App 容器 |
+| `ComposablesPlugin` | — | `app.use()` 安装，提供 `$env` 与三个工具方法 |
+| `useColorMode()` | `WritableComputedRef<ColorMode>` | 可写主题模式 ref（持久化 + 同步 `.light` / `.dark`） |
+| `usePreferredDark()` | `ComputedRef<boolean>` | 系统是否偏好暗色 |
+| `useEventListener()` | `() => void` | 可停止的事件监听，返回幂等 `stop()` |
 
 ## 安装
 
 ```bash
-pnpm add @vueboot/composables vue @vueuse/core
+pnpm add @vueboot/composables vue
 ```
 
 ## 快速开始
@@ -40,15 +44,57 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 > `.value`。CSS 侧可以直接用 `html[data-theme="dark"]`、`html[data-orientation="portrait"]`
 > 或 `.light` / `.dark` class。
 
+## 作为插件安装
+
+需要全局 `$env` 时用插件安装，options 与 `setupEnvironment()` 相同：
+
+```ts
+import { createApp } from "vue";
+import { ComposablesPlugin } from "@vueboot/composables";
+
+const app = createApp(App);
+app.use(ComposablesPlugin, {
+  storageKey: "my-app-color-mode",
+  lightClass: "van-theme-light",
+  darkClass: "van-theme-dark",
+});
+app.mount("#app");
+```
+
+安装后组件里可直接用 `$env`（等价于 `useEnvironment()`），插件对象上也带
+`useColorMode` / `usePreferredDark` / `useEventListener`：
+
+```vue
+<script lang="ts">
+import { defineComponent } from "vue";
+
+export default defineComponent({
+  mounted() {
+    console.log(this.$env.isDark, this.$env.colorMode);
+  },
+});
+</script>
+
+<template>
+  <p>{{ $env.isPortrait }}</p>
+</template>
+```
+
+**options 只能在 `app.use()` 时给**：插件安装即初始化，之后调用 `setupEnvironment()` 不会
+生效；**dev 构建**下会告警提示，生产构建静默（原因见 FAQ b）。
+
 ## 使用约定
 
 - **模块级单例，不要解构**：多次 `useEnvironment()` / `useUserAgent()` 返回同一个对象，
   解构（`const { isPortrait } = env`）会丢掉响应性。
 - **`watch` 必须传 getter**：`watch(() => ua.isWeChat, cb)`；直接传 `ua.isWeChat` 不会触发。
-- **只读 + 单一写入口**：主题只能通过 `env.setThemeMode()` 修改，UA 只能通过
-  `ua.refreshUserAgent()` 重新解析，其余属性都由库维护。
+- **只读 + 单一写入口**：`useEnvironment()` / `useUserAgent()` 返回的是只读状态，主题通过
+  `env.setThemeMode()` 修改、UA 通过 `ua.refreshUserAgent()` 重新解析；需要可写的主题 ref
+  时用 `useColorMode()`。其余属性都由库维护。
 - **SSR / Node 只用纯函数**：服务端渲染时状态降级为 0 / false / 竖屏；需要按请求判断时用
   子路径的 `parseUserAgent` / `resolveOrientation`（见 FAQ d）。
+- **`useColorMode` 请在模块 / 应用级作用域创建**：在组件 `setup()` 里创建时，组件卸载后
+  持久化与 `<html>` 同步都会停止（dev 构建会 `console.warn` 提示一次）。
 
 ## FAQ
 
@@ -104,7 +150,22 @@ const ua = parseUserAgent({ userAgent: req.headers["user-agent"] ?? "" });
 （预渲染、隐藏容器、`display: none`、SSR），不会用 `screen` 的物理尺寸代替——两者语义
 不同，混用会把方向判错。`0` 是合法状态，此时方向会退回到 orientation API 判断。
 
+**f) 为什么 `osVersion` 会是 `"10"` 或 `"18.6"`，为什么 `deviceBrand` 可能是 `null`？**
+
+UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：Android 在 Chromium 110 起把系统版本
+固定成 `10`（真实版本靠 UA-CH 异步补写）；iOS 26+ 把系统版本冻结在 18.6，此时取 Safari 的
+`Version/`；Windows 只有 NT 版本，Windows 10 / 11 都是 `"10.0"`。`deviceBrand` 是先匹配
+品牌名、再用常见厂商型号前缀尽力推断出来的，Android UA 多数只报型号，识别不出就是 `null`
+——把它当「可有可无的展示信息」，不要用于功能分支。完整规则与限制见 [API.md](./API.md)。
+
+**g) 为什么把 `@vueuse/core` 的三个函数内联进来？**
+
+本包原先只用到三个 VueUse 函数：`useEventListener`、`usePreferredDark`、`useColorMode`，
+`0.3.3` 起改为包内实现并作为公共导出。等价范围包括跨标签页 storage 同步、切换主题时禁用
+过渡、读取阶段写回默认值（read-time writeDefaults），持久化格式与 `.light` / `.dark` 行为
+不变；未实现的 VueUse 选项列在 [API.md](./API.md) 的差异清单里。
+
 ## 延伸阅读
 
 - [接口参考（API）](./API.md)：完整字段表、DOM 副作用与时序、UA 解析规则、版本工具语义。
-- [项目根 README](../../README.md)：四个包的定位、安装与设计原则。
+- [VueBoot](../../README.md)：四个包的定位、安装与设计原则。

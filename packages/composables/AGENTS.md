@@ -8,8 +8,14 @@
 - `orientation.ts`：纯函数方向判定（无 DOM、可单测）。
 - `user-agent.ts`：纯函数 UA 解析、版本工具、能力探查（读 `navigator` / `window`，但可安全降级）。
 - `useUserAgent.ts`：UA 单例、响应式门面、UA-CH 补写、pageshow 刷新。
-- `index.ts`：导出两个 composable、`setupEnvironment`、UA 版本工具与公共类型；
-  `parseUserAgent` / `resolveOrientation` 等纯函数需要从具体文件导入。
+- `useEventListener.ts`：静态 target 的事件监听；返回幂等 `stop()`，有 scope 时随 scope 自动摘除。
+- `useMediaQuery.ts`：媒体查询（内部实现）；对外只导出 `usePreferredDark()`。
+- `useColorMode.ts`：主题模式 ref、storage 持久化、`<html>` 的 `.light` / `.dark` 与跨标签页同步。
+- `plugin.ts`：`ComposablesPlugin`（安装时 `setupEnvironment(options)`，把 `$env` 挂到全局属性）。
+- `index.ts`：导出两个 composable、`setupEnvironment`、三个内联工具
+  （`useColorMode` / `usePreferredDark` / `useEventListener`）、`ComposablesPlugin`、
+  UA 版本工具与公共类型；`useMediaQuery` 不导出，`parseUserAgent` /
+  `resolveOrientation` 等纯函数需要从具体文件导入。
 
 ## 响应式契约（不可破坏）
 
@@ -20,6 +26,48 @@
 - 写入口只有 `env.setThemeMode(mode)` 与 `ua.refreshUserAgent()`；不要暴露可写 ref。
 - 新增属性时直接加 `computed(() => snapshot.value.x)` 到 `reactive` 工厂里，
   不要把内部 ref / snapshot 暴露出去。
+
+## 内联实现的不变量
+
+`0.3.3` 起 `useEventListener` / `useMediaQuery`（含 `usePreferredDark`）/ `useColorMode`
+是包内实现，不引入第三方运行时依赖。实现细节看各文件顶部注释，这里只列不能破坏的约定。
+
+- `useEventListener` 只接受**静态 target**（不支持 ref / `toValue`）；注册前先判 `target`
+  与 `addEventListener`；`stop` 必须幂等（标记后重复调用不再 `removeEventListener`）；
+  只有 `getCurrentScope()` 为真才 `onScopeDispose(stop)`——不能裸调，无 scope 时 Vue 会告警；
+  空 target / 不可注册 / 注册抛错统一返回 noop，从不抛错。
+- `useMediaQuery`：无 `window` / `matchMedia` / 非法 query 时恒 `false` 且不抛错；老 Safari
+  只有 `addListener` 时同样用 `getCurrentScope()` 守卫注册与摘除。`usePreferredDark()` 只是
+  带上 `(prefers-color-scheme: dark)` 的包装，`useMediaQuery` 本身不导出。
+- `useColorMode` 的装配顺序固定，不能调整：
+  1. 同步读 storage（key 不存在时立即写回 `initialValue`，即 read-time writeDefaults）；
+  2. `watch(store, write, { flush: "pre" })`；
+  3. 注册跨标签页 `storage` 监听；
+  4. `watch(state, apply, { flush: "post", immediate: true })`。
+  第 1 步必须在函数返回前完成：`useEnvironment` 的初始化回滚依赖存储里已有那条默认值。
+- `document.querySelector("html")` 必须**裸调**，**不得**加 `try/catch`：受限 WebView 抛错时
+  要同步上抛，`useEnvironment` 的初始化回滚与 `use-environment-init-storage-cleanup.test.ts`
+  依赖这条路径。只有随后的 storage 读写、合成 `StorageEvent`、禁过渡 `<style>` 注入与
+  `getComputedStyle` 用 `try/catch` 吞掉。
+- 禁过渡的临时 `<style>` 必须 `try/finally` 摘除——`getComputedStyle` 抛错时也不能残留，
+  否则全站过渡被永久禁用。
+- storage 里存原始字符串 `"auto"` / `"light"` / `"dark"`，不做 JSON 序列化。读取与 setter
+  都用 `isColorMode` 做三值校验：非法存量值回落 `initialValue` 且不改写，非法写入忽略；
+  `initialValue` 本身非法时回落 `"auto"`。
+- 只维护 `<html>` 上的 `.light` / `.dark`，不写 `data-*`；`data-theme` / `data-orientation`
+  等属性是 `useEnvironment` 的职责。
+- 跨标签页同步：`storageArea` 与 `storageKey` 必须同时匹配；`event.key === null`
+  （其他标签页 `clear()`）回到 `initialValue`；`newValue` 与当前值相同时直接跳过，
+  避免本文件派发的合成事件回流成回写风暴。跨标签页同步用 `pendingExternalValue` 抑制一次
+  回写：外部事件（含 `key === null`）只改内存，不回写 storage，否则会撤销其他标签页的
+  `clear()`。
+- 组件 `setup()` 内调用时用 `import.meta.env?.DEV` + 一次性标记 `console.warn`：只有
+  dev 构建告警，生产静默（禁止 `process`）；组件卸载后实例失效是既有语义，不要试图修复成全局。
+- 无 DOM（SSR / node）时整条链路退化为纯内存 ref：`resolveStorage` 返回 `undefined`，
+  不注册监听，`apply` 直接 return，不抛错。
+- `useColorMode` 必须由 `useEnvironment` 在 detached `effectScope(true)` 内创建：回滚时
+  `effectScope.stop()` 才能摘掉 storage 监听；`emitAuto: true` 决定它读到的是 `"auto"`
+  而不是解析后的亮 / 暗。
 
 ## useEnvironment
 
@@ -34,7 +82,7 @@
   `state` / `stopEnvironmentWatch` 与 class 配置，且**不置位** `initialized`，然后原样
   rethrow。受限 WebView（`querySelector` 抛错）等场景下第二次调用必须能重试成功，
   不要回滚成通用错误、也不要吞掉原始异常。
-- 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且失败后存在」才 `removeItem`；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useStorage` 的 `writeDefaults` 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
+- 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且失败后存在」才 `removeItem`；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useColorMode` 的 read-time writeDefaults 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
 - 首次初始化会先调用一次 `refreshViewport()`：模块加载时读到的视口可能已过期
   （预渲染、隐藏容器、首帧 0），不补读会让 `width` / `height` 停在旧值直到下一次 resize。
 - 配置（`storageKey` / `lightClass` / `darkClass`）只在首次初始化时读取，之后固定；
@@ -48,7 +96,7 @@
   两个 class 名不应相同。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。
   它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，
-  不要为了“减少副作用”给它传自定义 `onChanged`。旧版本 key 为 `h5.color-mode`，
+  不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，
   升级时可由使用方显式传回。
 - 方向优先级：viewport 可用时以其为准；与 `screen.orientation` 一致标 `screen`，
   与 `window.orientation` 一致标 `window.orientation`，都冲突标 `viewport`；
@@ -59,6 +107,8 @@
   `resize` 与 `visualViewport.resize` 用 rAF 合帧（每帧最多读一次布局），
   `orientationchange` / `pageshow` 才使用 120ms 延迟补读。
 - HMR：`hot.dispose` 必须移除监听、清理定时器与 rAF、停止环境 watcher 和 detached scope。
+  模块级 `preferredDark` 由 `mediaScope`（detached `effectScope`）持有，`hot.dispose` 必须
+  `mediaScope.stop()`，否则 HMR 每次重挂一个 `matchMedia` 监听。
 - 单例是进程级共享；SSR 需要请求级主题时不要依赖本模块。
 
 ## useUserAgent
@@ -92,6 +142,16 @@
 - 需要 DOM 副作用时用 `__tests__/dom-stub.ts`：先 `createDomStub()` 再动态
   `import("../useEnvironment")`，因为模块加载时就会读取 `window` / `document`。
   `use-environment-dom.test.ts` 覆盖组件 scope 卸载、resize 合帧与 orientationchange 补读。
+- 内联实现与插件新增 6 个用例文件：`use-event-listener` / `use-preferred-dark` /
+  `use-color-mode` / `use-color-mode-ssr` / `use-color-mode-component-warning` /
+  `composables-plugin`。每个实例用 `effectScope()` 包裹并 `stop()`，文件末尾 `dom.restore()`；
+  模块级单例（environment / UA / `preferredDark`）必须还原，否则 `--no-isolate` 下会串用。
+- `use-color-mode.test.ts` 覆盖 clear 不回写、非法存量值、setter 非法值、
+  `getComputedStyle` 抛错后 head 无残留；`use-color-mode-component-warning.test.ts` 用自定义
+  渲染器验证组件内 dev 只告警一次。
+- `dom-stub.ts` 新增能力：`prefersDark`（切换系统暗色）、`fireMediaQuery()`、
+  `fire(type, event)`（派发任意 window 事件）、`createdStyles` / `headChildren`
+  （断言切换主题时临时 `<style>` 的注入与清理）。
 - 新增方向 / UA 场景优先补纯函数用例，不要在 composable 测试里重复造场景。
 
 ```bash
@@ -106,3 +166,4 @@ pnpm typecheck
 3. HMR 清理是否覆盖新增的监听、定时器、watcher？
 4. UA 解析规则变化是否补了真实 UA 语料测试？
 5. 测试是否恢复了 stub 与单例状态？
+6. 源码与 `dist` 中是否都没有 `@vueuse` 引用？

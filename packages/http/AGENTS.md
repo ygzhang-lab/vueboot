@@ -44,6 +44,8 @@
   网络 / 超时 / 取消不进入判定。
 - `skipAuth` 不注入 token、不刷新；`skipRefresh` 注入 token 但不刷新；
   `_retry` 保证每个请求最多重放一次。
+- `jwt: false` 时 `Session` 仍被构造，但恒为空快照：`anonymous`、不派发事件、不写 storage；
+  认证判定与实际请求脱钩，仅 API-KEY 下 `isAuthenticated()` 不可用作守卫，401 不刷新不重放。
 - 认证头 origin 约束：绝对 / 协议相对 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，
   不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。
   SSR 无法确定基准 origin 时按跨域处理；`instance` 没有 `baseURL` 的接入方需要在
@@ -56,6 +58,8 @@
   生产判断必须用 `process.env.NODE_ENV` 字面量、禁止 `typeof process` 守卫；文案静态
   （不拼 URL / token）以便按文案去重；`resetDevWarnings` 仅供测试、不得从 `index.ts` 导出；
   警告不抛错、不改注入判定。
+  另：装配期当 `options.jwt === false` 且未传 `options.apiKey` 时提示「不会注入任何认证头」
+  （公开客户端也命中，因此只提示、不抛错）。
 - `options.headers` 属于实例默认头，**不经过 origin 过滤**，会随跨域绝对 URL 发送；
   安全文档必须明确不要把长期凭据放在静态 headers 里。
 - 重放只默认对幂等 method（GET / HEAD / OPTIONS）开启；非幂等请求需

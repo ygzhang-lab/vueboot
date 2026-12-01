@@ -328,7 +328,9 @@ describe("JWT 刷新与重放", () => {
     expect(invalid).toHaveBeenCalledTimes(1);
   });
 
-  it("jwt: false 时既不注入也不刷新", async () => {
+  it("jwt: false 时既不注入也不刷新，401 也不重放", async () => {
+    // 装配期会对「jwt: false 且未传 apiKey」提示一次：本用例只验证注入/刷新行为，静音避免测试输出噪声
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const { client, refresh } = createClient({ jwt: false });
     const headers: Array<string | undefined> = [];
     client.http.defaults.adapter = okAdapter(undefined, (config) => {
@@ -338,6 +340,19 @@ describe("JWT 刷新与重放", () => {
     await client.http.get("/me");
 
     expect(headers).toEqual([undefined]);
+    expect(refresh).not.toHaveBeenCalled();
+
+    // 401 也不刷新、不重放：jwt: false 时没有响应侧刷新拦截器
+    client.http.defaults.adapter = async (config) => {
+      headers.push(config.headers.get("Authorization") as string | undefined);
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/fail")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(headers).toEqual([undefined, undefined]);
     expect(refresh).not.toHaveBeenCalled();
   });
 });
@@ -384,6 +399,61 @@ describe("API Key 与错误分类", () => {
         apiKey: { getApiKey: () => "secret", transport: "authorization" },
       }),
     ).toThrow("jwt: false");
+  });
+
+  it("JWT 与 API Key 同时启用：两个头同时注入，401 重放后仍带 API Key", async () => {
+    const { client, refresh } = createClient({
+      apiKey: { getApiKey: () => "secret" },
+    });
+    const authorizations: Array<string | undefined> = [];
+    const apiKeys: Array<string | undefined> = [];
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      authorizations.push(config.headers.get("Authorization") as string | undefined);
+      apiKeys.push(config.headers.get("X-Api-Key") as string | undefined);
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: { ok: true } });
+    };
+
+    const result = await client.http.get("/me");
+
+    expect(attempts).toBe(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(authorizations).toEqual(["Bearer old", "Bearer refreshed"]);
+    expect(apiKeys).toEqual(["secret", "secret"]);
+    expect(result.data).toEqual({ ok: true });
+  });
+
+  it("JWT 开启时 skipApiKey 只跳过 API Key", async () => {
+    const { client } = createClient({
+      apiKey: { getApiKey: () => "secret" },
+    });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/me", { skipApiKey: true });
+
+    expect(seen?.headers.get("Authorization")).toBe("Bearer old");
+    expect(seen?.headers.get("X-Api-Key")).toBeUndefined();
+  });
+
+  it("getApiKey 抛错时请求以 kind: unknown 失败", async () => {
+    const { client } = createClient({
+      apiKey: {
+        getApiKey: () => {
+          throw new Error("key 读取失败");
+        },
+      },
+    });
+    client.http.defaults.adapter = okAdapter();
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "unknown",
+      message: "key 读取失败",
+    });
   });
 
   it("网络错误与超时归一化", async () => {

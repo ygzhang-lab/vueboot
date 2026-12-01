@@ -813,6 +813,25 @@ describe("认证头 origin 约束", () => {
     expect(key).toBeUndefined();
   });
 
+  it("allowCrossOriginAuth 放行 API Key 注入跨域请求", async () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      allowCrossOriginAuth: true,
+      apiKey: { getApiKey: () => "api-key" },
+    });
+    clients.push(client);
+    let key: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      key = config.headers.get("X-Api-Key") as string | undefined;
+    });
+
+    await client.http.get("https://trusted.example.com/collect");
+
+    expect(key).toBe("api-key");
+  });
+
   it("跨域请求 401 不触发刷新与重放", async () => {
     const { client, refresh } = createClient();
     client.http.defaults.adapter = async (config) => {
@@ -892,7 +911,7 @@ describe("开发期 origin 警告", () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain("跨域绝对 URL 未注入认证头");
   });
 
-  it("NODE_ENV=production 时两处都不告警", async () => {
+  it("NODE_ENV=production 时不输出任何开发期警告", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       resetDevWarnings();
@@ -914,6 +933,34 @@ describe("开发期 origin 警告", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("jwt: false 且未传 apiKey 时装配期告警一次", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    clients.push(createHttp({ baseURL: "/api", storage: false, jwt: false }));
+    clients.push(createHttp({ baseURL: "/api", storage: false, jwt: false }));
+
+    // 两次装配同文案只输出一次
+    expect(warn).toHaveBeenCalledTimes(1);
+    const text = String(warn.mock.calls[0]?.[0]);
+    expect(text).toContain("jwt: false");
+    expect(text).toContain("apiKey");
+  });
+
+  it("传了 apiKey 时不输出认证组合告警", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    clients.push(
+      createHttp({
+        baseURL: "/api",
+        storage: false,
+        jwt: false,
+        apiKey: { getApiKey: () => "k" },
+      }),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

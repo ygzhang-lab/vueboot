@@ -97,7 +97,7 @@ export interface CreateHttpOptions {
   adapter?: AxiosAdapter;
   /** false = 不持久化（纯内存） */
   storage?: false | SessionStorageOptions;
-  /** 默认启用 JWT 注入；false 可关闭（仅 API Key 场景） */
+  /** 默认启用 JWT 注入；false 可关闭（仅 API Key 场景需同时传 apiKey，否则不注入任何认证头） */
   jwt?: false;
   /**
    * 允许绝对 URL 指向与 baseURL 不同源时仍注入 JWT / API Key。
@@ -201,6 +201,12 @@ export function createHttp(
   ) {
     throw new Error(
       "[createHttp] apiKey.transport=\"authorization\" 仅在 jwt: false 时可用",
+    );
+  }
+  // 两个认证插件都没启用时不会注入任何认证头：多数情况是漏传 apiKey，提示一次
+  if (options.jwt === false && !options.apiKey) {
+    warnDev(
+      "已用 jwt: false 关闭 JWT，但没有传入 apiKey：客户端不会向请求注入任何认证头，请求将以匿名方式发出。仅 API Key 接入请同时传 apiKey；无需认证的公开客户端可忽略本提示。",
     );
   }
 

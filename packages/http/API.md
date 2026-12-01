@@ -10,7 +10,7 @@
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
-本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供。
+本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供；`0.4.0` 起在 `jwt: false` 且未传 `apiKey` 时新增装配期开发警告，并在 README / API 中补全三种认证组合说明，并在文档中说明仅 API-KEY 模式的会话状态。
 
 ---
 
@@ -33,7 +33,7 @@
 | `refreshInstance`           | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义刷新实例。插件只追加解包 / 归一化 / 日志 / `refreshInterceptors` 插槽                                                                                     | 0.3.0 |
 | `adapter`                   | `AxiosAdapter`                   | 无（回落到 `instance.defaults.adapter`）           | 同时作用于主实例与内部创建的刷新实例；传入 `instance` 时写入 `instance.defaults.adapter`（测试 / 特殊传输用）                                                   | 0.3.0 |
 | `storage`                   | `false \| SessionStorageOptions` | `{}`（等价 `strategy: "same"`、`key: "app.auth"`） | `false` 表示纯内存不持久化                                                                                                                                      | 0.3.0 |
-| `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景）                                                                                                           | 0.3.0 |
+| `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景，需同时传 `apiKey`，否则不注入任何认证头）                                                                    | 0.3.0 |
 | `allowCrossOriginAuth`      | `boolean`                        | `false`                                            | 允许向与 `baseURL` 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新                                                                                   | 0.3.0 |
 | `retryOnUnauthorized`       | `boolean`                        | `false`                                            | 允许非幂等请求在 401 后自动重放（默认只对 `GET` / `HEAD` / `OPTIONS` 重放）                                                                                     | 0.3.0 |
 | `refresh`                   | `RefreshHandler`                 | 无                                                 | 刷新回调 `({ http, refreshToken, signal, reason }) => Promise<AuthTokens>`；不传则不注册刷新能力，响应段也不注册 JWT 刷新拦截器                                 | 0.3.0 |
@@ -62,7 +62,39 @@
 - 未传 `instance` 且未传 `baseURL`。
 - `apiKey.transport === "authorization"` 与 JWT 注入同时启用（即未显式 `jwt: false`）。
 
-装配期开发警告（生产构建不输出，不改变注入行为）：`baseURL` 本身是绝对 / 协议相对地址却解析不出 origin，且未开启 `allowCrossOriginAuth`。
+装配期开发警告（生产构建不输出，不改变注入行为）：
+
+- `baseURL` 本身是绝对 / 协议相对地址却解析不出 origin，且未开启 `allowCrossOriginAuth`。
+- `jwt: false` 且未传 `apiKey`：客户端不会注入任何认证头，提示检查是否漏传 `apiKey`（自 `0.4.0` 起提供）。
+
+### 认证组合
+
+`jwt`（默认开启）与 `apiKey`（默认不启用）组合出三种接入方式：
+
+| 组合 | 装配 | 注入的头 | 刷新 / 重放响应段 | 版本 |
+| --- | --- | --- | --- | --- |
+| 仅 JWT | 默认 | `Authorization: Bearer <accessToken>` | 注册（需同时传 `refresh`） | 0.3.0 |
+| JWT + API-KEY | 传 `apiKey`，`transport` 仅 `"header"` | 两者都注入 | 注册（同上） | 0.3.0 |
+| 仅 API-KEY | `jwt: false` + `apiKey` | `X-Api-Key: <key>`；`transport: "authorization"` 时为 `Authorization: <scheme> <key>` | 不注册 | 0.3.0 |
+
+两个认证插件都不启用（`jwt: false` 且无 `apiKey`）时不注入任何认证头，装配期在开发环境提示一次（见上方「装配期开发警告」）。
+
+### 仅 API-KEY 时的会话状态
+
+仅 API-KEY（`jwt: false` + `apiKey`）自 `0.4.0` 起在文档中明确：`Session` 实例仍然被构造，`createHttp` 的返回值形状不变，但该实例恒为**空壳**（永远 `anonymous`），因为 `jwt: false` 只跳过 JWT 请求拦截器与响应刷新段，没有任何代码路径往会话里写 token。
+
+| 成员 / 行为         | 仅 API-KEY 下的确定取值                                       | 版本  |
+| ------------------- | ------------------------------------------------------------- | ----- |
+| `getStatus()`       | `"anonymous"`（无 accessToken 且无 refreshToken）             | 0.4.0 |
+| `isAuthenticated()` | `false`                                                       | 0.4.0 |
+| `getSessionId()`    | `undefined`                                                   | 0.4.0 |
+| `getVersion()`      | `0`                                                           | 0.4.0 |
+| 会话事件            | 8 个事件永不派发（没有任何写入路径）                          | 0.4.0 |
+| `localStorage`      | 从不写入主 key（默认 `app.auth`）                             | 0.4.0 |
+| HTTP `401`          | 不刷新、不重放，直接作为 `kind: "http"` 抛给业务               | 0.4.0 |
+
+- 若同时传了 `refresh`，`session.refresh()` 仍可手动调用（刷新实现无条件注入），但结果不会被任何请求使用——jwt 注入链没有挂上。
+- 调用 `session.restore()` 仍会安装跨 tab 监听与过期调度，属于纯开销。
 
 ### 返回值
 
@@ -211,6 +243,10 @@ const session = new Session({
 | `readonly cookieMode: boolean`                                                                              | 构造时确定的 cookie 模式标记                                                                                                             | 0.3.0 |
 
 订阅者抛出的异常会被隔离，不影响其他订阅者。
+
+> `isAuthenticated()`：仅 API-KEY（`jwt: false` + `apiKey`）模式下恒返回 `false`，不能用作路由守卫，也不能作为登录失效的判定依据（`0.4.0`）。
+>
+> `restore()`：仅 API-KEY 模式下只读到空快照（`status` 为 `"anonymous"`、`authenticated` 为 `false`），但仍会安装存储订阅与过期调度（`0.4.0`）。
 
 ### 事件
 
@@ -465,6 +501,13 @@ createHttp({
 | `omit`         | 只落 accessToken，剔除 `refreshToken` / `refreshExpiresAt`               | refreshToken 走 httpOnly cookie；自动推导 `cookieMode`（进而 `withCredentials`），匿名时可用 `probe()` 尝试刷新 |
 | `separate`     | 快照去掉 refreshToken 写主 key，refreshToken 单独写 `refreshKey`         | 主 key 失效时仍可用遗留 refreshToken 恢复；写入 `null` 时两个 key 都删除                                        |
 
+### 仅 API-KEY 时不写盘
+
+自 `0.4.0` 起明确：写盘只由 `setTokens` / `clear` 触发，仅 API-KEY（`jwt: false` + `apiKey`）没有 token 写入，因此主 key（默认 `app.auth`）永远不会被创建。存储适配器照样构造，但只在调用 `setTokens` / `clear` 时才真正落盘。
+
+- 调用 `restore()` 仍会读一次（读到空数据），随后 `isHydrated()` 即为 `true`。
+- 副作用提醒：`strategy: "omit"` 仍会推导 `cookieMode: true` 与 `withCredentials: true`；仅 API-KEY 模式下该策略没有意义。
+
 ### `serializer` 必须同步
 
 `TokenSerializer` 是 `{ serialize(value): string; deserialize(raw): unknown }`。必须**同步**实现：跨 tab 的 `storage` 事件回调需要在回调内同步完成反序列化。加解密交给业务（`serialize` 加密、`deserialize` 解密），失败或格式损坏一律视为无数据。
@@ -572,7 +615,7 @@ interface NormalizedError {
 
 | 开关                | 作用                                                          | 适用场景                                                 | 版本  |
 | ------------------- | ------------------------------------------------------------- | -------------------------------------------------------- | ----- |
-| `skipAuth`          | 不注入 JWT，且失败不触发刷新 / 重放                           | 公开接口、登录、刷新令牌这类不需要携带旧 token 的请求    | 0.3.0 |
+| `skipAuth`          | 不注入 JWT，且失败不触发刷新 / 重放；仅作用于 JWT，不影响 API Key；跳过 API Key 用 `skipApiKey` | 公开接口、登录、刷新令牌这类不需要携带旧 token 的请求    | 0.3.0 |
 | `skipRefresh`       | 仍注入 JWT，但失败不触发刷新 / 重放                           | 需要认证但失败不应改变会话的请求（探活、预检、单次校验） | 0.3.0 |
 | `skipApiKey`        | 不注入 API Key                                                | 面向第三方 / 公开端点的请求                              | 0.3.0 |
 | `skipUnwrap`        | 跳过信封解包，按原始响应体透出                                | 第三方接口或文件流，响应里恰好有 `code` 字段但不是信封   | 0.3.0 |
@@ -595,7 +638,7 @@ http.post("/orders", data, { retryUnauthorized: true }); // 显式允许非幂�
 - **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时传 `allowCrossOriginAuth: true`（先确认目标可信）。
 - **无法判定 origin**：`instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法判定同源，按跨域处理（认证头静默不注入）。这类接入请显式设置 `baseURL`，或确认目标可信后开启 `allowCrossOriginAuth`。
 - **静态 `headers` 不过滤 origin**：`options.headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
-- **开发期警告**：装配期只提示「`baseURL` 本身是绝对 / 协议相对地址却解析不出 origin」（配置缺陷；相对 `baseURL` 在无 `location` 环境是正常配置，不提示）；请求期在跨域绝对 URL 且确有 accessToken 时提示「未注入认证头」。两处都在非生产构建输出一次（同文案去重），不改变注入行为。
+- **开发期警告**：装配期只提示配置缺陷 ——「`baseURL` 本身是绝对 / 协议相对地址却解析不出 origin」（相对 `baseURL` 在无 `location` 环境是正常配置，不提示）与「`jwt: false` 且未传 `apiKey`」（不注入任何认证头）；请求期在跨域绝对 URL 且确有 accessToken 时提示「未注入认证头」。都在非生产构建输出一次（同文案去重），不改变注入行为。
 - **持久化**：`strategy: "same"`（默认）会把 refreshToken 明文写入 `localStorage`，默认有效期 30 天。部署环境存在 XSS / 第三方脚本时，优先使用 `strategy: "omit"` + httpOnly cookie。持久化快照必须当作**不可信输入**：同源脚本可以改写它。
 - **CSRF**：`cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护；使用 cookie 方案时需由后端 / 网关约定 `SameSite`、双提交 token 或 `Origin` 校验。
 - **错误脱敏**：`NormalizedError.raw` 已脱敏（丢弃 `config` / `request`），保留 `raw.response.data`；`config` 本身不可枚举但代码仍可访问，不要把整个 error 直接序列化或上报。

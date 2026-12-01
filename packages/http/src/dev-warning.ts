@@ -12,7 +12,10 @@
  */
 export function isProductionEnv(): boolean {
   try {
-    return process.env.NODE_ENV === "production";
+    const nodeEnv = String(
+      process ? process?.env?.NODE_ENV || "" : "",
+    ).toLowerCase();
+    return nodeEnv === "production" || nodeEnv === "prod";
   } catch {
     return false;
   }
@@ -36,6 +39,7 @@ export function warnDev(message: string): void {
   if (isProductionEnv()) return;
   if (emittedWarnings.has(message)) return;
   emittedWarnings.add(message);
-  if (typeof console === "undefined" || typeof console.warn !== "function") return;
+  if (typeof console === "undefined" || typeof console.warn !== "function")
+    return;
   console.warn(`[@vueboot/http] ${message}`);
 }

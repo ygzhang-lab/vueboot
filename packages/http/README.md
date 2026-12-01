@@ -2,7 +2,11 @@
 
 ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
-基于 Axios 的状态化 HTTP 客户端，负责会话事件、状态、持久化与刷新管理；业务层只需责接口配置、刷新请求与 token 字段适配。依赖 `axios` 1.x，不依赖 Vue,。
+**Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
+
+基于 Axios 的状态化 HTTP 客户端，负责会话事件、状态、持久化与刷新管理；业务层只需责接口配置、刷新请求与 token 字段适配。依赖 `axios` 1.x，不依赖 Vue。
+
+HTTP 包支持 JWT / JWT + API-KEY / API-KEY 三种方式工作进行工作。
 
 ## 安装
 
@@ -48,6 +52,8 @@ export const { http, refreshHttp, session, dispose } = createHttp({
 
 ### 2. 启动时恢复会话
 
+> 本节示例**仅适用于 JWT 模式**：只有 JWT 才存在「已登录 / 未登录」的状态迁移。仅 API-KEY 项目的路由判断见本节末尾。
+
 ```ts
 // src/main.ts
 import { createApp } from "vue";
@@ -70,7 +76,45 @@ async function bootstrap() {
 bootstrap();
 ```
 
-`restore()` 的 `status` 只表示身份，刷新结果看 `refresh`；路由守卫用 `isAuthenticated()`（`valid` / `expiring` / `unknown` 都算已登录）。返回值细节见 [API.md](./API.md)。
+`restore()` 的 `status` 只表示身份，刷新结果看 `refresh`；JWT 模式下路由守卫用 `isAuthenticated()`（`valid` / `expiring` / `unknown` 都算已登录）。返回值细节见 [API.md](./API.md)。
+
+**仅 API-KEY 项目怎么写路由判断**：API Key 只代表客户端身份，该模式下 `session.isAuthenticated()` 恒为 `false`，照抄上面的 JWT 写法会把所有受保护页面重定向到登录页。两种写法：
+
+```ts
+// 推荐：用业务自身的标志做守卫（Pinia store 里的登录态 / 后端下发的权限位）
+import { router } from "./router";
+import { useAuthStore } from "./stores/auth";
+
+const auth = useAuthStore();
+router.beforeEach((to) =>
+  to.meta.public || auth.loggedIn ? true : { name: "login" },
+);
+```
+
+```ts
+// 备选：不做前置守卫，交给 401 兜底 —— 仅 API-KEY 下 401 不刷新、不重放
+import { createHttp, type NormalizedError } from "@vueboot/http";
+import { router } from "./router";
+
+// 用拦截器插槽而不是 http.interceptors；afterSettled 拿到的已是归一化错误
+createHttp({
+  baseURL: "/api",
+  jwt: false,
+  apiKey: { getApiKey: () => import.meta.env.VITE_API_KEY },
+  interceptors: {
+    response: {
+      afterSettled: {
+        onRejected: (error) => {
+          const { kind, status } = error as NormalizedError;
+          if (kind === "http" && status === 401)
+            router.replace({ name: "login" });
+          return Promise.reject(error);
+        },
+      },
+    },
+  },
+});
+```
 
 ### 3. 登录与登出
 
@@ -124,6 +168,60 @@ try {
 `kind` 取值：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`。请求级开关（`skipAuth` / `skipRefresh` / `skipApiKey` / `skipUnwrap`）见下方「常用任务」。
 
 完整可运行工程（路由守卫、Pinia 镜像会话、日志与刷新回调）见 [Vant 移动端骨架](../../example/vueboot-vant-skeleton/README.md)。
+
+## 认证方式
+
+由两个开关决定：`jwt`（默认开启）与 `apiKey`（默认不启用）。三种组合注入的头与刷新行为不同：
+
+| 组合           | 装配方式                                   | 注入的头                                      | 401 刷新 / 重放      |
+| -------------- | ------------------------------------------ | --------------------------------------------- | -------------------- |
+| 仅 JWT（默认） | 不传 `apiKey`                              | `Authorization: Bearer <accessToken>`         | 有（需传 `refresh`） |
+| JWT + API-KEY  | 传 `apiKey`，`transport` 只能用 `"header"` | 两个头同时注入                                | 有（同上）           |
+| 仅 API-KEY     | `jwt: false` + `apiKey`                    | `X-Api-Key: <key>`，或 `Authorization: <key>` | 无                   |
+
+```ts
+// 1. 仅 JWT（默认）：登录后自动注入 Authorization，401 自动刷新并重放
+export const { http } = createHttp({ baseURL: "/api", refresh });
+
+// 2. JWT + API-KEY：网关要 key、业务接口要 JWT 时同时带上
+export const { http } = createHttp({
+  baseURL: "/api",
+  refresh,
+  apiKey: { getApiKey: () => import.meta.env.VITE_API_KEY },
+});
+
+// 3. 仅 API-KEY：显式关闭 JWT，没有 token、没有刷新
+export const { http } = createHttp({
+  baseURL: "/api",
+  jwt: false,
+  apiKey: { getApiKey: () => import.meta.env.VITE_API_KEY },
+});
+
+// 3'. 仅 API-KEY 且服务端要求放在 Authorization 头（只有 jwt: false 时才允许）
+export const { http } = createHttp({
+  baseURL: "/api",
+  jwt: false,
+  apiKey: {
+    getApiKey: () => import.meta.env.VITE_API_KEY,
+    transport: "authorization",
+    authorizationScheme: "ApiKey",
+  },
+});
+```
+
+- 仅 API-KEY 没有刷新与重放：`jwt: false` 时不注册响应侧的刷新拦截器，401 直接作为 `kind: "http"` 抛给业务。
+- `apiKey.transport: "authorization"` 与 JWT 同时启用会在装配期抛错——两个插件都写 `Authorization`。
+- 跨域绝对 URL 默认不注入任何认证头，确需携带时开 `allowCrossOriginAuth`（先确认目标可信）。
+- `skipAuth` 只关闭 JWT，**不影响 API Key**；跳过 API Key 用 `skipApiKey`。
+- 写了 `jwt: false` 却忘了传 `apiKey` 时不会注入任何认证头，开发环境会打一条 `[@vueboot/http]` 警告提示。
+
+### 仅 API-KEY 时没有会话状态
+
+API Key 是**客户端身份**，不是用户会话，所以不存在「已登录 / 未登录」的状态迁移。
+
+- `createHttp` 返回的 `session` 仍是完整实例，但恒为 `anonymous`：`isAuthenticated()` 恒 `false`、`getSessionId()` 恒 `undefined`，8 个会话事件永不派发，因此**不能**用作路由守卫或登录失效跳转的依据。
+- 没有 token 写入，`localStorage` 里永远不会出现主 key（默认 `app.auth`）；写盘只发生在 `setTokens` / `clear`，而仅 API-KEY 从不走这两条路径。
+- `getStatus()` / `isAuthenticated()` 的完整五态与各方法的确切取值见 [API.md 的「仅 API-KEY 时的会话状态」](./API.md)。
 
 ## 常用任务
 
@@ -257,6 +355,8 @@ createHttp({
 
 ## 会话与事件速查
 
+本节内容只适用于 JWT 模式；仅 API-KEY 时 `session` 恒为 `anonymous`，下面的状态表与事件表都不适用（见 [API.md](./API.md)）。
+
 `TokenStatus` 五态（`session.getStatus()`；路由守卫用 `session.isAuthenticated()`，`valid` / `expiring` / `unknown` 返回 `true`）：
 
 | 状态        | 一句话                                           |
@@ -289,9 +389,10 @@ createHttp({
 - 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时开 `allowCrossOriginAuth`。
 - `strategy: "same"`（默认）会把 refreshToken 明文写进 localStorage；存在 XSS / 第三方脚本风险时改用 `strategy: "omit"` + httpOnly cookie。
 - `cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护，`SameSite` / 双提交 token / `Origin` 校验由后端或网关约定。
+- 仅 API-KEY 时不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——该模式下二者都不会发生。
 - 空字符串 token 按「未提供」处理；刷新失败不自动登出。
 
 ## 延伸阅读
 
 - [接口参考（API.md）](./API.md)：完整选项、Session 方法、刷新契约、拦截器顺序、错误形状。
-- [项目根 README](../../README.md)：四个包的安装与设计原则。
+- [项目根 README](../../README.md)：五个包的安装与设计原则。

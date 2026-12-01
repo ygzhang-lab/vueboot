@@ -186,8 +186,10 @@ vueboot-vant-skeleton/
 
 ## 版本对齐
 
-示例锁定 `@vueboot/*` 为 `^0.3.2`，四个包通过 Changesets `fixed` 共用版本号：
-任一条 changeset 会把 `@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper`
-一起升到同一版本。升级时只需在 `package.json` 中把四个包统一改成同一版本，再重新安装。
+示例锁定 `@vueboot/*` 为 `^0.3.2`。五个包通过 Changesets `fixed` 共用版本号：任一条 changeset 会把
+`@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper`、`@vueboot/helper`
+一起升到同一版本。
 
-本目录自己的 `pnpm-lock.yaml` 已解析到 `0.3.2`（不是 workspace 软链），与 npm 上的最新发布一致。
+本示例只接入其中四个包，未使用 `@vueboot/helper`，因此仍锁 `^0.3.2`；本目录自己的 `pnpm-lock.yaml`
+已解析到 `0.3.2`（不是 workspace 软链），与 npm 上已发布的 `0.3.2` 一致。升级时把示例 `package.json` 里
+这四个包的版本统一改成同一版本，再重新安装。

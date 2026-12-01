@@ -8,3 +8,5 @@ coverage/
 .agents/
 .playwright/
 .playwright-mcp/
+.play*/
+.tmp*/

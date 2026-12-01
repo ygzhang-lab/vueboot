@@ -1,8 +1,8 @@
 # VueBoot
 
-面向 Vue 3 **项目搭建的基础能力层**：把每个业务项目都会重写一遍的 HTTP 会话、事件总线、环境状态和接口字段适配，收敛成四个边界清晰、可按需安装的 ESM 包。
+VueBoot 是面向 Vue 3 **项目搭建的基础能力层**：把每个业务项目都会重写一遍的 HTTP 会话、事件总线、环境状态、接口字段适配和通用工具函数，收敛成五个边界清晰、可按需安装的 ESM 包。
 
-它不提供 UI，不绑定状态管理，也不包含任何业务代码——只解决跨项目重复出现的基础设施问题。
+VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码——只解决跨项目重复出现的基础设施问题。
 
 ## 目录
 
@@ -15,6 +15,7 @@
   - [@vueboot/event — Vue3 类型安全的事件总线](packages/event/README.md)
   - [@vueboot/composables — Vue3 主题 / 方向 / User-Agent 解析响应式状态](packages/composables/README.md)
   - [@vueboot/mapper — JSON/纯粹对象数据 Mapper 取值与实体映射工具](packages/mapper/README.md)
+  - [@vueboot/helper — 验证 / 字符串 / 数字 / 对象等通用工具函数](packages/helper/README.md)
 - [示例项目](#示例项目)
 - [设计原则](#设计原则)
 - [开发](#开发)
@@ -28,20 +29,24 @@
 | 事件管理分散、卸载忘记 `off`，监听器泄漏、重复触发                             | `@vueboot/event` 基于 `EffectScope` 自动清理，并支持多 App / SSR 隔离 |
 | 主题、横竖屏、UA 判断散落在各页面，SSR 下访问 `window` 报错                    | `@vueboot/composables` 提供模块级单例和 DOM 安全降级                  |
 | 后端字段名不稳定，到处写 `a ?? b ?? c` 和类型判断                              | `@vueboot/mapper` 用候选键 + 类型回退 + 错误聚合统一适配              |
+| 到处手写 `isEmpty` / 格式校验 / 命名转换 / 深拷贝合并 / 区间判断               | `@vueboot/helper` 提供零依赖纯函数，具名导入可 tree-shake             |
 
 ## 包一览
 
-| 包                                                       | 能力                                                                  | 必需 peer             | 说明                  |
-| -------------------------------------------------------- | --------------------------------------------------------------------- | --------------------- | --------------------- |
-| [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端，负责事件、会话状态、持久化与刷新管理 | `axios`               | 不依赖 Vue            |
-| [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理                    | `vue`                 | 核心零第三方依赖      |
-| `@vueboot/event/core`                                    | 纯事件管理器（无 Vue 依赖）                                           | 无                    | 从子路径导入          |
-| [`@vueboot/composables`](packages/composables/README.md) | 主题 / 横竖屏 / User-Agent 响应式状态                                 | `vue`                 | 模块级单例            |
-| `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue / DOM 依赖）                            | 无                    | 从子路径导入          |
-| `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无                    | 从子路径导入          |
-| [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无                    | 可独立用于 Node / SSR |
+| 包                                                       | 能力                                                                  | 必需 peer | 说明                  | Tree-shaking |
+| -------------------------------------------------------- | --------------------------------------------------------------------- | --------- | --------------------- | ------------ |
+| [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端，负责事件、会话状态、持久化与刷新管理 | `axios`   | 不依赖 Vue            | 支持         |
+| [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理                    | `vue`     | 核心零第三方依赖      | 支持         |
+| `@vueboot/event/core`                                    | 纯事件管理器（无 Vue 依赖）                                           | 无        | 从子路径导入          | 支持         |
+| [`@vueboot/composables`](packages/composables/README.md) | 主题 / 横竖屏 / User-Agent 响应式状态                                 | `vue`     | 模块级单例            | 支持         |
+| `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue / DOM 依赖）                            | 无        | 从子路径导入          | 支持         |
+| `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无        | 从子路径导入          | 支持         |
+| `@vueboot/composables/environment`                       | 主题 / 横竖屏 / 视口状态的窄入口                                      | `vue`     | 从子路径导入          | 支持         |
+| `@vueboot/composables/use-user-agent`                    | UA 响应式状态的窄入口                                                 | `vue`     | 从子路径导入          | 支持         |
+| [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无        | 可独立用于 Node / SSR | 支持         |
+| [`@vueboot/helper`](packages/helper/README.md)           | 零依赖验证 / 字符串 / 数字 / 对象等工具函数                           | 无        | 可独立用于 Node / SSR | 支持         |
 
-四个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
+五个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
 
 ## 安装
 
@@ -59,12 +64,15 @@ pnpm add @vueboot/composables vue
 
 # 字段映射
 pnpm add @vueboot/mapper
+
+# 通用工具函数
+pnpm add @vueboot/helper
 ```
 
-也可以一次装齐四个包，版本由 Changesets `fixed` 保持同步：
+也可以一次装齐五个包，版本由 Changesets `fixed` 保持同步：
 
 ```bash
-pnpm add @vueboot/http @vueboot/event @vueboot/composables @vueboot/mapper axios vue
+pnpm add @vueboot/http @vueboot/event @vueboot/composables @vueboot/mapper @vueboot/helper axios vue
 ```
 
 装齐后仍从各自的包导入：没有 `@vueboot/core` 之类的聚合入口，原因见[设计原则](#设计原则)。
@@ -74,13 +82,16 @@ import { createHttp } from "@vueboot/http";
 import { useEvent } from "@vueboot/event";
 import { useEnvironment } from "@vueboot/composables";
 import { Mapper } from "@vueboot/mapper";
+import { isEmpty, camelCase } from "@vueboot/helper";
 ```
 
-> `@vueboot/composables/user-agent` / `orientation` 是 `@vueboot/composables` 的子路径入口，安装主包后按子路径导入即可，不要再单独安装：
+> `@vueboot/composables/user-agent` / `orientation` / `environment` / `use-user-agent` 是
+> `@vueboot/composables` 的子路径入口，安装主包后按子路径导入即可，不要再单独安装：
 >
 > ```ts
 > import { parseUserAgent } from "@vueboot/composables/user-agent";
 > import { resolveOrientation } from "@vueboot/composables/orientation";
+> import { useUserAgent } from "@vueboot/composables/use-user-agent";
 > ```
 
 ## 快速上手
@@ -141,30 +152,43 @@ const card = Mapper.define({
 });
 ```
 
+```ts
+// 通用工具函数
+import { isEmpty, isEmail, camelCase, rangeClamp } from "@vueboot/helper";
+
+isEmpty("  "); // false —— 空白字符串不算空
+isEmail("dev@example.com"); // true
+camelCase("user_profile-name"); // "userProfileName"
+rangeClamp(120, 0, 100); // 100
+```
+
 各包完整 API、选项和边界条件见对应子包的 API 文档（`packages/<name>/API.md`）；
 用户用法与快速开始看各包 `README.md`。
 
 ## 子包介绍
 
-| 包                     | 一句话介绍                                                                                                                                | 文档                                                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化；`refresh` 可省略，未配置时仅做注入与持久化。  | [用法](packages/http/README.md) · [API](packages/http/API.md)               |
-| `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                        | [用法](packages/event/README.md) · [API](packages/event/API.md)             |
-| `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
-| `@vueboot/mapper`      | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。            | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md)           |
+| 包                     | 一句话介绍                                                                                                                                                                                                         | 文档                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化；`refresh` 可省略，未配置时仅做注入与持久化。                                                                           | [用法](packages/http/README.md) · [API](packages/http/API.md)               |
+| `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/API.md)             |
+| `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器，并附无 Vue 依赖的纯函数入口。                                                                          | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
+| `@vueboot/mapper`      | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                                     | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md)           |
+| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换与 MIME 映射。 | [用法](packages/helper/README.md) · [API](packages/helper/API.md)           |
 
 ## 示例项目
 
 - [Vant 移动端骨架](example/vueboot-vant-skeleton/README.md)：Vite 7 + Vue 3 + Vue Router + Pinia + Vant 4，
-  演示四个包的实际接入、会话恢复、类型化事件与 `vite-plugin-mock` 路由。
+  演示 `@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper` 四个包的实际接入、
+  会话恢复、类型化事件与 `vite-plugin-mock` 路由；零依赖的 `@vueboot/helper` 未在该示例中接入。
 
 ## 设计原则
 
 - **包边界独立**：包之间不互相 import；peer 依赖只声明本包真正需要的。
 - **不提供聚合包**：聚合包只能靠跨包 re-export 实现，会直接违反「包之间不互相 import」；
-  而且 `@vueboot/composables` 在模块求值时就会安装 DOM 监听，聚合会让只用
-  `@vueboot/http` 的项目连带加载它。统一入口放在本 README：按包导入，无框架依赖的能力走
-  `@vueboot/event/core`、`@vueboot/composables/user-agent`、`@vueboot/composables/orientation` 子路径。
+  而且会让只用 `@vueboot/http` 的项目连带引入 Vue 与 `@vueboot/composables` 的单例状态。
+  统一入口放在本 README：按包导入；需要无框架依赖的能力或更窄的入口时走
+  `@vueboot/event/core`、`@vueboot/composables/user-agent`、`@vueboot/composables/orientation`、
+  `@vueboot/composables/environment`、`@vueboot/composables/use-user-agent` 子路径。
 - **ESM only**：不产出 CJS，不引入 Node 内置模块。
 - **SSR / DOM 安全**：访问 `window` / `document` / `navigator` / `localStorage` 前必须守卫。
 - **不含应用层代码**：不依赖业务项目、API 层、配置、日志实现、视图或 store。
@@ -181,7 +205,7 @@ pnpm build         # 所有包（tsup → dist）
 
 ## 版本与发布
 
-- 四个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
+- 五个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
 - 改动后先记录 changeset：
 
 ```bash
@@ -191,8 +215,8 @@ pnpm build
 pnpm release       # pnpm -r publish --access public
 ```
 
-- 当前阶段手动发布；暂未配置 GitHub CI。
-- 发布目标固定为 npmjs（`publishConfig.registry`），本机默认 registry 为 npmmirror 不影响发布；
+- 当前阶段手动发布；未配置 GitHub CI。
+- 发布目标固定为 npmjs（`publishConfig.registry`）；
   首次发布前先登录：`npm login --registry https://registry.npmjs.org/`。
 - 消费者需 Node 18+ / 现代浏览器 / Vite 等 ESM 构建环境。
 - 许可证为 [MIT](LICENSE)。

@@ -2,6 +2,8 @@
 
 > ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
+**Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
+
 `@vueboot/event` 给 Vue 3 应用一个类型安全的事件总线：组件内注册的监听随组件卸载自动清理，组件外可以手动管理，单个 handler 抛错不影响其他监听器。适合跨组件通信、全局通知、插件与业务逻辑解耦。
 
 要求：Vue `>= 3.2.0`（依赖 `getCurrentScope` / `onScopeDispose`），ESM only，无第三方运行时依赖。

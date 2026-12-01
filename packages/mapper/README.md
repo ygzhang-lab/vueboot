@@ -2,6 +2,8 @@
 
 ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
+**Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
+
 JSON/纯粹对象数据 Mapper 取值与实体映射工具，零依赖、纯函数，专治「接口返回结构不稳定」：同一份数据换个后端就字段改名、数字给成字符串、字段时有时无。`@vueboot/mapper` 用候选键按序回退、类型不符兜底、错误一次性聚合，把这些判断从业务代码里抽出来。
 
 ## 安装
@@ -133,4 +135,4 @@ try {
 ## 延伸阅读
 
 - [接口参考（API.md）](./API.md)：全部签名、转换规则表、错误形状、原型安全与边界。
-- [VueBoot](../../README.md)：VueBoot 整体定位、四个子包的分工与安装。
+- [VueBoot](../../README.md)：VueBoot 整体定位、五个子包的分工与安装。

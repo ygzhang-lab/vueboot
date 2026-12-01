@@ -2,7 +2,7 @@
   "name": "vueboot-monorepo",
   "version": "0.0.0",
   "private": true,
-  "description": "Vue 3 基础能力库：HTTP 客户端、事件总线、Composables 与数据映射",
+  "description": "Vue 3 基础能力库：HTTP 客户端、事件总线、Composables 、数据映射与辅助工具包",
   "keywords": [
     "vue",
     "vue3",

@@ -1,6 +1,6 @@
 # AGENTS.md — VueBoot
 
-pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清晰。
+pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清晰。
 
 ## 结构
 
@@ -10,6 +10,7 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 | `@vueboot/event`       | `packages/event`       | vue                | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
 | `@vueboot/composables` | `packages/composables` | vue                | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
 | `@vueboot/mapper`      | `packages/mapper`      | 无                 | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |
+| `@vueboot/helper`      | `packages/helper`      | 无                 | [README](packages/helper/README.md) · [API](packages/helper/API.md) · [AGENTS](packages/helper/AGENTS.md)                |
 
 每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
 
@@ -44,8 +45,9 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 1. **包之间不互相 import**；每个包必须可独立安装、独立 tree-shake。
    因此**不提供** `@vueboot/core` 之类的聚合包：它只能靠跨包 re-export 实现，
    既破坏本条边界，也会让只用 http 的项目连带加载 `@vueboot/composables`
-   （该包模块求值即安装 DOM 监听）。统一入口写在根 `README.md` 的「安装」与「设计原则」。
-2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue，mapper → 无。
+   的 Vue 响应式单例与主题偏好链（并失去按包独立安装的能力）。统一入口写在根 `README.md`
+   的「安装」与「设计原则」。
+2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue，mapper → 无，helper → 无。
 3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
 4. **ESM only**：不产出 CJS，不引入 Node 内置模块。
 5. **DOM/SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` / `Blob` 前必须守卫。
@@ -68,7 +70,7 @@ pnpm build
 
 ## 版本 / 发布
 
-- Changesets `fixed`：四包共用版本号，任一条 changeset 会把四包一起升到同一版本。
+- Changesets `fixed`：五包共用版本号，任一条 changeset 会把五包一起升到同一版本。
 - 改动后 `pnpm changeset`。发布流程：
   1. `pnpm changeset status` 确认版本级别与受影响包；
   2. `pnpm version-packages` 写入版本号并生成 CHANGELOG；
@@ -76,14 +78,14 @@ pnpm build
   4. `npm login --registry https://registry.npmjs.org/`（本机 npm registry 已指向 npmjs；
      若被 npmmirror 覆盖需重新登录）；
   5. `pnpm release`：test → typecheck → build → 按包串行 `--fail-fast` publish。
-- 四个包的 `prepublishOnly` 统一为 `pnpm -w test && pnpm typecheck && pnpm build`，
+- 五个包的 `prepublishOnly` 统一为 `pnpm -w test && pnpm typecheck && pnpm build`，
   即使误用单包 `pnpm publish` 也会先跑测试与类型检查。
 - 当前阶段手动发布，暂未配置 CI。
-- 发布目标是 npmjs（四个包的 `publishConfig.registry` 已固定）。
-- 许可证 `MIT`，与仓库根目录 `LICENSE` 保持一致；修改时同步四个包的 `package.json`,
+- 发布目标是 npmjs（五个包的 `publishConfig.registry` 已固定）。
+- 许可证 `MIT`，与仓库根目录 `LICENSE` 保持一致；修改时同步五个包的 `package.json`,
   以及 `packages/*/LICENSE`（npm 只收集包目录内的许可证文件）。
-- 四个包的入口元数据保持一致：`main` 统一指向 `./dist/index.js`（供忽略 `exports` 的旧解析器
+- 五个包的入口元数据保持一致：`main` 统一指向 `./dist/index.js`（供忽略 `exports` 的旧解析器
   落到确定入口），`exports` 里每个子路径都要同时给 `types` 与 `import` / `default`。
   `@vueboot/event` 另有 `./core` 无 Vue 入口；`@vueboot/composables` 另有 `./user-agent`、
-  `./orientation`。新增或调整子路径后必须 `pnpm build` 并确认对应 `dist/*.js` 与
-  `dist/*.d.ts` 都已产出。
+  `./orientation`、`./environment`、`./use-user-agent`。新增或调整子路径后必须 `pnpm build`
+  并确认对应 `dist/*.js` 与 `dist/*.d.ts` 都已产出。

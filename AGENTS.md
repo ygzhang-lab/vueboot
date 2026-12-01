@@ -65,6 +65,7 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 ```bash
 pnpm typecheck
 pnpm test
+pnpm test:coverage   # 覆盖率报告输出到 coverage/，低于阈值会失败
 pnpm build
 ```
 

@@ -1,8 +1,8 @@
 # @vueboot/mapper — 取值与实体映射
 
-← [项目根 README](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
-零依赖、纯函数，专治「接口返回结构不稳定」：同一份数据换个后端就字段改名、数字给成字符串、字段时有时无。`@vueboot/mapper` 用候选键按序回退、类型不符兜底、错误一次性聚合，把这些判断从业务代码里抽出来。
+JSON/纯粹对象数据 Mapper 取值与实体映射工具，零依赖、纯函数，专治「接口返回结构不稳定」：同一份数据换个后端就字段改名、数字给成字符串、字段时有时无。`@vueboot/mapper` 用候选键按序回退、类型不符兜底、错误一次性聚合，把这些判断从业务代码里抽出来。
 
 ## 安装
 
@@ -29,11 +29,14 @@ import { Mapper, type Infer } from "@vueboot/mapper";
 
 const card = Mapper.define({
   cardId: Mapper.int().required(),
-  periodStartAt: Mapper.string().map(toDayjs),   // 输出类型变为 Dayjs
-  remark: Mapper.string().optional(),            // 缺失时为 undefined
-  notices: Mapper.array(Mapper.record({          // 逐项解析，错误路径带下标
-    id: Mapper.string().keys("notice_id", "noticeId").required(),
-  })),
+  periodStartAt: Mapper.string().map(toDayjs), // 输出类型变为 Dayjs
+  remark: Mapper.string().optional(), // 缺失时为 undefined
+  notices: Mapper.array(
+    Mapper.record({
+      // 逐项解析，错误路径带下标
+      id: Mapper.string().keys("notice_id", "noticeId").required(),
+    }),
+  ),
 });
 const entity = card.parse(raw, { api: "card/list" });
 type Card = Infer<typeof card>;
@@ -55,7 +58,7 @@ type Card = Infer<typeof card>;
 
 ```ts
 MapperQuery(api).keys("count").int(0, { coerce: true }); // "18" → 18
-Mapper.int(0, true);                                     // boolean 简写
+Mapper.int(0, true); // boolean 简写
 ```
 
 ### 多级路径与多候选
@@ -63,7 +66,9 @@ Mapper.int(0, true);                                     // boolean 简写
 `string` 是一级字面键，`string[]` 是多级路径，可以混在同一个 `.keys()` 里、也可以多次调用累积，按声明顺序尝试；数组下标写成字符串，如 `["notices", "0", "id"]`：
 
 ```ts
-MapperQuery(api).keys("data.name", ["data", "name"], ["payload", "name"]).string();
+MapperQuery(api)
+  .keys("data.name", ["data", "name"], ["payload", "name"])
+  .string();
 ```
 
 ### bool 宽松转换
@@ -92,7 +97,7 @@ try {
   card.parse(raw, { api: "card/list" });
 } catch (error) {
   if (error instanceof MapperError) {
-    error.api;    // "card/list"
+    error.api; // "card/list"
     error.issues; // [{ path: "notices[0].id", message: "字段缺失（尝试 notice_id / noticeId）" }]
   }
 }
@@ -114,6 +119,9 @@ try {
 **错误怎么聚合并映射成业务错误类型？**
 捕获 `MapperError` 后读 `error.api` 与 `error.issues`，在应用层转成自己的错误类型（如 `ApiMappingError`）和文案。包内不导出 `parseList` / `safeParse`，也不认识业务错误类型，桥接代码属于应用层。
 
+**链式取到的对象 / 数组能直接修改吗？**
+不能当成副本用。`MapperQuery().array()` 返回源数组本身、`record()` 返回源对象本身，不复制；声明式 `Mapper.array()` / `Mapper.record()` 不传元素字段 / 字段表时同样直接返回原值。返回值和源数据是同一个引用：修改返回值会写回源数据，需要隔离时自行拷贝，包内不做深拷贝也不冻结。细节见 [API.md](./API.md#原型安全与不可变性)。
+
 **为什么 `__proto__` 字段不会污染原型？**
 任何路径段命中 `__proto__` / `constructor` / `prototype` 都直接判为不可达；即使它作为字段名出现，输出也会被安全地写成普通自有属性。细节见 [API.md](./API.md#原型安全与不可变性)。
 
@@ -125,4 +133,4 @@ try {
 ## 延伸阅读
 
 - [接口参考（API.md）](./API.md)：全部签名、转换规则表、错误形状、原型安全与边界。
-- [项目根 README](../../README.md)：VueBoot 整体定位、四个子包的分工与安装。
+- [VueBoot](../../README.md)：VueBoot 整体定位、四个子包的分工与安装。

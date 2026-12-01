@@ -1,17 +1,23 @@
 # @vueboot/mapper — 接口参考
 
-← [项目根 README](../../README.md) · [使用指南（README）](./README.md)
+← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
 
 本文件是**接口参考**：完整签名、候选规则、转换规则表、错误形状与边界条件。只想快速上手看 [README](./README.md)。
 
 零依赖、纯函数；同一输入永远同一输出。包入口为 `@vueboot/mapper`。
 
+## 版本约定
+
+`0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
+
+本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本。
+
 ## 两套入口
 
-| 入口 | 形态 | 返回 | 适用场景 |
-| --- | --- | --- | --- |
-| `MapperQuery(source)` | 链式 | 单个值 | 从任意结构取 token、配置、局部字段 |
-| `Mapper.define(fields)` | 声明式 | `Schema`（`.parse()` 出实体） | mapper 适配层，一次定义整个实体形状 |
+| 入口                    | 形态   | 返回                          | 适用场景                            | 版本  |
+| ----------------------- | ------ | ----------------------------- | ----------------------------------- | ----- |
+| `MapperQuery(source)`   | 链式   | 单个值                        | 从任意结构取 token、配置、局部字段  | 0.3.0 |
+| `Mapper.define(fields)` | 声明式 | `Schema`（`.parse()` 出实体） | mapper 适配层，一次定义整个实体形状 | 0.3.0 |
 
 两者共用 `src/internal.ts`，`.keys()` 语义、数字/布尔/字符串规则、原型安全完全一致；差别只在聚合方式：链式遇到第一个匹配即返回，声明式逐字段解析并聚合全部错误。
 
@@ -21,41 +27,47 @@
 function MapperQuery(source: unknown): MapperQuery;
 ```
 
+自 `0.3.0` 起提供。
+
 `source` 可以是任意值（对象、数组、`null`、原始值）；不可达即视为缺失，不会抛错。
 
 ### 链式方法
 
 ```ts
 interface MapperQuery {
-  keys(...keys: KeysInput[]): MapperQuery;                       // KeysInput = string | string[]
-  string(defaultVal?: string, options?: MapperStringOptions): string;      // 默认 ""
-  int(defaultVal?: number, options?: MapperNumberOptions | boolean): number;   // 默认 0
+  keys(...keys: KeysInput[]): MapperQuery; // KeysInput = string | string[]
+  string(defaultVal?: string, options?: MapperStringOptions): string; // 默认 ""
+  int(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
   float(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
   number(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // float 别名，默认 0
-  abs(defaultVal?: number, options?: MapperNumberOptions | boolean): number;    // 默认 0
-  bool(defaultVal?: boolean, options?: MapperBoolOptions): boolean;        // 默认 false
-  array<T = unknown>(defaultVal?: T[]): T[];                              // 默认 []
-  record<T extends Record<string, unknown> = Record<string, unknown>>(defaultVal?: T): T; // 默认 {}
+  abs(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
+  bool(defaultVal?: boolean, options?: MapperBoolOptions): boolean; // 默认 false
+  array<T = unknown>(defaultVal?: T[]): T[]; // 默认 []
+  record<T extends Record<string, unknown> = Record<string, unknown>>(
+    defaultVal?: T,
+  ): T; // 默认 {}
   oneOf<T extends string | number>(allowed: readonly T[], defaultVal: T): T; // 无默认值
-  raw<T = unknown>(defaultVal?: T): T | undefined;                        // 默认 undefined
+  raw<T = unknown>(defaultVal?: T): T | undefined; // 默认 undefined
   exists(): boolean;
 }
 ```
 
+以上方法自 `0.3.0` 起提供。
+
 所有终结方法都会按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`。
 
-| 终结方法 | 匹配条件 | 说明 |
-| --- | --- | --- |
-| `string` | `typeof raw === "string"` | 默认 `trim`；`emptyAsInvalid` 时空白串视为不匹配，继续下一候选 |
-| `int` | `Number.isInteger(raw)` | 默认值可为任意数字，不做整数校验 |
-| `float` / `number` | `typeof raw === "number" && Number.isFinite(raw)` | `number` 是 `float` 的语义别名 |
-| `abs` | 同 `float` | 返回 `Math.abs(值)`；`defaultVal` **原样返回**，不会再取绝对值 |
-| `bool` | 宽松转换（见下表） | 只有 `null` / `undefined` 不匹配，其余值都能落到 `true` / `false` |
-| `array` | `Array.isArray(raw)` | 链式只校验数组，不逐项解析（逐项解析用 `Mapper.array(item)`） |
-| `record` | 普通对象 | 原型必须是 `Object.prototype` 或 `null` |
-| `oneOf` | `allowed.includes(raw)` | `defaultVal` 必须在白名单内，否则构造时 `TypeError` |
-| `raw` | 非 `null` 且非 `undefined` | 不做类型校验，`undefined` / `null` 继续下一候选 |
-| `exists` | 路径可达且值非 `null` / 非 `undefined` | 只判断可达性，**不判断类型**；任一候选成立即为 `true` |
+| 终结方法           | 匹配条件                                          | 说明                                                                                  | 版本  |
+| ------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------- | ----- |
+| `string`           | `typeof raw === "string"`                         | 默认 `trim`；`emptyAsInvalid` 时空白串视为不匹配，继续下一候选                        | 0.3.0 |
+| `int`              | `Number.isInteger(raw)`                           | 默认值可为任意数字，不做整数校验                                                      | 0.3.0 |
+| `float` / `number` | `typeof raw === "number" && Number.isFinite(raw)` | `number` 是 `float` 的语义别名                                                        | 0.3.0 |
+| `abs`              | 同 `float`                                        | 返回 `Math.abs(值)`；`defaultVal` **原样返回**，不会再取绝对值                        | 0.3.0 |
+| `bool`             | 宽松转换（见下表）                                | 只有 `null` / `undefined` 不匹配，其余值都能落到 `true` / `false`                     | 0.3.0 |
+| `array`            | `Array.isArray(raw)`                              | 链式只校验数组，不逐项解析（逐项解析用 `Mapper.array(item)`）；返回源数组本身，不复制 | 0.3.0 |
+| `record`           | 普通对象                                          | 原型必须是 `Object.prototype` 或 `null`；返回源对象本身，不复制                       | 0.3.0 |
+| `oneOf`            | `allowed.includes(raw)`                           | `defaultVal` 必须在白名单内，否则构造时 `TypeError`                                   | 0.3.0 |
+| `raw`              | 非 `null` 且非 `undefined`                        | 不做类型校验，`undefined` / `null` 继续下一候选                                       | 0.3.0 |
+| `exists`           | 路径可达且值非 `null` / 非 `undefined`            | 只判断可达性，**不判断类型**；任一候选成立即为 `true`                                 | 0.3.0 |
 
 注意 `oneOf` 的 `defaultVal` 是唯一必填参数（返回类型不能为空）；其余省略时按类型取默认：`''` / `0` / `false` / `[]` / `{}`，`raw` 为 `undefined`。
 
@@ -64,6 +76,8 @@ interface MapperQuery {
 ```ts
 MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 ```
+
+以下候选规则自 `0.3.0` 起适用。
 
 - `string` 是一级**字面键**：`.keys("data.name")` 查的是名为 `"data.name"` 的键，不是嵌套路径。
 - `string[]` 是**多级路径**：`.keys(["data", "name"])` 依次下钻；数组下标写成字符串 `["notices", "0", "id"]`。
@@ -78,19 +92,39 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 ```ts
 class Mapper {
   static define<S extends FieldMap>(fields: S): Schema<S>;
-  static string(defaultVal?: string, options?: MapperStringOptions): Field<string>;   // 默认 ""
-  static int(defaultVal?: number, options?: MapperNumberOptions | boolean): Field<number>;   // 默认 0
-  static float(defaultVal?: number, options?: MapperNumberOptions | boolean): Field<number>; // 默认 0
-  static number(defaultVal?: number, options?: MapperNumberOptions | boolean): Field<number>; // 默认 0
-  static bool(defaultVal?: boolean, options?: MapperBoolOptions): Field<boolean>;     // 默认 false
-  static array<T>(item: Field<T>): Field<T[]>;      // 默认 []
-  static array(): Field<unknown[]>;                 // 默认 []
-  static record<S extends FieldMap>(fields: S): Field<ShapeOutput<S>>;  // 默认 {}
-  static record(): Field<Record<string, unknown>>;                      // 默认 {}
-  static oneOf<T extends string | number>(allowed: readonly T[], defaultVal: T): Field<T>; // 无默认值
-  static raw<T = unknown>(defaultVal?: T): Field<T | undefined>;      // 默认 undefined
+  static string(
+    defaultVal?: string,
+    options?: MapperStringOptions,
+  ): Field<string>; // 默认 ""
+  static int(
+    defaultVal?: number,
+    options?: MapperNumberOptions | boolean,
+  ): Field<number>; // 默认 0
+  static float(
+    defaultVal?: number,
+    options?: MapperNumberOptions | boolean,
+  ): Field<number>; // 默认 0
+  static number(
+    defaultVal?: number,
+    options?: MapperNumberOptions | boolean,
+  ): Field<number>; // 默认 0
+  static bool(
+    defaultVal?: boolean,
+    options?: MapperBoolOptions,
+  ): Field<boolean>; // 默认 false
+  static array<T>(item: Field<T>): Field<T[]>; // 默认 []
+  static array(): Field<unknown[]>; // 默认 []
+  static record<S extends FieldMap>(fields: S): Field<ShapeOutput<S>>; // 默认 {}
+  static record(): Field<Record<string, unknown>>; // 默认 {}
+  static oneOf<T extends string | number>(
+    allowed: readonly T[],
+    defaultVal: T,
+  ): Field<T>; // 无默认值
+  static raw<T = unknown>(defaultVal?: T): Field<T | undefined>; // 默认 undefined
 }
 ```
+
+以上构造器自 `0.3.0` 起提供。
 
 - `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item` 时只校验是数组。
 - `record(fields)`：按字段表递归解析；不传字段表时只校验是普通对象。
@@ -109,13 +143,15 @@ interface Field<T> {
 }
 ```
 
-| 修饰器 | 行为 |
-| --- | --- |
-| `.keys(...)` | 追加候选；声明后**不再**包含字段名；多次调用累积 |
-| `.required()` | 所有候选缺失或类型不符时记录一条 issue；不中断执行 |
-| `.optional()` | 缺失时结果为 `undefined`（键存在），类型变为 `T \| undefined` |
-| `.default(v)` | 缺失时用 `v`，等价于构造器的 `defaultVal` |
-| `.map(fn)` | 追加转换函数，按声明顺序在 core 解析后执行；输出类型变为 `U` |
+以上修饰器自 `0.3.0` 起提供。
+
+| 修饰器        | 行为                                                          | 版本  |
+| ------------- | ------------------------------------------------------------- | ----- |
+| `.keys(...)`  | 追加候选；声明后**不再**包含字段名；多次调用累积              | 0.3.0 |
+| `.required()` | 所有候选缺失或类型不符时记录一条 issue；不中断执行            | 0.3.0 |
+| `.optional()` | 缺失时结果为 `undefined`（键存在），类型变为 `T \| undefined` | 0.3.0 |
+| `.default(v)` | 缺失时用 `v`，等价于构造器的 `defaultVal`                     | 0.3.0 |
+| `.map(fn)`    | 追加转换函数，按声明顺序在 core 解析后执行；输出类型变为 `U`  | 0.3.0 |
 
 - `required` / `optional` / `default` 互斥，**最后一个生效**；所有修饰器返回新实例。
 - `map` 会立即对**当时的**默认值执行一次，之后 `.default(v)` 传入的是当前输出域的值，不会再被 transforms 处理。
@@ -123,20 +159,22 @@ interface Field<T> {
 
 ## 类型转换规则
 
-| 构造器 | 接受 | 拒绝 / 边界 |
-| --- | --- | --- |
-| `string` | 字符串 | 非字符串一律不匹配；默认 `trim()`（`trim: false` 保留原文） |
-| `int` | `Number.isInteger` 为真的数字 | 非数字、小数（除非 `coerce` 后仍为整数） |
-| `float` / `number` | 有限数字 | `NaN` / `Infinity` / 非数字 |
-| `bool` | 布尔、数字（`0` / `NaN` 为 `false`，其余为 `true`）、`bigint`、字符串、包装对象 | `null` / `undefined` 不匹配 |
-| `array` | 数组 | 类数组、字符串、普通对象 |
-| `record` | 原型为 `Object.prototype` 或 `null` 的对象 | 数组、`Date`、`Map`、`Set`、class 实例 |
-| `oneOf` | 命中 `allowed` 的字符串 / 数字 | 其它值；构造时校验默认值 |
-| `raw` | 任意非 `null` / 非 `undefined` 值 | `null` / `undefined`（视为缺失，回退下一候选） |
+| 构造器             | 接受                                                                            | 拒绝 / 边界                                                 | 版本  |
+| ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----- |
+| `string`           | 字符串                                                                          | 非字符串一律不匹配；默认 `trim()`（`trim: false` 保留原文） | 0.3.0 |
+| `int`              | `Number.isInteger` 为真的数字                                                   | 非数字、小数（除非 `coerce` 后仍为整数）                    | 0.3.0 |
+| `float` / `number` | 有限数字                                                                        | `NaN` / `Infinity` / 非数字                                 | 0.3.0 |
+| `bool`             | 布尔、数字（`0` / `NaN` 为 `false`，其余为 `true`）、`bigint`、字符串、包装对象 | `null` / `undefined` 不匹配                                 | 0.3.0 |
+| `array`            | 数组                                                                            | 类数组、字符串、普通对象                                    | 0.3.0 |
+| `record`           | 原型为 `Object.prototype` 或 `null` 的对象                                      | 数组、`Date`、`Map`、`Set`、class 实例                      | 0.3.0 |
+| `oneOf`            | 命中 `allowed` 的字符串 / 数字                                                  | 其它值；构造时校验默认值                                    | 0.3.0 |
+| `raw`              | 任意非 `null` / 非 `undefined` 值                                               | `null` / `undefined`（视为缺失，回退下一候选）              | 0.3.0 |
 
 `string` 选项：`trim?: boolean`（默认 `true`）、`emptyAsInvalid?: boolean`（默认 `false`；为 `true` 时 `""` 与纯空白串视为无效，继续下一候选 / 默认值）。
 
 ### 数字字符串：`coerce`
+
+`coerce` 选项自 `0.3.0` 起提供。
 
 严格模式只接受 JS 数字。显式开启 `coerce` 后**额外**接受字符串形式的 JSON 数字字面量：
 
@@ -152,9 +190,13 @@ interface Field<T> {
 - 默认真集合 `DEFAULT_TRUE_STRINGS`：`true` / `1` / `t` / `on` / `yes` / `y`；默认假集合 `DEFAULT_FALSE_STRINGS`：`false` / `0` / `f` / `off` / `no` / `n`。
 - `trueStrings` / `falseStrings` 传入时**整体覆盖**默认集合（不是追加）；对象走 `valueOf()` 取原始值递归，取不到原始值时按 `true`。
 
+`trueStrings` / `falseStrings` 选项自 `0.3.0` 起提供。
+
 ```ts
 Mapper.bool(false, { trueStrings: ["ok"], falseStrings: ["ko"] });
-MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
+MapperQuery(api)
+  .keys("vip")
+  .bool(false, { falseStrings: ["关闭"] });
 ```
 
 ## Schema 与解析
@@ -170,6 +212,8 @@ interface ParseOptions {
   api?: string;
 }
 ```
+
+以上接口自 `0.3.0` 起提供。
 
 ```ts
 const card = Mapper.define({
@@ -194,17 +238,19 @@ class MapperError extends Error {
   readonly issues: readonly MapperIssue[];
 }
 interface MapperIssue {
-  path: string;    // 如 notices[0].id
+  path: string; // 如 notices[0].id
   message: string;
 }
 ```
+
+以上接口自 `0.3.0` 起提供。
 
 ```ts
 try {
   card.parse(raw, { api: "card/list" });
 } catch (error) {
   if (error instanceof MapperError) {
-    error.api;    // "card/list"
+    error.api; // "card/list"
     error.issues; // [{ path: "notices[0].id", message: "字段缺失（尝试 notice_id / noticeId）" }]
   }
 }
@@ -217,21 +263,40 @@ try {
 
 ```ts
 import type {
-  MapperQuery, KeysInput, Segment, Field, FieldMap, ShapeOutput, Infer, Schema,
-  ParseOptions, MapperIssue, MapperStringOptions, MapperNumberOptions, MapperBoolOptions,
+  MapperQuery,
+  KeysInput,
+  Segment,
+  Field,
+  FieldMap,
+  ShapeOutput,
+  Infer,
+  Schema,
+  ParseOptions,
+  MapperIssue,
+  MapperStringOptions,
+  MapperNumberOptions,
+  MapperBoolOptions,
 } from "@vueboot/mapper";
-import { MapperError, DEFAULT_TRUE_STRINGS, DEFAULT_FALSE_STRINGS } from "@vueboot/mapper";
+import {
+  MapperError,
+  DEFAULT_TRUE_STRINGS,
+  DEFAULT_FALSE_STRINGS,
+} from "@vueboot/mapper";
 ```
 
-| 类型 | 含义 |
-| --- | --- |
-| `MapperQuery` | 链式查询对象接口，由 `MapperQuery(source)` 返回 |
-| `KeysInput` / `Segment` | `string \| string[]` 候选入参 / `string \| number` 单个路径段 |
-| `Field<T>` / `FieldMap` | 字段描述符类型（仅类型导出）/ `Record<string, Field<any>>` 字段表 |
-| `ShapeOutput<S>` / `Infer<S>` | 由字段表推导的输出类型 / 由 `Schema` 推导实体类型：`type Card = Infer<typeof card>` |
-| `Schema<S>` / `ParseOptions` | `.define()` 的返回值 / `.parse()` 选项（当前只有 `api`） |
-| `MapperIssue` / `MapperError` | 单条错误 / 聚合错误 |
-| `MapperStringOptions` / `MapperNumberOptions` / `MapperBoolOptions` | 各转换器选项 |
+上述类型与常量均自 `0.3.0` 起导出。
+
+| 类型                                                                | 含义                                                                                | 版本  |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----- |
+| `MapperQuery`                                                       | 链式查询对象接口，由 `MapperQuery(source)` 返回                                     | 0.3.0 |
+| `KeysInput` / `Segment`                                             | `string \| string[]` 候选入参 / `string \| number` 单个路径段                       | 0.3.0 |
+| `Field<T>` / `FieldMap`                                             | 字段描述符类型（仅类型导出）/ `Record<string, Field<any>>` 字段表                   | 0.3.0 |
+| `ShapeOutput<S>` / `Infer<S>`                                       | 由字段表推导的输出类型 / 由 `Schema` 推导实体类型：`type Card = Infer<typeof card>` | 0.3.0 |
+| `Schema<S>` / `ParseOptions`                                        | `.define()` 的返回值 / `.parse()` 选项（当前只有 `api`）                            | 0.3.0 |
+| `MapperIssue` / `MapperError`                                       | 单条错误 / 聚合错误                                                                 | 0.3.0 |
+| `MapperStringOptions` / `MapperNumberOptions` / `MapperBoolOptions` | 各转换器选项                                                                        | 0.3.0 |
+
+> 构建产物 `dist/index.d.ts` 里还能看到 `arrayCore` / `recordCore`：它们属于 `schema.ts` 的内部实现，被 `export *` 带出，不是公共 API，不要在业务代码中 import 或依赖其签名。
 
 ## 原型安全与不可变性
 
@@ -241,19 +306,20 @@ import { MapperError, DEFAULT_TRUE_STRINGS, DEFAULT_FALSE_STRINGS } from "@vuebo
 - 纯函数、模块级无状态：同一输入永远同一输出；不 import Vue、axios 或应用层代码，也不访问 DOM。
 - `MapperQuery` 与 `Field` 都不可变，每次 `keys()` / `required()` / `optional()` / `default()` / `map()` 返回新实例，可安全缓存复用。
 - `array()` / `record()` 的缺失兜底 `[]` / `{}` 是构造时给定原值，不会二次解析。
+- 链式 `array()` 返回源数组本身、`record()` 返回源对象本身，声明式 `Mapper.array()` / `Mapper.record()` 在不传元素字段 / 字段表时同样直接返回原值：都是引用而不是副本，修改返回值会影响源数据，需要隔离时由使用方自行拷贝。
 
 ## 与业务层 `ApiMappingError` 的边界
 
 本包**不导出** `ApiMappingError`，也不提供 `safeParse` / `parseList` 等桥接。`MapperError` 只提供结构化 `api` + `issues`；错误类型、`[api:...]` 前缀文案、中文话术、源字段标注、顶层列表守卫都属于使用方应用层。
 
-| 能力 | `@vueboot/mapper` | 使用方应用层 |
-| --- | --- | --- |
-| 字段表、候选路径、类型转换、`required` / `optional` / `default` | ✅ | 配置 |
-| `emptyAsInvalid` / `coerce` / `trueStrings` 等字段语义 | ✅ | 配置 |
-| `MapperError.issues` 结构化错误、`api` 标识 | ✅ | 读取并映射 |
-| `ApiMappingError`、接口前缀文案、中文文案、源字段标注 | ❌ | ✅ |
-| 顶层列表守卫（“响应不是数组”等接口契约） | ❌ | ✅ |
-| `parseEntity` / `parseList` 桥接 | ❌ | ✅ |
+| 能力                                                            | `@vueboot/mapper` | 使用方应用层 |
+| --------------------------------------------------------------- | ----------------- | ------------ |
+| 字段表、候选路径、类型转换、`required` / `optional` / `default` | ✅                | 配置         |
+| `emptyAsInvalid` / `coerce` / `trueStrings` 等字段语义          | ✅                | 配置         |
+| `MapperError.issues` 结构化错误、`api` 标识                     | ✅                | 读取并映射   |
+| `ApiMappingError`、接口前缀文案、中文文案、源字段标注           | ❌                | ✅           |
+| 顶层列表守卫（“响应不是数组”等接口契约）                        | ❌                | ✅           |
+| `parseEntity` / `parseList` 桥接                                | ❌                | ✅           |
 
 ```ts
 // 应用层桥接示例（不在本包内）
@@ -270,4 +336,3 @@ export function parseEntity(schema, source, api) {
 ```
 
 判断口径：**「结构与类型对不对」→ 本包；「这个接口怎么报错 / 怎么展示」→ 应用层。**
-

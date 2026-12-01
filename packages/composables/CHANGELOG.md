@@ -1,5 +1,13 @@
 # @vueboot/composables
 
+## 0.3.3
+
+### Patch Changes
+
+- 8a6824d: `@vueboot/composables`：内联原先依赖 `@vueuse/core` 的 `useEventListener` / `usePreferredDark` / `useColorMode`，移除该依赖（包内已无第三方运行时依赖，peer 只剩 `vue` 3.5+）；三个函数同时作为公共导出新增，并提供 `ComposablesPlugin`（安装后可用 `$env`）；跨标签页 storage 同步、切换主题时禁用过渡、读取阶段写回默认值（read-time writeDefaults）、storage 中原始 `"auto"` / `"light"` / `"dark"` 的持久化格式与 `<html>` 上的 `.light` / `.dark` 行为均保持不变。
+- 8a6824d: `@vueboot/event`：`once` 返回的卸载函数改为复用 `on` 的 O(1) 定向删除，`off(event, handler)` 改为直接遍历 `Set` 边删，去掉快照数组分配；公开 API、派发快照与错误上报语义不变。
+- 1457728: 文档分层：每个包的 README 聚焦用户用法与 FAQ，实现级接口细节拆到同目录 API.md，README/API 顶部回链项目根 README；API.md 一并加入各包发布产物（`files`）。
+
 ## 0.3.2
 
 No changes in this release.

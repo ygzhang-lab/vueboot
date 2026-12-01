@@ -92,7 +92,10 @@ export type SessionRefresh = (
 ) => Promise<AuthTokens>;
 
 export interface SessionOptions {
-  /** null / 省略表示不持久化（纯内存） */
+  /**
+   * 会话持久化适配器（`SessionStorage`），与浏览器 `localStorage` / `sessionStorage` 无关。
+   * null / 省略表示不持久化（纯内存）；createHttp 会按 `storage` 配置构造适配器传入或传 null。
+   */
   storage?: SessionStorage | null;
   refresh?: SessionRefresh;
   /** refreshToken 只存在于 httpOnly cookie（strategy = 'omit'） */

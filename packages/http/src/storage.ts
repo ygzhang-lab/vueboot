@@ -2,9 +2,12 @@
  * 会话存储适配器：localStorage / sessionStorage 持久化 + 跨 tab 通知。
  *
  * - 写入带 `_savedAt`，超过 maxAgeMs（默认 30 天）视为无效
- * - refreshToken 三种策略：same 同 key / omit 不落盘（配 httpOnly cookie）
- *   / separate 单独 key
+ * - 持久化三种策略：same 整个快照（含 refreshToken）写主 key / omit 快照剔除
+ *   refreshToken，refreshToken 交给 httpOnly cookie / separate refreshToken
+ *   单独写 refreshKey（默认 `${key}.rt`）
  * - serializer 可注入自定义序列化（如加密），默认纯 JSON
+ * - 两个同名 storage 不同物：本文件的 SessionStorageOptions.storage 是原生
+ *   Web Storage 实例；SessionOptions.storage 才是 read / write / subscribe 适配器
  * - 无 localStorage（SSR、隐私模式）时静默降级为不持久化
  * - subscribe 监听 storage 事件，仅在其他 tab 写入时触发
  */
@@ -39,7 +42,11 @@ export interface SessionStorageOptions {
   key?: string;
   /** separate 策略下 refreshToken 的 key，默认 `${key}.rt` */
   refreshKey?: string;
-  /** 默认 localStorage；SSR 自动降级为不持久化 */
+  /**
+   * 底层 Web Storage 实例（`localStorage` / `sessionStorage` 均可传），
+   * 与 `SessionOptions.storage`（`SessionStorage` 适配器）同名但不同物。
+   * 不传时取 `localStorage`；取不到（SSR、隐私模式）则静默降级为不持久化。
+   */
   storage?: Storage;
   /** 持久化兜底有效期，默认 30 天；0 表示不校验 */
   maxAgeMs?: number;

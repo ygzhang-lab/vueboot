@@ -89,7 +89,11 @@ export type TokenStatus =
   | "expired"
   | "unknown";
 
-/** 存储适配器；read 支持同步/异步，subscribe 可选 */
+/**
+ * 会话持久化适配器，由 `SessionOptions.storage` 使用；与会话状态机解耦。
+ * `read` 支持同步 / 异步；`subscribe` 可选，用于外部（如其他 tab）变更通知。
+ * 它不是浏览器的 `localStorage` / `sessionStorage`，名字只表示「会话存储」。
+ */
 export interface SessionStorage {
   read(): TokenSnapshot | null | Promise<TokenSnapshot | null>;
   write(snapshot: TokenSnapshot | null): void | Promise<void>;

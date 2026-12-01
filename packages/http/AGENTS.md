@@ -89,6 +89,10 @@
 ## 存储
 
 - 策略：`same`（默认）/ `omit`（httpOnly cookie，自动 `withCredentials` + `cookieMode`）/ `separate`。
+- 命名易混：`SessionStorage` 是会话持久化适配器（`read` / `write` / `subscribe?`，由
+  `SessionOptions.storage` 使用），与 DOM `sessionStorage` 无关；`SessionStorageOptions.storage`
+  才是原生 `Storage`（默认 `localStorage`）。改名属破坏性变更，当前保留原名，靠文档消歧，
+  不要合并这两个概念。
 - 写入带 `_savedAt`，默认 30 天有效；缺失、过期，或比当前时间晚超过 60s（时钟偏移上界）
   视为无数据。持久化快照必须当作不可信输入：同源脚本可以改写它，不能把 storage
   的内容当作可信会话来源。

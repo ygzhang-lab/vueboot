@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/event",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Vue3 类型安全的事件总线插件：EffectScope 自动清理、多 App / SSR 隔离",
   "keywords": [
     "vue",
@@ -10,7 +10,8 @@
     "effect-scope",
     "plugin",
     "ssr",
-    "typescript"
+    "typescript",
+    "tree-shaking"
   ],
   "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/event#readme",
   "bugs": {

@@ -1,5 +1,12 @@
 # @vueboot/http
 
+## 0.4.0
+
+### Patch Changes
+
+- 文档补充仅 API-KEY 模式（`jwt: false` + `apiKey`）的会话状态说明：`session` 恒为 `anonymous`、不派发会话事件、不写 storage，`isAuthenticated()` 恒 `false` 不可用作路由守卫，401 不刷新不重放；README 的路由守卫示例标注为仅 JWT 模式并补两种仅 API-KEY 的写法，API.md 新增对应小节与 `isAuthenticated()` / `restore()` / 存储注记，AGENTS.md 补该不变量。
+- 新增装配期开发警告：`jwt: false` 且未传 `apiKey` 时客户端不会注入任何认证头（生产构建不输出，同文案只提示一次，不抛错、不改变注入判定）；README / API.md 补全「仅 JWT」「JWT + API KEY」「仅 API KEY」三种认证组合的说明与快速开始，并明确 `skipAuth` 不影响 API Key。
+
 ## 0.3.3
 
 ### Patch Changes

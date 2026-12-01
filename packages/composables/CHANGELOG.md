@@ -1,5 +1,11 @@
 # @vueboot/composables
 
+## 0.4.0
+
+### Minor Changes
+
+- `useEnvironment` / `useUserAgent` 改为首次调用时懒初始化：import 不再解析 UA、不再注册 `window` / `matchMedia` 监听，HMR dispose 也改为在首次创建时注册；`package.json` 的 `sideEffects` 改为 `false`，`tsup` 开启 `splitting` 产出共享 chunk，主入口未被使用的模块可被 tree-shake。新增 `@vueboot/composables/environment`（主题 / 横竖屏 / 视口状态）与 `@vueboot/composables/use-user-agent`（UA 响应式状态）两个子路径入口。主入口的导出集合、`./user-agent` 与 `./orientation` 的语义均不变；`canUseDOM` 仍在模块加载时确定（SSR 判定不变），变化的只是不再在 import 时读 DOM / 装监听。
+
 ## 0.3.3
 
 ### Patch Changes

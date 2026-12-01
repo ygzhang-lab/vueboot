@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/mapper",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "零依赖纯函数取值与实体映射：候选键、类型回退、原型链安全、错误聚合",
   "keywords": [
     "typescript",
@@ -9,7 +9,8 @@
     "api",
     "normalization",
     "schema",
-    "zero-dependency"
+    "zero-dependency",
+    "tree-shaking"
   ],
   "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/mapper#readme",
   "bugs": {

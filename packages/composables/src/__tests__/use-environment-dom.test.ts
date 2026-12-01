@@ -80,4 +80,21 @@ describe("useEnvironment 的 DOM 生命周期", () => {
       vi.useRealTimers();
     }
   });
+
+  it("连续 orientationchange 只保留最后一次 120ms 补读", () => {
+    vi.useFakeTimers();
+    try {
+      const before = dom.getInnerWidthReads();
+
+      dom.fire("orientationchange");
+      dom.fire("orientationchange");
+      expect(dom.getInnerWidthReads()).toBe(before + 2);
+
+      vi.advanceTimersByTime(120);
+      // 第一次的定时器已被清除，只补读一次
+      expect(dom.getInnerWidthReads()).toBe(before + 3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -64,4 +64,11 @@ describe("ComposablesPlugin", () => {
     expect(env.colorMode).toBe("auto");
     expect(typeof env.setThemeMode).toBe("function");
   });
+
+  it("install 不传 options 时也挂载 $env，且不重复初始化配置", () => {
+    const app = createAppStub();
+
+    expect(() => ComposablesPlugin.install(app)).not.toThrow();
+    expect(app.config.globalProperties.$env).toBe(useEnvironment());
+  });
 });

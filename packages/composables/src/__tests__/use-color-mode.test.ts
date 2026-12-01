@@ -183,6 +183,25 @@ describe("useColorMode", () => {
     }
   });
 
+  it("initialValue 本身非法时回落到 auto", () => {
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({
+          storageKey: "t",
+          // 绕过类型检查模拟 JS 调用方传入非法主题
+          initialValue: "purple" as "auto",
+        }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      expect(mode.value).toBe("light");
+      expect(storage().getItem("t")).toBe("auto");
+    } finally {
+      scope.stop();
+    }
+  });
+
   it("storage 存量非法值时回落 initialValue 且不改写未知数据", () => {
     storage().setItem("bad", "blue");
 
@@ -269,6 +288,202 @@ describe("useColorMode", () => {
       expect(dom.headChildren().length).toBe(0);
     } finally {
       scope.stop();
+    }
+  });
+
+  it("disableTransition: false 时直接切 class，不注入临时样式", async () => {
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({
+          storageKey: "t",
+          initialValue: "light",
+          disableTransition: false,
+        }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      const before = dom.createdStyles.length;
+      mode.value = "dark";
+      await nextTick();
+
+      expect(dom.html.classList.contains("dark")).toBe(true);
+      expect(dom.createdStyles.length).toBe(before);
+      expect(dom.headChildren().length).toBe(0);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("临时样式注入失败时仍切换 class，且不向外抛错", async () => {
+    const originalCreateElement = dom.document.createElement;
+    dom.document.createElement = () => {
+      throw new Error("createElement blocked");
+    };
+
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({ storageKey: "t", initialValue: "light" }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      expect(() => {
+        mode.value = "dark";
+      }).not.toThrow();
+      await nextTick();
+
+      expect(dom.html.classList.contains("dark")).toBe(true);
+      expect(dom.html.classList.contains("light")).toBe(false);
+      expect(dom.headChildren().length).toBe(0);
+    } finally {
+      dom.document.createElement = originalCreateElement;
+      scope.stop();
+    }
+  });
+
+  it("访问 window.localStorage 抛错时退化为纯内存模式", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      dom.window,
+      "localStorage",
+    );
+    Object.defineProperty(dom.window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("localStorage blocked");
+      },
+    });
+
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({ storageKey: "t", initialValue: "dark" }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      expect(mode.value).toBe("dark");
+      expect(dom.html.classList.contains("dark")).toBe(true);
+    } finally {
+      scope.stop();
+      if (descriptor) {
+        Object.defineProperty(dom.window, "localStorage", descriptor);
+      }
+    }
+  });
+
+  it("storage.getItem 抛错时按 initialValue 启动", () => {
+    const originalGetItem = storage().getItem;
+    storage().getItem = () => {
+      throw new Error("getItem blocked");
+    };
+
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({ storageKey: "t", initialValue: "light" }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      expect(mode.value).toBe("light");
+      expect(dom.html.classList.contains("light")).toBe(true);
+    } finally {
+      storage().getItem = originalGetItem;
+      scope.stop();
+    }
+  });
+
+  it("自定义 storage 后端：读写都落在传入的 Storage 上", async () => {
+    const map = new Map<string, string>();
+    const custom = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+      removeItem: (key: string) => void map.delete(key),
+    } as unknown as Storage;
+
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({
+          storageKey: "t",
+          initialValue: "auto",
+          emitAuto: true,
+          storage: custom,
+        }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      // read-time writeDefaults 写入的是自定义 storage
+      expect(map.get("t")).toBe("auto");
+      expect(storage().getItem("t")).toBeNull();
+
+      mode.value = "dark";
+      await nextTick();
+      expect(map.get("t")).toBe("dark");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("storage 事件：newValue 为 null / 非法值时回到 initialValue，相同值跳过", () => {
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      dom.fire("storage", {
+        key: "t",
+        newValue: "dark",
+        storageArea: storage(),
+      });
+      expect(mode.value).toBe("dark");
+
+      // 相同值：直接跳过，不触发回写
+      dom.fire("storage", {
+        key: "t",
+        newValue: "dark",
+        storageArea: storage(),
+      });
+      expect(mode.value).toBe("dark");
+
+      // 其他标签页 removeItem：newValue 为 null，回到 initialValue
+      dom.fire("storage", {
+        key: "t",
+        newValue: null,
+        storageArea: storage(),
+      });
+      expect(mode.value).toBe("auto");
+
+      // 非法存量值不能被采用
+      dom.fire("storage", {
+        key: "t",
+        newValue: "purple",
+        storageArea: storage(),
+      });
+      expect(mode.value).toBe("auto");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("querySelector 找不到 html 时不写 class，也不抛错", () => {
+    const originalQuerySelector = dom.document.querySelector;
+    dom.document.querySelector = () => null;
+
+    const scope = effectScope();
+    try {
+      const mode = scope.run(() =>
+        useColorMode({ storageKey: "t", initialValue: "dark" }),
+      );
+      if (!mode) throw new Error("useColorMode 未返回值");
+
+      expect(mode.value).toBe("dark");
+      expect(dom.html.classList.contains("dark")).toBe(false);
+      expect(dom.html.classList.contains("light")).toBe(false);
+    } finally {
+      scope.stop();
+      dom.document.querySelector = originalQuerySelector;
     }
   });
 

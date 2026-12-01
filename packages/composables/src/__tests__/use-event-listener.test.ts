@@ -73,6 +73,23 @@ describe("useEventListener", () => {
     expect(hits).toBe(1);
   });
 
+  it("target.addEventListener 抛错时降级为 noop，不向外抛", () => {
+    const target = {
+      addEventListener: () => {
+        throw new Error("受限 WebView");
+      },
+      removeEventListener: () => undefined,
+    } as unknown as EventTarget;
+
+    let stop: (() => void) | undefined;
+    expect(() => {
+      stop = useEventListener(target, "resize", () => undefined);
+    }).not.toThrow();
+
+    expect(typeof stop).toBe("function");
+    expect(() => stop?.()).not.toThrow();
+  });
+
   it("target 为空时返回可调用的 noop，不会注册任何监听", () => {
     let hits = 0;
     const listener = (): void => {

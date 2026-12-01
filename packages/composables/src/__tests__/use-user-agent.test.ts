@@ -132,6 +132,132 @@ describe("useUserAgent", () => {
     expect(userAgent.isQQ).toBe(false);
   });
 
+  it("真实 UA 下各平台 / 品牌 / 内核的响应式属性", async () => {
+    const userAgent = useUserAgent();
+
+    const cases: ReadonlyArray<{
+      label: string;
+      ua: string;
+      expected: Record<string, unknown>;
+    }> = [
+      {
+        label: "iOS Chrome：品牌为 Chrome，内核仍是 WebKit",
+        ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/122.0.6261.89 Mobile/15E148 Safari/604.1",
+        expected: {
+          isChrome: true,
+          isSafari: false,
+          isWebKit: true,
+          isBlink: false,
+          isGecko: false,
+          isChromium: false,
+          isDesktop: false,
+          isTablet: false,
+          isTouch: true,
+          browserName: "chrome",
+        },
+      },
+      {
+        label: "Android Edge：EdgA 不算 Chrome",
+        ua: "Mozilla/5.0 (Linux; Android 12; SM-A525F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.0.0 Mobile Safari/537.36 EdgA/104.0.1293.66",
+        expected: {
+          isEdge: true,
+          isChrome: false,
+          isBlink: true,
+          isChromium: true,
+          isWebKit: false,
+          isDesktop: false,
+          browserName: "edge",
+        },
+      },
+      {
+        label: "HarmonyOS：命中后不再算 Android",
+        ua: "Mozilla/5.0 (Linux; Android 10; HarmonyOS 2.0; ELS-AN00) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.88 Mobile Safari/537.36",
+        expected: {
+          isHarmony: true,
+          isAndroid: false,
+          isIOS: false,
+          isIPad: false,
+          isIPhone: false,
+          isMobile: true,
+          isTablet: false,
+          isDesktop: false,
+          deviceBrand: "Huawei",
+        },
+      },
+      {
+        label: "iPadOS 桌面版 UA：靠 maxTouchPoints 识别为平板",
+        ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0 Safari/605.1.15",
+        expected: {
+          isIOS: true,
+          isIPad: true,
+          isIPhone: false,
+          isTablet: true,
+          isMobile: false,
+          isDesktop: false,
+          isWebKit: true,
+        },
+      },
+      {
+        label: "Android 支付宝：容器版本与 Blink 内核",
+        ua: "Mozilla/5.0 (Linux; Android 11; M2012K11AC Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/86.0.4240.99 Mobile Safari/537.36 AlipayClient/10.2.36.6000",
+        expected: {
+          isAlipay: true,
+          alipayVersion: "10.2.36.6000",
+          isChrome: false,
+          isBlink: true,
+        },
+      },
+      {
+        label: "Android 今日头条：TTWebView 内核",
+        ua: "Mozilla/5.0 (Linux; Android 13; PGJM10 Build/TP1A.220905.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/88.0.4324.181 Mobile Safari/537.36 JsSdk/2 NewsArticle/1.8.1 GoldBrowser/1.8.1 NetType/5g TTWebView/0881130046417",
+        expected: {
+          isToutiao: true,
+          toutiaoVersion: "1.8.1",
+          isBlink: true,
+        },
+      },
+      {
+        label: "iOS 百度 App：WKWebView 内核",
+        ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 SP-engine/2.74.0 main%2F1.0 matrixstyle/0 info baiduboxapp/6.12.1.10 (Baidu; P2 17.0.3) NABar/1.0",
+        expected: {
+          isBaidu: true,
+          baiduVersion: "6.12.1.10",
+          isWebKit: true,
+          isBlink: false,
+        },
+      },
+      {
+        label: "Android Firefox：Gecko 内核",
+        ua: "Mozilla/5.0 (Android 10; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0",
+        expected: {
+          isFirefox: true,
+          isGecko: true,
+          isBlink: false,
+          isWebKit: false,
+          isDesktop: false,
+          isMobile: true,
+        },
+      },
+    ];
+
+    try {
+      for (const { label, ua, expected } of cases) {
+        stubBrowserGlobals({ userAgent: ua, maxTouchPoints: 5 });
+        await userAgent.refreshUserAgent();
+
+        for (const [key, value] of Object.entries(expected)) {
+          expect(
+            userAgent[key as keyof typeof userAgent],
+            `${label} → ${key}`,
+          ).toBe(value);
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      await userAgent.refreshUserAgent();
+    }
+  });
+
   it("属性仍是响应式的：effect / watch 会跟着重新求值", async () => {
     const userAgent = useUserAgent();
     const effectValues: boolean[] = [];

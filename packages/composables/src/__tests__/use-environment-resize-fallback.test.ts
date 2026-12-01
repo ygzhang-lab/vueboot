@@ -22,7 +22,11 @@ describe("useEnvironment resize 合帧降级", () => {
     try {
       const before = dom.getInnerWidthReads();
 
-      expect(() => dom.fire("resize")).not.toThrow();
+      expect(() => {
+        // 同一帧内连续 resize：后一次要清掉前一次的定时器
+        dom.fire("resize");
+        dom.fire("resize");
+      }).not.toThrow();
       expect(dom.getInnerWidthReads()).toBe(before);
 
       vi.advanceTimersByTime(16);

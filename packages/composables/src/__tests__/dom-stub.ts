@@ -124,7 +124,8 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
 
   const localStorage = new Storage();
   const listeners = new Map<string, Array<(event: unknown) => void>>();
-  const frames: FrameRequestCallback[] = [];
+  // 按 id 保存 rAF 回调：cancelAnimationFrame 要真的摘掉，才能模拟「同帧合并」
+  const frames = new Map<number, FrameRequestCallback>();
   const createdStyles: DomStyleNode[] = [];
   const headChildren: unknown[] = [];
   let frameId = 0;
@@ -245,10 +246,13 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
 
   if (options.supportsRaf !== false) {
     windowStub.requestAnimationFrame = (cb: FrameRequestCallback) => {
-      frames.push(cb);
-      return ++frameId;
+      frameId += 1;
+      frames.set(frameId, cb);
+      return frameId;
     };
-    windowStub.cancelAnimationFrame = () => undefined;
+    windowStub.cancelAnimationFrame = (id: number) => {
+      frames.delete(id);
+    };
   }
 
   Object.defineProperty(windowStub, "innerWidth", {
@@ -301,9 +305,13 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
     createdStyles,
     headChildren: () => [...headChildren],
     flushRaf: () => {
-      while (frames.length > 0) {
-        const cb = frames.shift();
-        cb?.(performance.now());
+      while (frames.size > 0) {
+        const [id, cb] = frames.entries().next().value as [
+          number,
+          FrameRequestCallback,
+        ];
+        frames.delete(id);
+        cb(performance.now());
       }
     },
     setScreenType: (type: string | undefined) => {

@@ -159,6 +159,12 @@
 
 ## 测试
 
+覆盖率（根目录 `pnpm test:coverage`，报告输出到 `coverage/`；数字会随测试变化，以命令输出为准）：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 96.73% | 93.24% | 98.45% | 97.91% |
+
 - node 环境无 DOM；`user-agent.test.ts` / `user-agent-real-uas.test.ts` 覆盖纯解析，
   `orientation.test.ts` 覆盖方向判定边界。
 - `use-user-agent.test.ts` stub `navigator` 后必须：
@@ -173,8 +179,15 @@
   `composables-plugin`。每个实例用 `effectScope()` 包裹并 `stop()`，文件末尾 `dom.restore()`；
   模块级单例（environment / UA / `preferredDark`）必须还原，否则 `--no-isolate` 下会串用。
 - `use-color-mode.test.ts` 覆盖 clear 不回写、非法存量值、setter 非法值、
-  `getComputedStyle` 抛错后 head 无残留；`use-color-mode-component-warning.test.ts` 用自定义
-  渲染器验证组件内 dev 只告警一次。
+  `getComputedStyle` 抛错后 head 无残留、自定义 storage 后端、`disableTransition: false`、
+  storage 访问抛错与 `querySelector` 返回 null 的降级；`use-color-mode-component-warning.test.ts`
+  用自定义渲染器验证组件内 dev 只告警一次。
+- `use-media-query-fallback.test.ts` 覆盖 `matchMedia` 抛错、旧 `addListener` 分支、
+  无 scope 注册与 `addListener` 抛错；`use-environment-degraded.test.ts` 覆盖 storage /
+  `window.orientation` 读取失败、`visualViewport.resize` 与同帧 resize 合并。
+- `use-user-agent-bootstrap.test.ts` 在真实 window 下首次解析快照、UA-CH 异步补写与
+  `pageshow` 刷新；`user-agent-touch.test.ts` 覆盖触屏能力回退与 UA-CH 失败。
+  `use-user-agent.test.ts` 的真实 UA 用例同时断言各平台 / 品牌 / 内核属性。
 - `dom-stub.ts` 新增能力：`prefersDark`（切换系统暗色）、`fireMediaQuery()`、
   `fire(type, event)`（派发任意 window 事件）、`createdStyles` / `headChildren`
   （断言切换主题时临时 `<style>` 的注入与清理）。

@@ -1,6 +1,6 @@
 # @vueboot/event — 类型安全事件总线
 
-> ← [项目根 README](../../README.md) · [接口参考（API）](./API.md)
+> ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
 `@vueboot/event` 给 Vue 3 应用一个类型安全的事件总线：组件内注册的监听随组件卸载自动清理，组件外可以手动管理，单个 handler 抛错不影响其他监听器。适合跨组件通信、全局通知、插件与业务逻辑解耦。
 
@@ -18,10 +18,10 @@ pnpm add @vueboot/event vue
 
 ```ts
 // main.ts
-import { createApp } from 'vue'
-import App from './App.vue'
-import { EventPlugin } from '@vueboot/event'
-createApp(App).use(EventPlugin).mount('#app')
+import { createApp } from "vue";
+import App from "./App.vue";
+import { EventPlugin } from "@vueboot/event";
+createApp(App).use(EventPlugin).mount("#app");
 ```
 
 要在 `app.mount()` 之前 `app.use`，因为插件在安装时把 manager 注入组件树；mount 之后安装，已创建组件的监听可能挂在旧实例上，事件会静默丢失。
@@ -30,12 +30,12 @@ createApp(App).use(EventPlugin).mount('#app')
 
 ```vue
 <script setup lang="ts">
-import { useEvent } from '@vueboot/event'
+import { useEvent } from "@vueboot/event";
 
 // 组件卸载时自动移除，无需手动 off
-useEvent('user:update', (user: { id: number; name: string }) => {
-  console.log(user.name)
-})
+useEvent("user:update", (user: { id: number; name: string }) => {
+  console.log(user.name);
+});
 </script>
 ```
 
@@ -43,12 +43,12 @@ useEvent('user:update', (user: { id: number; name: string }) => {
 
 ```ts
 // 任意非组件模块：store、工具函数、路由守卫
-import { eventBus } from '@vueboot/event'
-const off = eventBus.on('auth:login', (token: string) => {
-  localStorage.setItem('token', token)
-})
-off() // 不需要时手动卸载
-eventBus.emit('auth:login', 'abc123')
+import { eventBus } from "@vueboot/event";
+const off = eventBus.on("auth:login", (token: string) => {
+  localStorage.setItem("token", token);
+});
+off(); // 不需要时手动卸载
+eventBus.emit("auth:login", "abc123");
 ```
 
 ## 常见用法
@@ -56,33 +56,33 @@ eventBus.emit('auth:login', 'abc123')
 ### 只监听一次
 
 ```ts
-import { useEventOnce, eventBus } from '@vueboot/event'
-useEventOnce('app:ready', () => console.log('就绪')) // 组件内，触发后自动移除
-eventBus.once('app:ready', () => console.log('就绪')) // 组件外
+import { useEventOnce, eventBus } from "@vueboot/event";
+useEventOnce("app:ready", () => console.log("就绪")); // 组件内，触发后自动移除
+eventBus.once("app:ready", () => console.log("就绪")); // 组件外
 ```
 
 ### 提前手动卸载
 
 ```ts
-import { useEvent } from '@vueboot/event'
-const off = useEvent('news:push', (news) => console.log(news))
-off() // 提前卸载；组件销毁时的自动清理不会重复执行
+import { useEvent } from "@vueboot/event";
+const off = useEvent("news:push", (news) => console.log(news));
+off(); // 提前卸载；组件销毁时的自动清理不会重复执行
 ```
 
 ### 类型化事件（推荐）
 
 ```ts
 // events.ts
-import { createEventManager } from '@vueboot/event'
+import { createEventManager } from "@vueboot/event";
 
 export interface AppEvents {
-  'user:update': [{ id: number; name: string }]
+  "user:update": [{ id: number; name: string }];
 }
-export const events = createEventManager<AppEvents>()
+export const events = createEventManager<AppEvents>();
 
 // 组件内：把 typed manager 作为第三个参数传入，handler 参数自动推导
-import { useEvent } from '@vueboot/event'
-useEvent('user:update', (user) => console.log(user.name), events)
+import { useEvent } from "@vueboot/event";
+useEvent("user:update", (user) => console.log(user.name), events);
 ```
 
 事件表用 `interface` 或 `type` 均可，值必须是参数元组；事件名只支持 `string` / `symbol`。
@@ -90,10 +90,10 @@ useEvent('user:update', (user) => console.log(user.name), events)
 ### 不引入 Vue（Node / Worker 用 `@vueboot/event/core`）
 
 ```ts
-import { createEventManager } from '@vueboot/event/core'
-const manager = createEventManager()
-manager.on('tick', () => {})
-manager.emit('tick')
+import { createEventManager } from "@vueboot/event/core";
+const manager = createEventManager();
+manager.on("tick", () => {});
+manager.emit("tick");
 ```
 
 该入口只含 `EventManager` / `createEventManager` 与类型，不含 Vue 与 `EventPlugin` / `useEvent` / `eventBus`。
@@ -101,14 +101,14 @@ manager.emit('tick')
 ### 多 App 与 SSR 隔离
 
 ```ts
-import { EventPlugin, createEventManager } from '@vueboot/event'
+import { EventPlugin, createEventManager } from "@vueboot/event";
 // 微前端：每个 app 独立 manager，isolate 避免互相覆盖活跃实例
-appA.use(EventPlugin, { manager: createEventManager(), isolate: true })
-appB.use(EventPlugin, { manager: createEventManager(), isolate: true })
+appA.use(EventPlugin, { manager: createEventManager(), isolate: true });
+appB.use(EventPlugin, { manager: createEventManager(), isolate: true });
 
 // SSR：每个请求一个 manager，并在组件内只用 useEvent
-const app = createSSRApp(App)
-app.use(EventPlugin, { manager: createEventManager(), isolate: true })
+const app = createSSRApp(App);
+app.use(EventPlugin, { manager: createEventManager(), isolate: true });
 ```
 
 注意：`isolate: true` 只注入、不改活跃实例，此时 `eventBus` 门面仍指向原 manager，隔离场景下不要使用门面。
@@ -139,8 +139,10 @@ app.use(EventPlugin, { manager: createEventManager(), isolate: true })
 传入 `logger`（任意带 `error(message, data)` 的对象）替换默认的 `console.error`；需要更多上下文时用 `onError`，优先级更高，可以拿到原始 `error` 与事件名。
 
 ```ts
-const manager = createEventManager({ onError: (e, ev) => report(e, { event: String(ev) }) })
-createApp(App).use(EventPlugin, { manager }).mount('#app')
+const manager = createEventManager({
+  onError: (e, ev) => report(e, { event: String(ev) }),
+});
+createApp(App).use(EventPlugin, { manager }).mount("#app");
 ```
 
 ## 行为速查

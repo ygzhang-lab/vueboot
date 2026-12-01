@@ -28,6 +28,13 @@
   才按 handler 移除全部注册（含 once 包装）。
 - **once 自移除**：直接 `set.delete(wrapped)`，不得改回 `this.off(event, wrapped)`——
   后者是 O(n) 全表反查，批量 once 一次触发会退化成 O(n²)。
+- **once 卸载函数**：`once` 返回 `on` 的卸载函数（O(1) 定向删除），不得返回
+  `() => this.off(event, wrapped)`——`off` 会全表反查，n 个 once 随 EffectScope 卸载
+  会退化成 O(n²)。
+- **off 遍历**：`off(event, handler)` 直接遍历 `Set` 边删，不用 `Array.from(set)` 造
+  快照数组；删除当前项不影响后续迭代，删除结果与快照扫描一致。
+- **派发快照**：`emit` 每轮都用 `Array.from(set)` 新建快照，不得用池化 / 复用缓冲免分配——
+  复用的数组会滞留上一轮 handler 引用，造成泄漏。
 - **方法绑定**：构造函数中绑定公开方法（`on` / `once` / `off` / `emit` / `clear` /
   `listenerCount` / `hasListeners` / `setLogger`），保证可安全解构。
 - **useEvent 独立包装**：每次调用都注册新包装，多个组件复用同一个 handler 互不牵连；

@@ -1,5 +1,5 @@
 import { computed, reactive, readonly, shallowRef } from "vue";
-import { useEventListener } from "@vueuse/core";
+import { useEventListener } from "./useEventListener";
 import {
   compareVersion,
   detectDeviceCapabilities,

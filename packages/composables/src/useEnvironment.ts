@@ -7,7 +7,10 @@ import {
   watch,
 } from "vue";
 import type { ComputedRef, EffectScope } from "vue";
-import { useColorMode, useEventListener, usePreferredDark } from "@vueuse/core";
+import { useColorMode } from "./useColorMode";
+import type { ColorMode } from "./useColorMode";
+import { useEventListener } from "./useEventListener";
+import { usePreferredDark } from "./useMediaQuery";
 import {
   resolveOrientation,
   type Orientation,
@@ -15,7 +18,7 @@ import {
 } from "./orientation";
 
 export type { Orientation, OrientationSource } from "./orientation";
-export type ThemeMode = "auto" | "light" | "dark";
+export type ThemeMode = ColorMode;
 
 export interface EnvironmentOptions {
   /**
@@ -145,13 +148,20 @@ function readScreenOrientation(): ScreenOrientationSnapshot {
   return { type: undefined, angle: 0, supported: false };
 }
 
-const preferredDark = usePreferredDark();
+/**
+ * `preferredDark` 不依赖环境配置，保持在模块顶层；用 detached scope 持有，
+ * 只为了 HMR 重新执行本模块时能随 hot.dispose 摘掉它的 matchMedia 监听。
+ */
+const mediaScope = effectScope(true);
+const preferredDark =
+  mediaScope.run(() => usePreferredDark()) ?? computed(() => false);
 
 type ColorModeRef = ReturnType<typeof useColorMode>;
 
 /**
  * 主题相关状态在首次初始化时创建，因为 storageKey / darkClass 只能在
- * 首次调用前配置。`preferredDark` 不依赖配置，保持在模块顶层。
+ * 首次调用前配置。`preferredDark` 不依赖配置，保持在模块顶层，由 mediaScope
+ * 持有以便 HMR 清理。
  */
 let colorMode: ColorModeRef | undefined;
 let isDark: ComputedRef<boolean> | undefined;
@@ -259,6 +269,8 @@ if (canUseDOM) {
     // watch 可能在首次 useEnvironment() 后才创建，这里一并停掉，避免 HMR 残留旧状态
     stopEnvironmentWatch?.();
     environmentScope?.stop();
+    // preferredDark 的 matchMedia 监听挂在 mediaScope 上，同样要摘掉，否则每次 HMR 多挂一个
+    mediaScope.stop();
     stopEnvironmentWatch = undefined;
     environmentScope = undefined;
   });

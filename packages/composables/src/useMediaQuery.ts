@@ -1,0 +1,66 @@
+import { computed, getCurrentScope, onScopeDispose, shallowRef } from "vue";
+import type { ComputedRef } from "vue";
+import { useEventListener } from "./useEventListener";
+
+/** 模块顶层可在 SSR / node（测试）环境下安全加载，DOM 相关逻辑全部依赖此开关 */
+const canUseDOM =
+  typeof window !== "undefined" && typeof document !== "undefined";
+
+/** 不可用 / 检测失败时统一返回恒 false 的只读值 */
+function createFalseRef(): ComputedRef<boolean> {
+  return computed(() => false);
+}
+
+/** 创建 MediaQueryList；无 DOM / 无 matchMedia / 非法 query 一律返回 undefined */
+function createMediaQueryList(query: string): MediaQueryList | undefined {
+  if (!canUseDOM || typeof window.matchMedia !== "function") return undefined;
+  try {
+    return window.matchMedia(query);
+  } catch {
+    // 受限 WebView / 非法 query：降级为恒 false，不影响调用方初始化
+    return undefined;
+  }
+}
+
+/**
+ * 响应式媒体查询（内联自 VueUse 的 useMediaQuery，只保留本包用到的部分）。
+ *
+ * 只接受字符串 query：不支持 toValue(query)、ssrWidth 推断与 CSS 单位解析；
+ * 无 DOM / 无 matchMedia / 非法 query 时恒为 false。
+ */
+export function useMediaQuery(query: string): ComputedRef<boolean> {
+  const mql = createMediaQueryList(query);
+  if (!mql) return createFalseRef();
+
+  const matches = shallowRef(Boolean(mql.matches));
+  const handler = (event: MediaQueryListEvent): void => {
+    matches.value = Boolean(event.matches);
+  };
+
+  if (typeof mql.addEventListener === "function") {
+    useEventListener(mql, "change", handler, { passive: true });
+  } else if (typeof mql.addListener === "function") {
+    // 老 Safari 只有 addListener：有 scope 时随 scope 释放摘除，否则交给页面生命周期
+    const legacy = mql;
+    try {
+      legacy.addListener(handler);
+      if (getCurrentScope())
+        onScopeDispose(() => {
+          try {
+            legacy.removeListener(handler);
+          } catch {
+            /* 移除失败没有补救手段：忽略 */
+          }
+        });
+    } catch {
+      /* 注册失败：保持初始值 */
+    }
+  }
+
+  return computed(() => matches.value);
+}
+
+/** 系统是否偏好暗色，等价 `useMediaQuery("(prefers-color-scheme: dark)")` */
+export function usePreferredDark(): ComputedRef<boolean> {
+  return useMediaQuery("(prefers-color-scheme: dark)");
+}

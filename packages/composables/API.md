@@ -14,6 +14,13 @@
 
 `0.3.3` 起：三个工具函数 `useColorMode` / `usePreferredDark` / `useEventListener` 改为包内实现（不再从 `@vueuse/core` 引入），并作为公共导出新增；同时新增 `ComposablesPlugin`。新接口的「版本」列均为 `0.3.3`。
 
+`0.4.0` 起：主入口与两个新子路径入口在 **import 时不再产生任何副作用**——不再解析 UA、不再注册
+`window` / `matchMedia` 监听，打包器可以按导出摇树（`package.json` 的 `sideEffects` 为
+`false`）；这些初始化推迟到首次调用 `useEnvironment()` / `setupEnvironment()` /
+`useUserAgent()`。同时新增 `./environment`、`./use-user-agent` 两个子路径入口；主入口的导出集合、
+`./user-agent` 与 `./orientation` 的语义均不变。`canUseDOM` 仍在模块加载时确定（SSR 判定不变），
+变化的只是「不再在 import 时读 DOM / 装监听」。
+
 ## 入口清单
 
 | 入口                               | 导出                                                                                                    | 说明                                             | 版本  |
@@ -28,6 +35,8 @@
 | `@vueboot/composables`             | `detectDeviceCapabilities`                                                                              | UA 之外的 JS 能力探查                            | 0.3.0 |
 | `@vueboot/composables/user-agent`  | `parseUserAgent` / `readUserAgentSnapshot` / `detectTouchSupport` / `readAndroidVersionFromClientHints` | 纯解析与能力探查                                 | 0.3.0 |
 | `@vueboot/composables/orientation` | `resolveOrientation`                                                                                    | 纯方向判定                                       | 0.3.0 |
+| `@vueboot/composables/environment` | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态的窄入口                   | 0.4.0 |
+| `@vueboot/composables/use-user-agent` | `useUserAgent`                                                                                       | UA 响应式状态的窄入口                            | 0.4.0 |
 
 类型随之导出：主入口有 `ThemeMode` / `EnvironmentOptions` / `EnvironmentState` /
 `UserAgentState` / `UserAgentSnapshot` / `OSName` / `BrowserName` / `KernelName` /
@@ -35,6 +44,9 @@
 `user-agent` 子路径另导出 `UserAgentInput` / `UserAgentClientHints` / `VersionInput`，
 `orientation` 子路径另导出 `OrientationInput` / `OrientationResult`。
 上述类型同样自 `0.3.0` 起导出。
+
+两个窄入口同样带类型：`environment` 子路径导出 `EnvironmentOptions` / `EnvironmentState` /
+`ThemeMode`，`use-user-agent` 子路径导出 `UserAgentState`（均自 `0.4.0` 起）。
 
 `ColorMode` / `UseColorModeOptions` 自 `0.3.3` 起从主入口导出；`ThemeMode` 同时保留为
 `ColorMode` 的等价别名（`useEnvironment` 继续导出 `ThemeMode`）。
@@ -235,12 +247,14 @@ function useEventListener<E extends Event = Event>(
 | class                     | `.light` / `.dark`（由 `useColorMode` 维护）+ 可选 `lightClass` / `darkClass` |
 
 - **监听的事件**：`resize`、`orientationchange`、`pageshow`、`visualViewport.resize`
-  （`visualViewport` 不存在时不挂）。
+  （`visualViewport` 不存在时不挂）。这些监听在**首次初始化**（首次 `useEnvironment()` /
+  `setupEnvironment()`）时注册，挂在包内部的 detached `effectScope` 上，调用方组件卸载
+  不会移除它们。
 - **`resize` 合帧**：用 `requestAnimationFrame` 合帧，每帧最多读取一次布局；无 rAF 的
   环境降级为 `setTimeout(…, 16)`。`visualViewport.resize` 同样合帧。
 - **`orientationchange` / `pageshow`**：立即读取一次，再延迟 **120ms** 补读一次
   （iOS 的 `orientationchange` 可能早于尺寸更新）。120ms 补读不挂在 `resize` 上。
-- **首次初始化补读**：先调用一次刷新视口的逻辑，模块加载时读到的旧值（预渲染、隐藏
+- **首次初始化补读**：先调用一次刷新视口的逻辑，runtime 创建时读到的旧值（预渲染、隐藏
   容器、首帧 0）会被纠正，`width` / `height` 不需要等下一次 `resize`。（0.3.0 变更）
 - **detached `effectScope`**：`useColorMode` 与 watcher 创建在
   `effectScope(true)` 里，生命周期属于模块而不是首次调用方。在组件 `setup()` 里首次调用
@@ -277,7 +291,7 @@ function useUserAgent(): UserAgentState;
 
 自 `0.3.0` 起提供。
 
-模块加载时解析一次 UA；`pageshow`（BFCache 恢复 / 页面返回）时重新解析。
+首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache 恢复 / 页面返回）时重新解析。
 `refreshUserAgent()` 同步替换快照后返回 `Promise<void>`，在 UA-CH 补写完成后 resolve。
 状态是模块级单例 `readonly(reactive(...))`，属性已解包。
 
@@ -297,7 +311,7 @@ function useUserAgent(): UserAgentState;
 
 ### 解析规则
 
-- **单次解析**：模块加载时解析一次，`pageshow` 时重新解析；不会随路由变化反复解析。
+- **单次解析**：首次调用时解析一次，`pageshow` 时重新解析；不会随路由变化反复解析。
 - **空 UA**：`isTouch` 与 `isWeChat`（来自 `WeixinJSBridge` / `__wxjs_environment`）不依赖
   UA，仍会保留；平台 / 形态 / 浏览器保持未知。
 - **三形态互斥但不覆盖未知**：`isMobile` / `isTablet` / `isDesktop` 至多一个为 true；

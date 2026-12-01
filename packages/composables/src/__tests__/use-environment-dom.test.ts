@@ -12,7 +12,7 @@ const dom = createDomStub({
 let useEnvironment: typeof import("../useEnvironment").useEnvironment;
 
 beforeAll(async () => {
-  // 必须在 DOM 桩就位后动态导入，模块加载时会读取 window / document
+  // 必须在 DOM 桩就位后动态导入：模块顶层仍会确定 canUseDOM，监听在首次调用时才注册
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 

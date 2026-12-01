@@ -4,10 +4,14 @@
 
 ## 文件职责
 
-- `useEnvironment.ts`：主题模式、暗色、横竖屏、视口尺寸；模块加载时安装 DOM 监听。
+- `useEnvironment.ts`：主题模式、暗色、横竖屏、视口尺寸；首次调用时安装 DOM 监听（懒初始化，见下文）。
 - `orientation.ts`：纯函数方向判定（无 DOM、可单测）。
 - `user-agent.ts`：纯函数 UA 解析、版本工具、能力探查（读 `navigator` / `window`，但可安全降级）。
 - `useUserAgent.ts`：UA 单例、响应式门面、UA-CH 补写、pageshow 刷新。
+- `environment.ts`：子路径转发入口（`useEnvironment` / `setupEnvironment` + `EnvironmentOptions` /
+  `EnvironmentState` / `ThemeMode` 三个类型）。
+- `use-user-agent.ts`：kebab-case 的 UA 响应式状态子路径转发入口（只有 `useUserAgent` 与
+  `UserAgentState`）；纯解析函数在 `user-agent.ts`，注意与本文件 `useUserAgent.ts` 区分。
 - `useEventListener.ts`：静态 target 的事件监听；返回幂等 `stop()`，有 scope 时随 scope 自动摘除。
 - `useMediaQuery.ts`：媒体查询（内部实现）；对外只导出 `usePreferredDark()`。
 - `useColorMode.ts`：主题模式 ref、storage 持久化、`<html>` 的 `.light` / `.dark` 与跨标签页同步。
@@ -16,6 +20,28 @@
   （`useColorMode` / `usePreferredDark` / `useEventListener`）、`ComposablesPlugin`、
   UA 版本工具与公共类型；`useMediaQuery` 不导出，`parseUserAgent` /
   `resolveOrientation` 等纯函数需要从具体文件导入。
+
+## 懒初始化（0.4.0）
+
+`0.4.0` 起 `useEnvironment.ts` / `useUserAgent.ts` 的模块顶层不再调用 `ref` / `computed` /
+`effectScope` / 事件监听，全部初始化推迟到首次调用 `useEnvironment()` / `setupEnvironment()` /
+`useUserAgent()`。以下契约不可破坏：
+
+- 三者都是「首次调用时创建并缓存」：`useEnvironment.ts` 是 `getRuntime()` /
+  `createEnvironmentRuntime()`；`useUserAgent.ts` 是 `getSnapshot()` / `getState()` /
+  `createUserAgentState()`。
+- 监听必须注册在 **detached `effectScope(true)`** 内（`createEnvironmentRuntime()` 的
+  `mediaScope`、`getSnapshot()` 内的 scope）：否则 `useEventListener` 的 `onScopeDispose`
+  会把监听绑到首次调用方的组件 scope，组件卸载即摘监听，而 runtime / 快照单例仍被缓存，
+  再也不会重建。
+- runtime 只在工厂成功返回后赋值（`runtime ??= createEnvironmentRuntime()`）；初始化失败的
+  回滚只清 `environmentScope` / `colorMode` / `isDark` / `state` / `stopEnvironmentWatch` /
+  class 配置，**不**停 runtime——监听跨初始化失败存活是既有语义。
+- HMR `hot.dispose` 也在首次创建时注册，覆盖 window 监听、定时器、rAF、`mediaScope`、
+  环境 watch 与 `environmentScope`。
+- 禁止在模块顶层调用 `ref` / `computed` / `shallowRef` / `reactive` / `readonly` /
+  `effectScope` / `useEventListener`：一旦出现，打包器就无法证明模块无副作用，
+  `package.json` 的 `sideEffects: false` 与产物行为不再一致。
 
 ## 响应式契约（不可破坏）
 
@@ -83,10 +109,10 @@
   rethrow。受限 WebView（`querySelector` 抛错）等场景下第二次调用必须能重试成功，
   不要回滚成通用错误、也不要吞掉原始异常。
 - 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且失败后存在」才 `removeItem`；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useColorMode` 的 read-time writeDefaults 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
-- 首次初始化会先调用一次 `refreshViewport()`：模块加载时读到的视口可能已过期
+- 首次初始化会先调用一次 `refreshViewport()`：runtime 创建时读到的视口可能已过期
   （预渲染、隐藏容器、首帧 0），不补读会让 `width` / `height` 停在旧值直到下一次 resize。
 - 配置（`storageKey` / `lightClass` / `darkClass`）只在首次初始化时读取，之后固定；
-  不要把这些状态挪回模块顶层，否则会锁定默认值并让 import 重新产生存储副作用。
+  不要把这些状态挪回模块顶层，否则会锁定默认值，`setupEnvironment()` 再也传不进来。
 - `setupEnvironment()` 在初始化之后调用且传了 `options` 时不会生效：仅在
   `import.meta.env?.DEV === true` 下 `console.warn`（不引入 `process` / Node 内置模块），
   已生效的配置保持不变。
@@ -113,7 +139,7 @@
 
 ## useUserAgent
 
-- 模块加载时解析一次 UA；`pageshow`（BFCache / 返回）时重新解析。
+- 首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache / 返回）时重新解析。
 - 形态判定：`isMobile` / `isTablet` / `isDesktop` 互斥，平台无法识别时（`osName`
   为 null）三者全为 false。新增平台时保持“未知不臆测”，不要用 `!isMobile && !isTablet`
   直接推导桌面。
@@ -140,7 +166,7 @@
   2. `finally` 里 `vi.unstubAllGlobals()` 并再次 `await ua.refreshUserAgent()`。
 - `use-environment.test.ts` 会修改主题模式，结束前恢复 `auto`，避免污染后续用例。
 - 需要 DOM 副作用时用 `__tests__/dom-stub.ts`：先 `createDomStub()` 再动态
-  `import("../useEnvironment")`，因为模块加载时就会读取 `window` / `document`。
+  `import("../useEnvironment")`，因为 `canUseDOM` 仍在模块加载时确定（首次调用才注册监听）。
   `use-environment-dom.test.ts` 覆盖组件 scope 卸载、resize 合帧与 orientationchange 补读。
 - 内联实现与插件新增 6 个用例文件：`use-event-listener` / `use-preferred-dark` /
   `use-color-mode` / `use-color-mode-ssr` / `use-color-mode-component-warning` /
@@ -167,3 +193,7 @@ pnpm typecheck
 4. UA 解析规则变化是否补了真实 UA 语料测试？
 5. 测试是否恢复了 stub 与单例状态？
 6. 源码与 `dist` 中是否都没有 `@vueuse` 引用？
+7. 新增 / 调整子路径入口时，是否同时登记了 `tsup` entry、`package.json` 的 `exports`
+   （`types` + `import` + `default`）与 `API.md` 入口表？
+8. 是否在模块顶层调用了 `ref` / `computed` / `effectScope` / `useEventListener`？改完要确认
+   `dist/*.js` 顶层只有 import/export、常量与函数声明。

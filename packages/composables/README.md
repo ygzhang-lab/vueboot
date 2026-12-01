@@ -2,6 +2,8 @@
 
 ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
 
+**Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
+
 把每个项目都要写一遍的环境判断收敛成两行调用：主题（`auto` / `light` / `dark`）、横竖屏、
 视口尺寸、以及 UA 解析出的系统 / 浏览器 / App 容器。状态是模块级单例的只读响应式对象，
 同时自动把结果同步到 `<html>` 上，CSS 可以直接用。
@@ -16,12 +18,35 @@
 | `useColorMode()` | `WritableComputedRef<ColorMode>` | 可写主题模式 ref（持久化 + 同步 `.light` / `.dark`） |
 | `usePreferredDark()` | `ComputedRef<boolean>` | 系统是否偏好暗色 |
 | `useEventListener()` | `() => void` | 可停止的事件监听，返回幂等 `stop()` |
+| `@vueboot/composables/environment` | `EnvironmentState` | 窄入口：只含 `useEnvironment()` / `setupEnvironment()` |
+| `@vueboot/composables/use-user-agent` | `UserAgentState` | 窄入口：只含 `useUserAgent()` |
 
 ## 安装
 
 ```bash
 pnpm add @vueboot/composables vue
 ```
+
+## 按需引入与 tree-shaking
+
+`0.4.0` 起主入口 `import` 时**不再产生任何副作用**：不解析 UA、不注册 `window` /
+`matchMedia` 监听，打包器可以按导出摇树。这些初始化推迟到首次调用 `useEnvironment()` /
+`setupEnvironment()` / `useUserAgent()` 时才开始。
+
+需要显式窄入口时用两个子路径，语义与主入口完全一致：
+
+```ts
+import { useEnvironment } from "@vueboot/composables/environment";
+const env = useEnvironment();
+```
+
+```ts
+import { useUserAgent } from "@vueboot/composables/use-user-agent";
+const ua = useUserAgent();
+```
+
+纯函数（不依赖 Vue、可在服务端用）仍走 `@vueboot/composables/user-agent` 与
+`@vueboot/composables/orientation`。
 
 ## 快速开始
 
@@ -121,7 +146,7 @@ app.mount("#app");
 **b) 为什么初始化之后再调用 `setupEnvironment()` 不生效？**
 
 `storageKey` / `lightClass` / `darkClass` 在首次初始化时读取一次，之后固定——这样配置不会
-中途变化，也避免 import 自身就产生存储副作用。初始化之后调用带 options 的
+中途变化，也不会在初始化之后被悄悄覆盖。初始化之后调用带 options 的
 `setupEnvironment()` 会被忽略，dev 构建下会 `console.warn` 提示（生产构建静默、不抛错）。
 
 **c) 为什么 `watch` 不触发 / 为什么不能解构？**
@@ -168,4 +193,4 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 ## 延伸阅读
 
 - [接口参考（API）](./API.md)：完整字段表、DOM 副作用与时序、UA 解析规则、版本工具语义。
-- [VueBoot](../../README.md)：四个包的定位、安装与设计原则。
+- [VueBoot](../../README.md)：五个包的定位、安装与设计原则。

@@ -6,7 +6,7 @@ import {
   ref,
   watch,
 } from "vue";
-import type { ComputedRef, EffectScope } from "vue";
+import type { ComputedRef, EffectScope, Ref } from "vue";
 import { useColorMode } from "./useColorMode";
 import type { ColorMode } from "./useColorMode";
 import { useEventListener } from "./useEventListener";
@@ -148,132 +148,184 @@ function readScreenOrientation(): ScreenOrientationSnapshot {
   return { type: undefined, angle: 0, supported: false };
 }
 
-/**
- * `preferredDark` 不依赖环境配置，保持在模块顶层；用 detached scope 持有，
- * 只为了 HMR 重新执行本模块时能随 hot.dispose 摘掉它的 matchMedia 监听。
- */
-const mediaScope = effectScope(true);
-const preferredDark =
-  mediaScope.run(() => usePreferredDark()) ?? computed(() => false);
-
 type ColorModeRef = ReturnType<typeof useColorMode>;
 
 /**
  * 主题相关状态在首次初始化时创建，因为 storageKey / darkClass 只能在
- * 首次调用前配置。`preferredDark` 不依赖配置，保持在模块顶层，由 mediaScope
- * 持有以便 HMR 清理。
+ * 首次调用前配置。
  */
 let colorMode: ColorModeRef | undefined;
 let isDark: ComputedRef<boolean> | undefined;
 let darkThemeClass: string | undefined;
 let lightThemeClass: string | undefined;
 
-const viewport = ref(readViewportSize());
-const screenOrientation = ref<ScreenOrientationSnapshot>(
-  readScreenOrientation(),
-);
-const screenType = computed(() => screenOrientation.value.type);
-const angle = computed(() => screenOrientation.value.angle);
-const orientationSupported = computed(() => screenOrientation.value.supported);
-
-const legacyWindowOrientation = ref<number | undefined>(
-  readLegacyOrientation(),
-);
-
-const viewportWidth = computed(() => viewport.value.width);
-const viewportHeight = computed(() => viewport.value.height);
-
-const resolved = computed(() =>
-  resolveOrientation({
-    screenType: screenType.value,
-    legacyWindowOrientation: legacyWindowOrientation.value,
-    width: viewportWidth.value,
-    height: viewportHeight.value,
-  }),
-);
-const resolvedOrientation = computed(() => resolved.value.value);
-const orientationSource = computed(() => resolved.value.source);
-const isPortrait = computed(() => resolvedOrientation.value === "portrait");
-
-let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-let viewportFrame: number | undefined;
 let stopEnvironmentWatch: (() => void) | undefined;
 let environmentScope: EffectScope | undefined;
 
-function refreshViewport(): void {
-  viewport.value = readViewportSize();
-  legacyWindowOrientation.value = readLegacyOrientation();
-  screenOrientation.value = readScreenOrientation();
-}
-
-function refreshOrientation(): void {
-  // 先立即读取；iOS 的 orientationchange 可能早于尺寸更新，再延迟一拍补读
-  refreshViewport();
-  if (refreshTimer) clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(refreshViewport, 120);
-}
-
 /**
- * resize 会连续触发（拖动窗口、地址栏收起、软键盘弹出），
- * 用 rAF 合帧，每帧最多读一次布局；
- * 120ms 补读只对 orientationchange / pageshow 有意义，不要挂在 resize 上。
+ * 视口 / 方向 / 媒体查询运行时。
+ *
+ * 全部推迟到首次调用时创建：模块顶层一旦直接调用 ref / effectScope / 事件监听，
+ * 打包器就无法证明模块无副作用，未使用的导出会被整段保留。
  */
-function refreshViewportOnNextFrame(): void {
-  if (!canUseDOM) return;
-  if (viewportFrame !== undefined) {
-    cancelViewportFrame(viewportFrame);
-  }
-  viewportFrame = requestViewportFrame(() => {
-    viewportFrame = undefined;
-    refreshViewport();
-  });
+interface EnvironmentRuntime {
+  mediaScope: EffectScope;
+  preferredDark: ComputedRef<boolean>;
+  viewport: Ref<{ width: number; height: number }>;
+  screenOrientation: Ref<ScreenOrientationSnapshot>;
+  screenType: ComputedRef<string | undefined>;
+  angle: ComputedRef<number>;
+  orientationSupported: ComputedRef<boolean>;
+  legacyWindowOrientation: Ref<number | undefined>;
+  viewportWidth: ComputedRef<number>;
+  viewportHeight: ComputedRef<number>;
+  resolved: ComputedRef<ReturnType<typeof resolveOrientation>>;
+  resolvedOrientation: ComputedRef<Orientation>;
+  orientationSource: ComputedRef<OrientationSource>;
+  isPortrait: ComputedRef<boolean>;
+  refreshViewport: () => void;
 }
 
-if (canUseDOM) {
-  const stops = [
-    useEventListener(window, "orientationchange", refreshOrientation, {
-      passive: true,
-    }),
-    useEventListener(window, "resize", refreshViewportOnNextFrame, {
-      passive: true,
-    }),
-    useEventListener(window, "pageshow", refreshOrientation, { passive: true }),
-    ...(window.visualViewport
-      ? [
-          useEventListener(
-            window.visualViewport,
-            "resize",
-            refreshViewportOnNextFrame,
-            { passive: true },
-          ),
-        ]
-      : []),
-  ];
+let runtime: EnvironmentRuntime | undefined;
 
-  // HMR 重新执行本模块时摘掉旧监听，避免回调和定时器越叠越多
-  const hot = (
-    import.meta as ImportMeta & {
-      hot?: { dispose: (cb: () => void) => void };
-    }
-  ).hot;
-  hot?.dispose(() => {
-    for (const stop of stops) stop();
-    if (refreshTimer) {
-      clearTimeout(refreshTimer);
-      refreshTimer = undefined;
-    }
+function createEnvironmentRuntime(): EnvironmentRuntime {
+  // detached scope：`preferredDark` 的 matchMedia 监听与下面的 window 监听都挂在它上面。
+  // 必须显式创建 detached scope：否则 useEventListener 里的 onScopeDispose 会把监听绑到
+  // 「首次调用方」的组件 scope，组件一卸载监听就被摘掉，而 runtime / initialized 仍然缓存。
+  const mediaScope = effectScope(true);
+  const preferredDark =
+    mediaScope.run(() => usePreferredDark()) ?? computed(() => false);
+
+  // 读值仍在创建时执行一次；预渲染 / 隐藏容器读到的 0 由 ensureEnvironment 的补读修正
+  const viewport = ref(readViewportSize());
+  const screenOrientation = ref<ScreenOrientationSnapshot>(
+    readScreenOrientation(),
+  );
+  const screenType = computed(() => screenOrientation.value.type);
+  const angle = computed(() => screenOrientation.value.angle);
+  const orientationSupported = computed(
+    () => screenOrientation.value.supported,
+  );
+
+  const legacyWindowOrientation = ref<number | undefined>(
+    readLegacyOrientation(),
+  );
+
+  const viewportWidth = computed(() => viewport.value.width);
+  const viewportHeight = computed(() => viewport.value.height);
+
+  const resolved = computed(() =>
+    resolveOrientation({
+      screenType: screenType.value,
+      legacyWindowOrientation: legacyWindowOrientation.value,
+      width: viewportWidth.value,
+      height: viewportHeight.value,
+    }),
+  );
+  const resolvedOrientation = computed(() => resolved.value.value);
+  const orientationSource = computed(() => resolved.value.source);
+  const isPortrait = computed(() => resolvedOrientation.value === "portrait");
+
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let viewportFrame: number | undefined;
+
+  function refreshViewport(): void {
+    viewport.value = readViewportSize();
+    legacyWindowOrientation.value = readLegacyOrientation();
+    screenOrientation.value = readScreenOrientation();
+  }
+
+  function refreshOrientation(): void {
+    // 先立即读取；iOS 的 orientationchange 可能早于尺寸更新，再延迟一拍补读
+    refreshViewport();
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refreshViewport, 120);
+  }
+
+  /**
+   * resize 会连续触发（拖动窗口、地址栏收起、软键盘弹出），
+   * 用 rAF 合帧，每帧最多读一次布局；
+   * 120ms 补读只对 orientationchange / pageshow 有意义，不要挂在 resize 上。
+   */
+  function refreshViewportOnNextFrame(): void {
+    if (!canUseDOM) return;
     if (viewportFrame !== undefined) {
       cancelViewportFrame(viewportFrame);
-      viewportFrame = undefined;
     }
-    // watch 可能在首次 useEnvironment() 后才创建，这里一并停掉，避免 HMR 残留旧状态
-    stopEnvironmentWatch?.();
-    environmentScope?.stop();
-    // preferredDark 的 matchMedia 监听挂在 mediaScope 上，同样要摘掉，否则每次 HMR 多挂一个
-    mediaScope.stop();
-    stopEnvironmentWatch = undefined;
-    environmentScope = undefined;
+    viewportFrame = requestViewportFrame(() => {
+      viewportFrame = undefined;
+      refreshViewport();
+    });
+  }
+
+  // 监听必须注册在 detached mediaScope 内：useEventListener 会随 scope 释放自动摘除，
+  // 所以不需要额外的 stops 数组；绑定到调用方组件 scope 会导致卸载后监听消失。
+  mediaScope.run(() => {
+    if (!canUseDOM) return;
+    useEventListener(window, "orientationchange", refreshOrientation, {
+      passive: true,
+    });
+    useEventListener(window, "resize", refreshViewportOnNextFrame, {
+      passive: true,
+    });
+    useEventListener(window, "pageshow", refreshOrientation, { passive: true });
+    if (window.visualViewport) {
+      useEventListener(
+        window.visualViewport,
+        "resize",
+        refreshViewportOnNextFrame,
+        { passive: true },
+      );
+    }
   });
+
+  if (canUseDOM) {
+    // HMR 重新执行本模块时摘掉旧监听，避免回调和定时器越叠越多
+    const hot = (
+      import.meta as ImportMeta & {
+        hot?: { dispose: (cb: () => void) => void };
+      }
+    ).hot;
+    hot?.dispose(() => {
+      if (refreshTimer) {
+        clearTimeout(refreshTimer);
+        refreshTimer = undefined;
+      }
+      if (viewportFrame !== undefined) {
+        cancelViewportFrame(viewportFrame);
+        viewportFrame = undefined;
+      }
+      // watch 可能在首次 useEnvironment() 后才创建，这里一并停掉，避免 HMR 残留旧状态
+      stopEnvironmentWatch?.();
+      environmentScope?.stop();
+      // preferredDark 的 matchMedia 监听与 window 监听都挂在 mediaScope 上，随它一并摘除
+      mediaScope.stop();
+      stopEnvironmentWatch = undefined;
+      environmentScope = undefined;
+    });
+  }
+
+  return {
+    mediaScope,
+    preferredDark,
+    viewport,
+    screenOrientation,
+    screenType,
+    angle,
+    orientationSupported,
+    legacyWindowOrientation,
+    viewportWidth,
+    viewportHeight,
+    resolved,
+    resolvedOrientation,
+    orientationSource,
+    isPortrait,
+    refreshViewport,
+  };
+}
+
+function getRuntime(): EnvironmentRuntime {
+  return (runtime ??= createEnvironmentRuntime());
 }
 
 let initialized = false;
@@ -281,11 +333,12 @@ let initialized = false;
 /** 应用主题与屏幕方向到 document.root 属性 */
 function applyEnvironment(): void {
   if (!canUseDOM || !isDark) return;
+  const rt = getRuntime();
   const root = document.documentElement || null;
   if (root) {
     root.dataset.theme = isDark.value ? "dark" : "light";
-    root.dataset.orientation = resolvedOrientation.value;
-    root.dataset.orientationSource = orientationSource.value;
+    root.dataset.orientation = rt.resolvedOrientation.value;
+    root.dataset.orientationSource = rt.orientationSource.value;
     root.style.colorScheme = isDark.value ? "dark" : "light";
     // 默认不写第三方 UI 的亮色 / 暗色 class；Vant 等项目按需配置
     const dark = isDark.value;
@@ -301,6 +354,7 @@ function applyEnvironment(): void {
 function ensureEnvironment(options?: EnvironmentOptions): void {
   if (initialized) return;
 
+  const rt = getRuntime();
   const storageKey = options?.storageKey ?? DEFAULT_STORAGE_KEY;
   // useStorage 的 writeDefaults 在读取阶段就会写入 initialValue，
   // 初始化一旦失败这条记录会留在 storage 里，先记下原始值以便回滚时还原。
@@ -308,9 +362,9 @@ function ensureEnvironment(options?: EnvironmentOptions): void {
   darkThemeClass = options?.darkClass || undefined;
   lightThemeClass = options?.lightClass || undefined;
 
-  // 模块加载时读到的视口可能已经过期（预渲染、隐藏容器、首帧 0），
+  // 运行时创建时读到的视口可能已经过期（预渲染、隐藏容器、首帧 0），
   // 首次初始化补读一次，避免 width / height 一直停在旧值直到下一次 resize。
-  refreshViewport();
+  rt.refreshViewport();
 
   // watcher 与 useColorMode 的内部 watch 都必须属于模块而不是首次调用方：
   // 若在组件 setup() 里直接调用，组件卸载（路由切换 / v-if / HMR）会停掉它们，
@@ -325,7 +379,7 @@ function ensureEnvironment(options?: EnvironmentOptions): void {
         emitAuto: true,
       });
       const dark = computed(() =>
-        mode.value === "auto" ? preferredDark.value : mode.value === "dark",
+        mode.value === "auto" ? rt.preferredDark.value : mode.value === "dark",
       );
       const theme = computed<"light" | "dark">(() =>
         dark.value ? "dark" : "light",
@@ -340,12 +394,12 @@ function ensureEnvironment(options?: EnvironmentOptions): void {
           mode,
           dark,
           theme,
-          resolved,
-          viewportWidth,
-          viewportHeight,
-          legacyWindowOrientation,
-          screenOrientation,
-          angle,
+          rt.resolved,
+          rt.viewportWidth,
+          rt.viewportHeight,
+          rt.legacyWindowOrientation,
+          rt.screenOrientation,
+          rt.angle,
         ],
         applyEnvironment,
         { immediate: true },
@@ -434,20 +488,21 @@ function createEnvironmentState(
   isDarkRef: ComputedRef<boolean>,
   colorThemeRef: ComputedRef<"light" | "dark">,
 ): EnvironmentState {
+  const rt = getRuntime();
   return readonly(
     reactive({
       // useColorMode 的 ref 类型比 ThemeMode 宽，这里收窄为公共类型
       colorMode: computed<ThemeMode>(() => colorModeRef.value as ThemeMode),
       isDark: isDarkRef,
       colorTheme: colorThemeRef,
-      isPortrait,
-      orientation: screenType,
-      resolvedOrientation,
-      orientationSource,
-      orientationSupported,
-      angle,
-      width: viewportWidth,
-      height: viewportHeight,
+      isPortrait: rt.isPortrait,
+      orientation: rt.screenType,
+      resolvedOrientation: rt.resolvedOrientation,
+      orientationSource: rt.orientationSource,
+      orientationSupported: rt.orientationSupported,
+      angle: rt.angle,
+      width: rt.viewportWidth,
+      height: rt.viewportHeight,
       setThemeMode,
     }),
   );

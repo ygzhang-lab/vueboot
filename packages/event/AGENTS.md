@@ -86,6 +86,12 @@
 
 ## 测试
 
+覆盖率（根目录 `pnpm test:coverage`，报告输出到 `coverage/`；数字会随测试变化，以命令输出为准）：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 98.55% | 93.06% | 100.00% | 99.20% |
+
 - 测试在 `__tests__/`，node 环境，无 jsdom；组件生命周期用 `createRenderer` 自定义渲染器驱动。
 - 活跃 manager 是模块级单例：`beforeEach` 必须
   `setActiveEventManager(createEventManager())`，否则用例互相串。

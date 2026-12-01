@@ -303,6 +303,21 @@ describe("useEvent / useEventOnce 自动清理", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     scope.stop();
   });
+
+  it("useEventOnce 随 scope 销毁卸载时不经过 off 的全表反查", () => {
+    const manager = createEventManager();
+    const offSpy = vi.spyOn(manager, "off");
+    const scope = effectScope();
+
+    for (let index = 0; index < 20; index += 1) {
+      scope.run(() => useEventOnce("demo", () => {}, manager));
+    }
+    expect(manager.listenerCount("demo")).toBe(20);
+
+    scope.stop();
+    expect(offSpy).not.toHaveBeenCalled();
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
 });
 
 describe("组件内 inject 与生命周期", () => {

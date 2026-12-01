@@ -568,6 +568,41 @@ describe("EventManager 审计修复回归", () => {
     expect(() => clear()).not.toThrow();
     expect(() => setLogger(undefined)).not.toThrow();
   });
+
+  it("once 返回的卸载函数不经过 off 的全表反查", () => {
+    const manager = createEventManager();
+    const offSpy = vi.spyOn(manager, "off");
+
+    const disposers = Array.from({ length: 100 }, () =>
+      manager.once("demo", () => {}),
+    );
+    disposers.forEach((dispose) => dispose());
+
+    expect(offSpy).not.toHaveBeenCalled();
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
+
+  it("off(event, handler) 清理直接注册与全部 once 包装，且不误删其他监听", () => {
+    const manager = createEventManager();
+    const target = vi.fn();
+    const keep = vi.fn();
+
+    manager.on("demo", target);
+    manager.once("demo", target);
+    manager.once("demo", target);
+    manager.on("demo", keep);
+    expect(manager.listenerCount("demo")).toBe(4);
+
+    manager.off("demo", target);
+    expect(manager.listenerCount("demo")).toBe(1);
+
+    manager.emit("demo");
+    expect(target).not.toHaveBeenCalled();
+    expect(keep).toHaveBeenCalledTimes(1);
+
+    manager.off("demo", keep);
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
 });
 
 describe("EventManager 类型", () => {

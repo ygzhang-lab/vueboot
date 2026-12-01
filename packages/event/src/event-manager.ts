@@ -146,8 +146,11 @@ export class EventManager<T extends object = EventMap> {
     }
     // 用 Symbol 标记原始 handler，支持 off(event, originalHandler) 反查
     ;(wrapped as any)[ORIGINAL_HANDLER] = original
-    this.on(event, wrapped as (...args: EventArgs<T, K>) => void)
-    return () => this.off(event, wrapped)
+    // 直接返回 on 的卸载函数（O(1) 定向删除）。不能返回 () => this.off(event, wrapped)：
+    // off 会 Array.from(set) 全表反查，n 个 once 随 EffectScope 卸载会退化成 O(n²)，
+    // 与上面 once 自移除是同一个坑。wrapped 是内部包装、不外泄，不可能是其他包装的
+    // ORIGINAL_HANDLER，所以直接删 wrapped 与 off(event, wrapped) 等价。
+    return this.on(event, wrapped as (...args: EventArgs<T, K>) => void)
   }
 
   /**
@@ -168,11 +171,10 @@ export class EventManager<T extends object = EventMap> {
     if (!set) return
 
     const target = handler as EventHandler
-    set.delete(target)
-
-    // 反查以 target 为原始 handler 的 once 包装（支持同一 handler 多次 once）
-    for (const fn of Array.from(set)) {
-      if ((fn as any)[ORIGINAL_HANDLER] === target) {
+    // 直接遍历 Set 边删：省掉 Array.from 的 O(n) 数组分配。
+    // 删除当前项不会让迭代器跳过后续元素，删除结果与快照扫描一致。
+    for (const fn of set) {
+      if (fn === target || (fn as any)[ORIGINAL_HANDLER] === target) {
         set.delete(fn)
       }
     }

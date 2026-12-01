@@ -167,17 +167,17 @@ importers:
   .:
     dependencies:
       '@vueboot/composables':
-        specifier: ^0.3.2
-        version: 0.3.2(@vueuse/core@15.1.0(vue@3.5.46(typescript@5.8.3)))(vue@3.5.46(typescript@5.8.3))
+        specifier: ^0.4.0
+        version: 0.4.0(vue@3.5.46(typescript@5.8.3))
       '@vueboot/event':
-        specifier: ^0.3.2
-        version: 0.3.2(vue@3.5.46(typescript@5.8.3))
+        specifier: ^0.4.0
+        version: 0.4.0(vue@3.5.46(typescript@5.8.3))
       '@vueboot/http':
-        specifier: ^0.3.2
-        version: 0.3.2(axios@1.21.1(debug@4.4.3))
+        specifier: ^0.4.0
+        version: 0.4.0(axios@1.21.1(debug@4.4.3))
       '@vueboot/mapper':
-        specifier: ^0.3.2
-        version: 0.3.2
+        specifier: ^0.4.0
+        version: 0.4.0
       '@vueuse/core':
         specifier: ^15.0.0
         version: 15.1.0(vue@3.5.46(typescript@5.8.3))
@@ -671,27 +671,26 @@ packages:
   '@vue/shared@3.5.46':
     resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
 
-  '@vueboot/composables@0.3.2':
-    resolution: {integrity: sha512-+7L/x/S8dYLNlfMIXntgqM/3xJ5yE2GjRuyK6gDOqf9IiOzaYb8tu7Jnaf/kiSOWj0ftHEOzupOj3yPLAfdibw==}
+  '@vueboot/composables@0.4.0':
+    resolution: {integrity: sha512-p+UXSxBKiWR3wvdUwevXdmJ1Yb3Lt0acspWq/BOZbD70ac27/T6ZpRBO8wvr+XyuOC6hguwFr6o1szsDBZIkMQ==}
     engines: {node: '>=18'}
     peerDependencies:
-      '@vueuse/core': ^15.0.0
       vue: ^3.5.0
 
-  '@vueboot/event@0.3.2':
-    resolution: {integrity: sha512-Hpk9WIcgxXfzuh2Yw+6nCXSECqzoV9OYl1L+LlaeSgTegZKuVJe19dZ5hvMvGx8iJ4bX5QQ68k5bQ1pY5wW7jg==}
+  '@vueboot/event@0.4.0':
+    resolution: {integrity: sha512-Fqb8AKpOG8fJsYpHIoW5Dygt3B1STINA3/zUOVvIS2CDa1J+yzAJLr3dRFMKRQZEtVzpvpQtHW4W8R9/Bk1nhA==}
     engines: {node: '>=18'}
     peerDependencies:
       vue: ^3.2.0
 
-  '@vueboot/http@0.3.2':
-    resolution: {integrity: sha512-rJTZt2ngkjvsyePb5FKDorZtZE1kohkvY5/pCK4Znrz0qEAWvWEWgCO5vw1ztZj4twpMdBeNm4LGXJuZSJY1iQ==}
+  '@vueboot/http@0.4.0':
+    resolution: {integrity: sha512-aV/0DP0qD7CgBwbU2Lg1E/OuKXTTo5V72Bww5QbgEyialNY1S5/7DeBvMc988EXd/PE5o0+UNTyWbEfrvtzzeQ==}
     engines: {node: '>=18'}
     peerDependencies:
       axios: ^1.7.0
 
-  '@vueboot/mapper@0.3.2':
-    resolution: {integrity: sha512-/6j38OsSY7FJG4r6hRs8zocNzaJY3H9LWx8d9/Q70MJvdp/S7SABnIRm5/tstDkqJCxqyqsXUGlEf+JufPVChw==}
+  '@vueboot/mapper@0.4.0':
+    resolution: {integrity: sha512-RDKgthjR4nEF50zotVjiKwsx250wE0ynQ1X9smtRC7blTV99jWOyi69Hgkf+ZU8jEtCozXd7AdkdFxKHDTE3hA==}
     engines: {node: '>=18'}
 
   '@vueuse/core@15.1.0':
@@ -1094,8 +1093,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  source-map-js@1.2.4:
-    resolution: {integrity: sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA==}
+  source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
 
   speakingurl@14.0.1:
@@ -1536,7 +1535,7 @@ snapshots:
       '@vue/shared': 3.5.46
       entities: 7.0.1
       estree-walker: 2.0.2
-      source-map-js: 1.2.4
+      source-map-js: 1.3.0
 
   '@vue/compiler-dom@3.5.46':
     dependencies:
@@ -1553,7 +1552,7 @@ snapshots:
       estree-walker: 2.0.2
       magic-string: 0.30.21
       postcss: 8.5.34
-      source-map-js: 1.2.4
+      source-map-js: 1.3.0
 
   '@vue/compiler-ssr@3.5.46':
     dependencies:
@@ -1614,20 +1613,19 @@ snapshots:
 
   '@vue/shared@3.5.46': {}
 
-  '@vueboot/composables@0.3.2(@vueuse/core@15.1.0(vue@3.5.46(typescript@5.8.3)))(vue@3.5.46(typescript@5.8.3))':
-    dependencies:
-      '@vueuse/core': 15.1.0(vue@3.5.46(typescript@5.8.3))
-      vue: 3.5.46(typescript@5.8.3)
-
-  '@vueboot/event@0.3.2(vue@3.5.46(typescript@5.8.3))':
+  '@vueboot/composables@0.4.0(vue@3.5.46(typescript@5.8.3))':
     dependencies:
       vue: 3.5.46(typescript@5.8.3)
 
-  '@vueboot/http@0.3.2(axios@1.21.1(debug@4.4.3))':
+  '@vueboot/event@0.4.0(vue@3.5.46(typescript@5.8.3))':
+    dependencies:
+      vue: 3.5.46(typescript@5.8.3)
+
+  '@vueboot/http@0.4.0(axios@1.21.1(debug@4.4.3))':
     dependencies:
       axios: 1.21.1(debug@4.4.3)
 
-  '@vueboot/mapper@0.3.2': {}
+  '@vueboot/mapper@0.4.0': {}
 
   '@vueuse/core@15.1.0(vue@3.5.46(typescript@5.8.3))':
     dependencies:
@@ -1997,7 +1995,7 @@ snapshots:
     dependencies:
       nanoid: 3.3.20
       picocolors: 1.1.1
-      source-map-js: 1.2.4
+      source-map-js: 1.3.0
 
   proxy-from-env@2.1.0: {}
 
@@ -2051,7 +2049,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  source-map-js@1.2.4: {}
+  source-map-js@1.3.0: {}
 
   speakingurl@14.0.1: {}
 

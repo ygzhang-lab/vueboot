@@ -9,11 +9,11 @@ import type { MockMethod } from 'vite-plugin-mock'
 const notices = [
   {
     notice_id: 'n-1001',
-    subject: 'VueBoot 0.3.0 已发布',
+    subject: 'VueBoot 0.4.0 已发布',
     summary:
-      '四个包统一升级到 0.3.0：新增 @vueboot/event/core 无 Vue 入口，构建移除 sourcemap，HTTP 补充跨域认证头开发期告警。',
+      '五个包统一升级到 0.4.0：新增零依赖的 @vueboot/helper；composables 改为懒初始化并补充子路径入口；HTTP 补全三种认证组合与装配期开发警告。',
     is_read: 0,
-    create_time: '2026-11-30 09:30',
+    create_time: '2026-12-01 09:30',
     notice_level: 'info',
     attachments: ['guide.pdf'],
     // 字符串数字：演示 Mapper.int(..., { coerce: true })

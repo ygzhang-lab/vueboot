@@ -29,6 +29,9 @@ const FLOAT_REJECTS: readonly unknown[] = [
   undefined,
   [],
   {},
+  // number 分支同样只接受有限数字
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
 ];
 
 describe("数字 coerce 只认 JSON 数字字面量", () => {
@@ -67,6 +70,11 @@ describe("数字 coerce 只认 JSON 数字字面量", () => {
     expect(MapperQuery({ v: "3.0" }).keys("v").int(-1, { coerce: true })).toBe(
       3,
     );
+  });
+
+  it("选项对象省略 coerce 时按严格模式处理", () => {
+    expect(MapperQuery({ v: "1.5" }).keys("v").float(-1, {})).toBe(-1);
+    expect(MapperQuery({ v: 1.5 }).keys("v").float(-1, {})).toBe(1.5);
   });
 
   it("未开 coerce 时数字字符串一律回退，数字仍命中", () => {
@@ -160,6 +168,17 @@ describe("bool 宽松转换", () => {
     expect(MapperQuery({ v: new Number(5) }).keys("v").bool(false)).toBe(true);
     expect(MapperQuery({ v: {} }).keys("v").bool(false)).toBe(true);
     expect(MapperQuery({ v: [] }).keys("v").bool(false)).toBe(true);
+  });
+
+  it("bigint 非零为 true、0n 为 false", () => {
+    expect(MapperQuery({ v: 1n }).keys("v").bool(false)).toBe(true);
+    expect(MapperQuery({ v: 0n }).keys("v").bool(true)).toBe(false);
+  });
+
+  it("函数 / symbol 等无法归一的非空值按 true 处理", () => {
+    const fn = (): number => 1;
+    expect(MapperQuery({ v: fn }).keys("v").bool(false)).toBe(true);
+    expect(MapperQuery({ v: Symbol("x") }).keys("v").bool(false)).toBe(true);
   });
 
   it("valueOf 抛错时按 true 处理", () => {

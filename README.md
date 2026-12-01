@@ -19,6 +19,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 - [示例项目](#示例项目)
 - [设计原则](#设计原则)
 - [开发](#开发)
+  - [测试覆盖率](#测试覆盖率)
 - [版本与发布](#版本与发布)
 
 ## 解决什么问题
@@ -202,6 +203,25 @@ pnpm typecheck     # 所有包
 pnpm test          # 所有包（Vitest，node 环境）
 pnpm build         # 所有包（tsup → dist）
 ```
+
+### 测试覆盖率
+
+```bash
+pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.config.ts）会失败
+```
+
+最近一次全量结果：
+
+| 包 | 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- | --- |
+| [`@vueboot/composables`](packages/composables/README.md) | 96.73% | 93.24% | 98.45% | 97.91% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 98.77% | 96.28% | 98.67% | 99.53% |
+| [`@vueboot/event`](packages/event/README.md) | 98.55% | 93.06% | 100% | 99.20% |
+| [`@vueboot/helper`](packages/helper/README.md) | 97.52% | 95.18% | 100% | 98.83% |
+| [`@vueboot/http`](packages/http/README.md) | 96.88% | 91.87% | 97.95% | 97.88% |
+| **全部** | **97.25%** | **93.33%** | **98.66%** | **98.30%** |
+
+数字会随测试变化，以命令输出为准。
 
 ## 版本与发布
 

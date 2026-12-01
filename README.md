@@ -11,10 +11,10 @@
 - [安装](#安装)
 - [快速上手](#快速上手)
 - [子包介绍](#子包介绍)
-  - [@vueboot/http — 会话化 HTTP 客户端](packages/http/README.md)
-  - [@vueboot/event — 类型安全事件总线](packages/event/README.md)
-  - [@vueboot/composables — 主题 / 方向 / User-Agent](packages/composables/README.md)
-  - [@vueboot/mapper — 取值与实体映射](packages/mapper/README.md)
+  - [@vueboot/http — Axios 的状态化 HTTP 客户端, 会话事件、状态、持久化与刷新管理](packages/http/README.md)
+  - [@vueboot/event — Vue3 类型安全的事件总线](packages/event/README.md)
+  - [@vueboot/composables — Vue3 主题 / 方向 / User-Agent 解析响应式状态](packages/composables/README.md)
+  - [@vueboot/mapper — JSON/纯粹对象数据 Mapper 取值与实体映射工具](packages/mapper/README.md)
 - [示例项目](#示例项目)
 - [设计原则](#设计原则)
 - [开发](#开发)
@@ -22,24 +22,24 @@
 
 ## 解决什么问题
 
-| 常见痛点 | VueBoot 的做法 |
-| --- | --- |
-| 每个项目重写 token 刷新：并发重复刷新、刷新失败递归 401、登出竞态 | `@vueboot/http` 内置单飞刷新、版本守卫、冷却与重放上限 |
-| 组件卸载忘记 `off`，监听器泄漏、重复触发 | `@vueboot/event` 基于 `EffectScope` 自动清理，并支持多 App / SSR 隔离 |
-| 主题、横竖屏、UA 判断散落在各页面，SSR 下访问 `window` 报错 | `@vueboot/composables` 提供模块级单例和 DOM 安全降级 |
-| 后端字段名不稳定，到处写 `a ?? b ?? c` 和类型判断 | `@vueboot/mapper` 用候选键 + 类型回退 + 错误聚合统一适配 |
+| 常见痛点                                                                       | VueBoot 的做法                                                        |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| 每个项目重写 JWT 适配 token 状态管理：并发重复刷新、刷新失败递归 401、登出竞态 | `@vueboot/http` 内置单飞刷新、版本守卫、冷却与重放上限                |
+| 事件管理分散、卸载忘记 `off`，监听器泄漏、重复触发                             | `@vueboot/event` 基于 `EffectScope` 自动清理，并支持多 App / SSR 隔离 |
+| 主题、横竖屏、UA 判断散落在各页面，SSR 下访问 `window` 报错                    | `@vueboot/composables` 提供模块级单例和 DOM 安全降级                  |
+| 后端字段名不稳定，到处写 `a ?? b ?? c` 和类型判断                              | `@vueboot/mapper` 用候选键 + 类型回退 + 错误聚合统一适配              |
 
 ## 包一览
 
-| 包 | 能力 | 必需 peer | 说明 |
-| --- | --- | --- | --- |
-| [`@vueboot/http`](packages/http/README.md) | Axios 会话化客户端：JWT、刷新编排、持久化、解包、错误归一化 | `axios` | 不依赖 Vue |
-| [`@vueboot/event`](packages/event/README.md) | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理 | `vue` | 核心零第三方依赖 |
-| `@vueboot/event/core` | 纯事件管理器（无 Vue 依赖） | 无 | 从子路径导入 |
-| [`@vueboot/composables`](packages/composables/README.md) | 主题 / 横竖屏 / User-Agent 响应式状态 | `vue`、`@vueuse/core` | 模块级单例 |
-| `@vueboot/composables/user-agent` | 纯 UA 解析 / 版本工具（无 Vue / DOM 依赖） | 无 | 从子路径导入 |
-| `@vueboot/composables/orientation` | 纯方向判定（无 Vue / DOM 依赖） | 无 | 从子路径导入 |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 零依赖纯函数取值与实体映射 | 无 | 可独立用于 Node / SSR |
+| 包                                                       | 能力                                                                  | 必需 peer             | 说明                  |
+| -------------------------------------------------------- | --------------------------------------------------------------------- | --------------------- | --------------------- |
+| [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端，负责事件、会话状态、持久化与刷新管理 | `axios`               | 不依赖 Vue            |
+| [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理                    | `vue`                 | 核心零第三方依赖      |
+| `@vueboot/event/core`                                    | 纯事件管理器（无 Vue 依赖）                                           | 无                    | 从子路径导入          |
+| [`@vueboot/composables`](packages/composables/README.md) | 主题 / 横竖屏 / User-Agent 响应式状态                                 | `vue`                 | 模块级单例            |
+| `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue / DOM 依赖）                            | 无                    | 从子路径导入          |
+| `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无                    | 从子路径导入          |
+| [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无                    | 可独立用于 Node / SSR |
 
 四个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
 
@@ -55,7 +55,7 @@ pnpm add @vueboot/http axios
 pnpm add @vueboot/event vue
 
 # 环境 / UA 响应式状态（同时包含纯函数子路径）
-pnpm add @vueboot/composables vue @vueuse/core
+pnpm add @vueboot/composables vue
 
 # 字段映射
 pnpm add @vueboot/mapper
@@ -64,7 +64,7 @@ pnpm add @vueboot/mapper
 也可以一次装齐四个包，版本由 Changesets `fixed` 保持同步：
 
 ```bash
-pnpm add @vueboot/http @vueboot/event @vueboot/composables @vueboot/mapper axios vue @vueuse/core
+pnpm add @vueboot/http @vueboot/event @vueboot/composables @vueboot/mapper axios vue
 ```
 
 装齐后仍从各自的包导入：没有 `@vueboot/core` 之类的聚合入口，原因见[设计原则](#设计原则)。
@@ -93,7 +93,11 @@ const { http, session } = createHttp({
   baseURL: "/api",
   storage: { key: "app.auth", strategy: "same" },
   refresh: async ({ http, refreshToken, signal }) => {
-    const { data } = await http.post("/auth/refresh", { refreshToken }, { signal, skipAuth: true });
+    const { data } = await http.post(
+      "/auth/refresh",
+      { refreshToken },
+      { signal, skipAuth: true },
+    );
     return { accessToken: data.access_token, refreshToken: data.refresh_token };
   },
 });
@@ -119,7 +123,7 @@ import { useEnvironment, useUserAgent } from "@vueboot/composables";
 const env = useEnvironment();
 const ua = useUserAgent();
 
-env.isPortrait;   // boolean，已解包，不要写 .value
+env.isPortrait; // boolean，已解包，不要写 .value
 ua.isWeChat;
 ```
 
@@ -127,7 +131,9 @@ ua.isWeChat;
 // 映射
 import { MapperQuery, Mapper } from "@vueboot/mapper";
 
-const name = MapperQuery(api).keys("nickname", "name", ["user", "displayName"]).string("匿名");
+const name = MapperQuery(api)
+  .keys("nickname", "name", ["user", "displayName"])
+  .string("匿名");
 
 const card = Mapper.define({
   cardId: Mapper.int().required(),
@@ -140,12 +146,12 @@ const card = Mapper.define({
 
 ## 子包介绍
 
-| 包 | 一句话介绍 | 文档 |
-| --- | --- | --- |
-| `@vueboot/http` | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化；`refresh` 可省略，未配置时仅做注入与持久化。 | [用法](packages/http/README.md) · [API](packages/http/API.md) |
-| `@vueboot/event` | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。 | [用法](packages/event/README.md) · [API](packages/event/API.md) |
+| 包                     | 一句话介绍                                                                                                                                | 文档                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化；`refresh` 可省略，未配置时仅做注入与持久化。  | [用法](packages/http/README.md) · [API](packages/http/API.md)               |
+| `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                        | [用法](packages/event/README.md) · [API](packages/event/API.md)             |
 | `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
-| `@vueboot/mapper` | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。 | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md) |
+| `@vueboot/mapper`      | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。            | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md)           |
 
 ## 示例项目
 

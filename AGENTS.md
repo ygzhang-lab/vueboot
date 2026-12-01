@@ -4,12 +4,12 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 
 ## 结构
 
-| 包 | 目录 | 依赖 | 文档 |
-| --- | --- | --- | --- |
-| `@vueboot/http` | `packages/http` | axios | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md) |
-| `@vueboot/event` | `packages/event` | vue | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md) |
-| `@vueboot/composables` | `packages/composables` | vue + @vueuse/core | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
-| `@vueboot/mapper` | `packages/mapper` | 无 | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
+| 包                     | 目录                   | 依赖               | 文档                                                                                                                     |
+| ---------------------- | ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `@vueboot/http`        | `packages/http`        | axios              | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
+| `@vueboot/event`       | `packages/event`       | vue                | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
+| `@vueboot/composables` | `packages/composables` | vue                | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper`      | `packages/mapper`      | 无                 | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |
 
 每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
 
@@ -17,12 +17,13 @@ pnpm workspace 多包仓库。四个包独立发布，必须保持包边界清�
 
 每个包三份文档，职责不同，不要互相搬运内容：
 
+- 写文档或修改文档必须同步 `src` 源代码，表述用词统一准确无歧义，反之亦然。
 - 根 `README.md`：项目总览 —— 包一览、安装、快速上手、子包介绍、设计原则；不写单个包的接口细节。
-- `packages/<pkg>/README.md`：用户文档（给人看）—— 这个包解决什么问题、安装、快速开始、常见任务、
-  FAQ、边界提醒。顶部必须回链 `[项目根 README](../../README.md)`，并链到同包 `[API](./API.md)`。
+- `packages/<pkg>/README.md`：用户文档（给人看）—— 这个包解决什么问题、安装、快速开始示例、使用场景
+  FAQ、边界提醒。顶部必须回链 `[VueBoot](../../README.md)`，并链到同包 `[API](./API.md)`。
   复杂技术特性的内部实现不写在这里：一句话说明 + 链接到 `API.md`。
 - `packages/<pkg>/API.md`：接口文档 —— 完整选项表、函数签名、返回值、事件、执行顺序、错误形状、
-  边界条件。顶部回链 `../../README.md` 与 `./README.md`。必须随 npm 产物发布，
+  边界条件, API 文档中全部接口标明版本号（哪一个版本新增或变更或弃用）。顶部回链 `../../README.md` 与 `./README.md`。必须随 npm 产物发布，
   即该包 `package.json` 的 `files` 必须包含 `API.md`。
 - `packages/<pkg>/AGENTS.md`：智能体 / 协作者文档 —— 不变量、装配与执行顺序、易错点、测试方式、
   发布检查；不复述用户教程。
@@ -44,7 +45,7 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
    因此**不提供** `@vueboot/core` 之类的聚合包：它只能靠跨包 re-export 实现，
    既破坏本条边界，也会让只用 http 的项目连带加载 `@vueboot/composables`
    （该包模块求值即安装 DOM 监听）。统一入口写在根 `README.md` 的「安装」与「设计原则」。
-2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue + @vueuse/core，mapper → 无。
+2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue，mapper → 无。
 3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
 4. **ESM only**：不产出 CJS，不引入 Node 内置模块。
 5. **DOM/SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` / `Blob` 前必须守卫。

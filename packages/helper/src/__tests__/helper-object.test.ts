@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { deepClone, deepMerge } from "../index";
+
+describe("deepClone", () => {
+  it("原始值与函数按原样返回", () => {
+    expect(deepClone(1)).toBe(1);
+    expect(deepClone("a")).toBe("a");
+    expect(deepClone(null)).toBe(null);
+    const fn = () => undefined;
+    expect(deepClone(fn)).toBe(fn);
+  });
+
+  it("深拷贝普通对象与数组且不共享引用", () => {
+    const source = { a: 1, nested: { b: [1, 2, { c: 3 }] } };
+    const clone = deepClone(source);
+    expect(clone).toEqual(source);
+    expect(clone).not.toBe(source);
+    expect(clone.nested).not.toBe(source.nested);
+    expect(clone.nested.b).not.toBe(source.nested.b);
+    expect(clone.nested.b[2]).not.toBe(source.nested.b[2]);
+  });
+
+  it("支持 Date、RegExp、Map 与 Set", () => {
+    const date = new Date("2024-01-02T03:04:05.000Z");
+    const regExp = /foo/gi;
+    regExp.lastIndex = 2;
+    const map = new Map<string, unknown>([["k", { v: 1 }]]);
+    const set = new Set<unknown>([{ v: 1 }]);
+
+    const dateClone = deepClone(date);
+    expect(dateClone).not.toBe(date);
+    expect(dateClone.getTime()).toBe(date.getTime());
+
+    const regExpClone = deepClone(regExp);
+    expect(regExpClone).not.toBe(regExp);
+    expect(regExpClone.source).toBe(regExp.source);
+    expect(regExpClone.flags).toBe(regExp.flags);
+    expect(regExpClone.lastIndex).toBe(2);
+
+    const mapClone = deepClone(map);
+    expect(mapClone).not.toBe(map);
+    expect(mapClone.get("k")).not.toBe(map.get("k"));
+    expect(mapClone.get("k")).toEqual({ v: 1 });
+
+    const setClone = deepClone(set);
+    expect(setClone).not.toBe(set);
+    expect([...setClone][0]).not.toBe([...set][0]);
+  });
+
+  it("保留原型链与无原型对象", () => {
+    class Point {
+      constructor(public x: number) {}
+    }
+    const clone = deepClone(new Point(1));
+    expect(clone).toBeInstanceOf(Point);
+    expect(clone.x).toBe(1);
+
+    const bare = Object.create(null) as Record<string, number>;
+    bare.a = 1;
+    const bareClone = deepClone(bare);
+    expect(Object.getPrototypeOf(bareClone)).toBe(null);
+    expect(bareClone.a).toBe(1);
+  });
+
+  it("支持循环引用", () => {
+    const source: Record<string, unknown> = { a: 1 };
+    source.self = source;
+    const clone = deepClone(source);
+    expect(clone.self).toBe(clone);
+    expect(clone.a).toBe(1);
+  });
+});
+
+describe("deepMerge", () => {
+  it("没有参数时返回空对象", () => {
+    expect(deepMerge()).toEqual({});
+  });
+
+  it("后传入的属性覆盖先传入的并递归合并普通对象", () => {
+    const result = deepMerge<Record<string, unknown>>(
+      { a: 1, nested: { x: 1, y: 2 } },
+      { a: 2, nested: { y: 3 } },
+    );
+    expect(result).toEqual({ a: 2, nested: { x: 1, y: 3 } });
+  });
+
+  it("数组整体覆盖且不与入参共享引用", () => {
+    const first = { list: [1, 2], nested: { a: { b: 1 } } };
+    const result = deepMerge<Record<string, unknown>>(first, { list: [3] });
+    expect(result.list).toEqual([3]);
+    expect(result.list).not.toBe(first.list);
+    expect(result.nested).not.toBe(first.nested);
+  });
+
+  it("不修改入参", () => {
+    const first = { nested: { x: 1 } };
+    const second = { nested: { y: 2 } };
+    deepMerge<Record<string, unknown>>(first, second);
+    expect(first).toEqual({ nested: { x: 1 } });
+    expect(second).toEqual({ nested: { y: 2 } });
+  });
+
+  it("null 入参被忽略", () => {
+    const result = deepMerge<Record<string, unknown>>(
+      null as unknown as Record<string, unknown>,
+      { a: 1 },
+    );
+    expect(result).toEqual({ a: 1 });
+  });
+
+  it("跳过 __proto__ 键，避免原型污染", () => {
+    const source = JSON.parse(
+      '{"__proto__":{"polluted":true},"a":1}',
+    ) as Record<string, unknown>;
+    const result = deepMerge<Record<string, unknown>>(source);
+    expect(result.a).toBe(1);
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect("polluted" in result).toBe(false);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});

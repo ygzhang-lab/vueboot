@@ -8,4 +8,4 @@ pnpm build
 pnpm release
 ```
 
-四个包通过 `fixed` 配置保持同一版本号。
+五个包通过 `fixed` 配置保持同一版本号。

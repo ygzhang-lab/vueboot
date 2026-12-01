@@ -1,0 +1,974 @@
+# @vueboot/helper — 接口参考
+
+← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+
+本文件是**接口参考**：完整签名、参数、返回值、边界条件与错误形状。只想快速上手看 [README](./README.md)。
+
+零依赖工具包；除 `debounce` / `throttle`（闭包内计时器状态）与随机函数（随机性）外，其余函数均为纯函数。包只有一个入口 `@vueboot/helper`（主入口，无子路径导出）。
+
+## 版本约定
+
+本文件中的全部接口都自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本，也是 `packages/helper/package.json` 当前的 `version`。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+
+表格的「版本」列即接口引入版本；本文件所有函数的版本均为 `0.4.0`。
+
+## 概览
+
+| 函数                | 签名                                                                       | 返回      | 说明                                   | 版本  |
+| ------------------- | -------------------------------------------------------------------------- | --------- | -------------------------------------- | ----- |
+| `assertString`      | `assertString(val, funcName?, valName?): void`                             | `void`    | 断言值是字符串                         | 0.4.0 |
+| `assertNumber`      | `assertNumber(val, funcName?, valName?): void`                             | `void`    | 断言值是 `number`                      | 0.4.0 |
+| `assertRangeNumber` | `assertRangeNumber(min, max, funcName?): void`                             | `void`    | 断言区间合法                           | 0.4.0 |
+| `assertPrecision`   | `assertPrecision(precision): void`                                         | `void`    | 断言精度是 `0..100` 的整数             | 0.4.0 |
+| `assertArray`       | `assertArray(val, funcName?, valName?): void`                              | `void`    | 断言值是数组                           | 0.4.0 |
+| `isEmpty`           | `isEmpty(value: unknown): boolean`                                         | `boolean` | 判断值是否为空                         | 0.4.0 |
+| `isNumeric`         | `isNumeric(value: unknown): boolean`                                       | `boolean` | 判断是否为数字或数字字符串             | 0.4.0 |
+| `isPlainObject`     | `isPlainObject(value: unknown): boolean`                                   | `boolean` | 判断是否为普通对象                     | 0.4.0 |
+| `isEmail`           | `isEmail(value: unknown): boolean`                                         | `boolean` | 轻量邮箱格式校验                       | 0.4.0 |
+| `isHttpUrl`         | `isHttpUrl(value: unknown): boolean`                                       | `boolean` | 判断是否为 `http` / `https` 绝对地址   | 0.4.0 |
+| `isChinaMobile`        | `isChinaMobile(value: unknown): boolean`                                      | `boolean` | 判断是否为大陆 11 位手机号             | 0.4.0 |
+| `isChinaIdCard`        | `isChinaIdCard(value: unknown): boolean`                                      | `boolean` | 判断是否为大陆二代身份证号             | 0.4.0 |
+| `isChinaUSCC`      | `isChinaUSCC(value: unknown): boolean`                                    | `boolean` | 判断是否为统一社会信用代码             | 0.4.0 |
+| `capitalize`        | `capitalize(value: string): string`                                        | `string`  | 首字符转大写                           | 0.4.0 |
+| `camelCase`         | `camelCase(value: string): string`                                         | `string`  | 转为小驼峰命名                         | 0.4.0 |
+| `pascalCase`        | `pascalCase(value: string): string`                                        | `string`  | 转为大驼峰命名                         | 0.4.0 |
+| `kebabCase`         | `kebabCase(value: string): string`                                         | `string`  | 转为短横线命名                         | 0.4.0 |
+| `snakeCase`         | `snakeCase(value: string): string`                                         | `string`  | 转为下划线命名                         | 0.4.0 |
+| `cutString`         | `cutString(value, maxLength, suffix?): string`                             | `string`  | 按长度截断                             | 0.4.0 |
+| `cleanString`       | `cleanString(value, trimWhitespace?, removeNewlines?): string`             | `string`  | 去首尾空白 / 换行                      | 0.4.0 |
+| `stripHtml`         | `stripHtml(value: string): string`                                         | `string`  | 去除 HTML 标签                         | 0.4.0 |
+| `maskSensitive`     | `maskSensitive(value: string \| number): string`                           | `string`  | 敏感信息脱敏                           | 0.4.0 |
+| `rangeClamp`        | `rangeClamp(value, min, max): number`                                      | `number`  | 限制在 `[min, max]` 内                 | 0.4.0 |
+| `toRound`           | `toRound(value: number \| string, precision?): number`                     | `number`  | 按精度四舍五入                         | 0.4.0 |
+| `toFloor`           | `toFloor(value: number \| string, precision?): number`                     | `number`  | 按精度向下取整                         | 0.4.0 |
+| `toCeil`            | `toCeil(value: number \| string, precision?): number`                      | `number`  | 按精度向上取整                         | 0.4.0 |
+| `inRange`           | `inRange(value, min, max): boolean`                                        | `boolean` | 判断是否在 `[min, max]` 内             | 0.4.0 |
+| `toFixed`           | `toFixed(value: number \| string, precision?): string`                     | `string`  | 固定小数位格式化                       | 0.4.0 |
+| `formatMoney`       | `formatMoney(value, prefix?, suffix?): string`                             | `string`  | 金额千分位格式化                       | 0.4.0 |
+| `formatMoneyUpper`  | `formatMoneyUpper(value: number \| string): string`                        | `string`  | 金额转大写人民币                       | 0.4.0 |
+| `formatBytes`       | `formatBytes(value: number \| string, precision?): string`                 | `string`  | 字节数格式化                           | 0.4.0 |
+| `formatKW`          | `formatKW(value: number \| string, precision?): string`                    | `string`  | 千（K）/ 万（W）展示                   | 0.4.0 |
+| `randomString`      | `randomString(length?, chars?): string`                                    | `string`  | 生成随机字符串                         | 0.4.0 |
+| `randomInteger`     | `randomInteger(length): number`                                            | `number`  | 生成指定长度的随机整数（首位非 0）     | 0.4.0 |
+| `randomInt`         | `randomInt(min: number, max: number): number`                              | `number`  | 生成 `[min, max]` 内的随机整数         | 0.4.0 |
+| `randomFloat`       | `randomFloat(min, max, precision?): number`                                | `number`  | 生成 `[min, max]` 内的随机浮点数       | 0.4.0 |
+| `deepClone`         | `deepClone<T>(value: T): T`                                                | `T`       | 深拷贝                                 | 0.4.0 |
+| `deepMerge`         | `deepMerge<T>(...sources: Array<Partial<T>>): T`                           | `T`       | 深合并普通对象                         | 0.4.0 |
+| `debounce`          | `debounce(fn, delay?): (...args) => void`                                  | `function`| 防抖                                   | 0.4.0 |
+| `throttle`          | `throttle(fn, delay?): (...args) => void`                                  | `function`| 节流                                   | 0.4.0 |
+| `toBool`            | `toBool(value, trueStrings?, falseStrings?): boolean`                      | `boolean` | 任意值转布尔                           | 0.4.0 |
+| `fileExtToMime`     | `fileExtToMime(ext: string): string`                                       | `string`  | 扩展名转 MIME                          | 0.4.0 |
+
+全部函数都是命名导出，来自 `src/assert.ts` / `src/validation.ts` / `src/string.ts` / `src/number.ts` / `src/format.ts` / `src/random.ts` / `src/object.ts` / `src/function.ts` / `src/convert.ts` / `src/file.ts`，由 `src/index.ts` 汇总。
+
+## 断言函数
+
+`src/assert.ts`：参数类型与范围的防御性检查。失败时抛 `TypeError`（类型不符）或 `RangeError`（范围不符）。
+
+`funcName` / `valName` 为可选的调用位置补充信息，会拼进错误消息；默认空串时不追加。
+
+### `assertString(val: unknown, funcName = "", valName = ""): void`
+
+自 `0.4.0` 起提供。
+
+**行为**：`typeof val !== "string"` 时抛 `TypeError`，消息形如
+`[helper]fn: value:  必须是字符串类型`（`funcName` / `valName` 非空时才出现对应片段）。
+
+```ts
+assertString("a"); // 通过
+assertString(1); // 抛 TypeError
+```
+
+### `assertNumber(val: unknown, funcName = "", valName = ""): void`
+
+自 `0.4.0` 起提供。
+
+**行为**：`typeof val !== "number"` 时抛 `TypeError`。只检查类型：`NaN`、`±Infinity` 均通过。
+
+```ts
+assertNumber(1); // 通过
+assertNumber(Number.NaN); // 通过
+assertNumber("1"); // 抛 TypeError
+```
+
+### `assertRangeNumber(min: number, max: number, funcName = ""): void`
+
+自 `0.4.0` 起提供。
+
+**行为**：`min` / `max` 为 `NaN` 或 `min > max` 时抛 `RangeError`，消息形如
+`[helper] fn: min 不能大于 max`。`min === max` 合法。
+
+```ts
+assertRangeNumber(1, 2); // 通过
+assertRangeNumber(2, 1); // 抛 RangeError
+assertRangeNumber(Number.NaN, 1); // 抛 RangeError
+```
+
+### `assertPrecision(precision: number): void`
+
+自 `0.4.0` 起提供。
+
+**行为**：`precision` 不是 `0..100` 的整数时抛
+`RangeError("[helper] precision 必须是 0 到 100 之间的整数")`。
+
+```ts
+assertPrecision(0); // 通过
+assertPrecision(100); // 通过
+assertPrecision(1.5); // 抛 RangeError
+```
+
+### `assertArray(val: unknown, funcName = "", valName = ""): void`
+
+自 `0.4.0` 起提供。
+
+**行为**：`Array.isArray(val)` 为 `false` 时抛 `TypeError`。空数组 `[]` 通过。
+
+```ts
+assertArray([]); // 通过
+assertArray({}); // 抛 TypeError
+```
+
+## 验证函数
+
+`src/validation.ts`：只做结构与格式判断，不做任何数据转换。非字符串输入一律返回 `false`。
+
+### `isEmpty(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**返回**：`true` 表示按本包的定义为空。
+
+**行为与边界**：
+
+- `null` / `undefined` → `true`。
+- 空字符串（`length === 0`，**不 trim**）→ `true`；空白字符串 `" "` / `"\t"` → `false`。
+- 空数组 `[]` → `true`；非空数组 → `false`。
+- 空 `Map` / `Set`（`size === 0`）→ `true`；有元素 → `false`。
+- 原型为 `Object.prototype` 或 `null` 且没有自有可枚举字符串键的对象 → `true`；`{ a: undefined }` → `false`。
+- 原型不是 `Object.prototype` / `null` 的对象一律 `false`：`Date`、class 实例、包装对象。
+- `0`、`NaN`、`false`、函数、Symbol → `false`。
+- 不做深比较、不 trim、不调用 `valueOf()`。
+
+```ts
+isEmpty(null); // true
+isEmpty(""); // true
+isEmpty(" "); // false
+isEmpty([]); // true
+isEmpty({}); // true
+isEmpty(Object.create(null)); // true
+isEmpty({ a: undefined }); // false
+isEmpty(0); // false
+isEmpty(new Date()); // false
+isEmpty(new Map()); // true
+isEmpty(() => undefined); // false
+```
+
+### `isNumeric(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- `number`：仅有限值；`NaN`、`±Infinity` → `false`。
+- `string`：先 `trim`，空串 → `false`；`Number(trimmed)` 必须是有限值。
+- 其它类型（布尔、数组、`null`、对象、`BigInt` 等）→ `false`。
+- 接受科学计数法（`"1e3"`）与前后空白；不接受 `"NaN"` / `"Infinity"` / 十六进制以外的隐式转换对象。
+
+```ts
+isNumeric(0); // true
+isNumeric(-1.5); // true
+isNumeric(" 3.14 "); // true
+isNumeric(""); // false
+isNumeric("NaN"); // false
+isNumeric(Number.NaN); // false
+isNumeric(true); // false
+isNumeric([]); // false
+```
+
+### `isPlainObject(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：原型为 `Object.prototype` 或 `null` 的对象为 `true`；数组、类实例、`Date`、`Map` / `Set`、函数、包装对象、`null` 均为 `false`。
+
+```ts
+isPlainObject({}); // true
+isPlainObject(Object.create(null)); // true
+isPlainObject([]); // false
+isPlainObject(new Date()); // false
+isPlainObject(new (class A {})()); // false
+```
+
+### `isEmail(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 匹配 `^\w+((-\w+)|(\.\w+))*@[A-Za-z0-9]+((\.|-)[A-Za-z0-9]+)*\.[A-Za-z0-9]+$`。
+- 不接受 `+` 标签（`user+tag@example.com` → `false`），不接受空白、前导 / 尾随空格、连续点、以下划线拼域名。
+- 不实现 RFC 5322：不认引号、注释、IP 字面量、多字节域名、长度上限。
+- 只做格式提示，不代表地址真实存在。
+
+```ts
+isEmail("a@b.co"); // true
+isEmail("user.name@example.com"); // true
+isEmail("a@b"); // false
+isEmail("a b@c.com"); // false
+isEmail("user+tag@example.com"); // false
+isEmail(123); // false
+```
+
+### `isHttpUrl(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：用 `new URL(value)` 解析，协议必须是 `http:` 或 `https:`；相对路径、缺协议、`ftp:` / `javascript:` / `mailto:` / `file:` 均返回 `false`。解析失败不抛错。
+
+```ts
+isHttpUrl("https://example.com/path?x=1"); // true
+isHttpUrl("http://localhost:3000"); // true
+isHttpUrl("/relative"); // false
+isHttpUrl("example.com"); // false
+isHttpUrl("ftp://example.com"); // false
+```
+
+### `isChinaMobile(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：匹配 `^1[3-9]\d{9}$`，只接受字符串；不接受空格、连字符、`+86`、数字类型。不校验号段归属地。
+
+```ts
+isChinaMobile("13812345678"); // true
+isChinaMobile("12812345678"); // false
+isChinaMobile("1381234567"); // false
+isChinaMobile("138 1234 5678"); // false
+isChinaMobile(13812345678); // false
+```
+
+### `isChinaIdCard(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 格式：18 位，前 17 位数字，末位数字或 `X` / `x`。
+- 出生日期必须真实存在（月份、日期不溢出）且不晚于当前时间，年份不早于 `1900`。
+- 校验码按 ISO 7064:1983 MOD 11-2 计算；末位 `x` 按 `X` 处理。
+- 不校验行政区划码是否真实分配，也不支持 15 位旧号码。
+
+```ts
+isChinaIdCard("11010519491231002X"); // true
+isChinaIdCard("11010519491231002x"); // true
+isChinaIdCard("110105194912310021"); // false —— 校验码错误
+isChinaIdCard("11010519491331002X"); // false —— 月份 13
+isChinaIdCard("11010519490230002X"); // false —— 2 月 30 日
+isChinaIdCard("1101051949123100X"); // false —— 长度不足
+```
+
+### `isChinaUSCC(value: unknown): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 格式：18 位，字符集为 `0-9` 与 `A-HJ-NP-RT-UW-Y`（不含 `I` / `O` / `S` / `V` / `Z`），区分大小写。
+- 校验码按 GB 32100-2015 加权求和 MOD 31 计算。
+- 不区分登记管理部门、主体类型或地区。
+
+```ts
+isChinaUSCC("91350100M000100Y43"); // true
+isChinaUSCC("9144030071526726XG"); // true
+isChinaUSCC("91350100M000100Y44"); // false —— 校验码错误
+isChinaUSCC("91350100M000100I43"); // false —— 字符集不含 I
+isChinaUSCC("91350100m000100y43"); // false —— 小写
+```
+
+## 字符串函数
+
+`src/string.ts`：ASCII 字母数字的分词、大小写转换、截断、清理与脱敏。
+
+分词规则（`camelCase` / `pascalCase` / `kebabCase` / `snakeCase` 共用，内部实现）：
+
+1. 在小写字母 / 数字与大写字母之间插入边界：`fooBar` → `foo Bar`。
+2. 在连续大写与「大写 + 小写」之间插入边界：`XMLParser` → `XML Parser`。
+3. 按非字母数字（`[^A-Za-z0-9]+`）切分，丢弃空段，每段转小写。
+
+只处理 ASCII：中文等非 ASCII 字符会被当作分隔符丢弃。
+
+### `capitalize(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：首字符转大写、其余字符原样保留；空串原样返回。
+
+```ts
+capitalize("abc"); // "Abc"
+capitalize("ABC"); // "ABC"
+capitalize(""); // ""
+```
+
+### `camelCase(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：小驼峰字符串；无可识别词时返回 `""`。
+
+```ts
+camelCase("foo bar"); // "fooBar"
+camelCase("user_profile-name"); // "userProfileName"
+camelCase("XMLParser"); // "xmlParser"
+camelCase("中文"); // ""
+```
+
+### `pascalCase(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：每段首字母大写后拼接；无可识别词时返回 `""`。
+
+```ts
+pascalCase("hello_world"); // "HelloWorld"
+pascalCase("XMLParser"); // "XmlParser"
+```
+
+### `kebabCase(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：小写词用 `-` 连接；不会产生首尾或连续 `-`。
+
+```ts
+kebabCase("FooBar"); // "foo-bar"
+kebabCase("foo_bar baz"); // "foo-bar-baz"
+```
+
+### `snakeCase(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：小写词用 `_` 连接；不会产生首尾或连续 `_`。
+
+```ts
+snakeCase("FooBar"); // "foo_bar"
+snakeCase("XMLParser"); // "xml_parser"
+```
+
+### `cutString(value: string, maxLength: number, suffix = "..."): string`
+
+自 `0.4.0` 起提供。
+
+| 参数        | 类型     | 默认值  | 说明                         |
+| ----------- | -------- | ------- | ---------------------------- |
+| `value`     | `string` | —       | 原文，按 UTF-16 长度计算     |
+| `maxLength` | `number` | —       | 最大长度，向下取整后使用     |
+| `suffix`    | `string` | `"..."` | 截断后追加的后缀，参与预算   |
+
+**行为与边界**：
+
+1. `limit = Math.floor(maxLength)`；`limit <= 0` 返回 `""`。
+2. 原文长度不超过 `limit` 时原样返回。
+3. `suffix.length >= limit` 时只截断、不追加后缀。
+4. 否则返回 `value.slice(0, limit - suffix.length) + suffix`。
+
+返回值长度始终不超过有限的 `maxLength`；长度按 UTF-16 码元计。
+
+```ts
+cutString("hello world", 8); // "hello..."
+cutString("hello world", 8, "…"); // "hello w…"
+cutString("hello", 2, "..."); // "he"
+cutString("hello", 3.9); // "hel"
+cutString("hello", 0); // ""
+```
+
+### `cleanString(value: string, trimWhitespace = true, removeNewlines = true): string`
+
+自 `0.4.0` 起提供。
+
+| 参数             | 类型      | 默认值 | 说明                         |
+| ---------------- | --------- | ------ | ---------------------------- |
+| `value`          | `string`  | —      | 原始字符串                   |
+| `trimWhitespace` | `boolean` | `true` | 是否去除首尾空白             |
+| `removeNewlines` | `boolean` | `true` | 是否删除 `\r` / `\n`         |
+
+**返回**：清理后的字符串；非字符串输入返回 `""`。
+
+```ts
+cleanString("  hello  "); // "hello"
+cleanString("a\nb\r\nc"); // "abc"
+cleanString("  a \n b  ", false, true); // "  a  b  "
+cleanString("  a \n b  ", true, false); // "a \n b"
+```
+
+### `stripHtml(value: string): string`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：依次移除 HTML 注释、`<script>` / `<style>` 块（大小写不敏感）、其余标签，最后 `trim`。纯正则实现，不依赖 `DOMParser`；**不解码 HTML 实体**（`&amp;` 保持原样）。非字符串输入返回 `""`。
+
+```ts
+stripHtml("<p>Hello <b>world</b></p>"); // "Hello world"
+stripHtml("<script>alert(1)</script><div>ok</div>"); // "ok"
+stripHtml("<span>a &amp; b</span>"); // "a &amp; b"
+```
+
+### `maskSensitive(value: string | number): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：脱敏后的字符串；空串或纯空白返回 `""`。
+
+**识别规则**（先移除空格、`-`、`()` 等分隔符，按以下顺序判断）：
+
+1. 手机号（`1[3-9]` 开头 11 位）：保留前 3 后 4，中间 `****`。
+2. 邮箱（`@` 前至少 1 位、域名至少 4 位）：`local` 不超过 3 位时保留首字符，否则保留前 3 位，后接 `***`，域名保留。
+3. 身份证（15 位，或 17 位数字 + 数字 / `X`）：保留前 6 后 4，中间 `*`。
+4. 固定电话（7~8 位，或 `0` 开头 10~12 位）：长度 ≥ 8 保留前 3 后 4；7 位保留前 3 后 2。
+5. 车牌号（省份简称 + 字母 + 5~6 位字母数字）：保留前 2 后 2。
+6. 未命中以上格式时按姓名处理：1 字 → `*`；2 字 → 姓 + `*`；3 字 → 姓 + `*` + 末字；4 字 → 姓 + `**` + 末字；更长按长度保留首尾字符。
+
+```ts
+maskSensitive("13812345678"); // "138****5678"
+maskSensitive("user@example.com"); // "use***@example.com"
+maskSensitive("110101199001011234"); // "110101********1234"
+maskSensitive("01012345678"); // "010****5678"
+maskSensitive("京A12345"); // "京A***45"
+maskSensitive("张三"); // "张*"
+maskSensitive(13812345678); // "138****5678"
+```
+
+## 数字函数
+
+`src/number.ts`：范围限制、按精度舍入与区间判断。
+
+### `rangeClamp(value: number, min: number, max: number): number`
+
+自 `0.4.0` 起提供。
+
+**返回**：`Math.min(Math.max(value, min), max)`。
+
+**行为与边界**：
+
+- `min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
+- `value` 为 `NaN` 时返回 `NaN`；`±Infinity` 按区间正常截断。
+- 不做取整、不做类型转换。
+
+```ts
+rangeClamp(5, 1, 10); // 5
+rangeClamp(-1, 0, 1); // 0
+rangeClamp(11, 0, 1); // 1
+rangeClamp(Number.NaN, 0, 1); // NaN
+rangeClamp(1, 2, 1); // 抛 RangeError
+```
+
+### `toRound(value: number | string, precision = 0): number`
+
+自 `0.4.0` 起提供。
+
+**返回**：按指定精度四舍五入后的数字；`value` 不是有限数字时返回 `0`。
+
+**行为与边界**：
+
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- 实现为 `factor = 10 ** precision`，`Math.round(Number(value) * factor) / factor`。
+- `.5` 按 `Math.round` 语义向正无穷舍入：`toRound(2.5)` → `3`，`toRound(-2.5)` → `-2`。
+- `NaN`、`±Infinity`、`"abc"`、空串等返回 `0`。
+- 受 IEEE-754 表示影响，`toRound(1.005, 2)` → `1`。
+
+```ts
+toRound(1.2345, 2); // 1.23
+toRound("1.235", 2); // 1.24
+toRound(2.5); // 3
+toRound(-2.5); // -2
+toRound(1.005, 2); // 1
+toRound(Number.NaN, 2); // 0
+toRound("abc", 2); // 0
+toRound(1, -1); // 抛 RangeError
+```
+
+### `toFloor(value: number | string, precision = 0): number`
+
+自 `0.4.0` 起提供。
+
+**行为**：与 `toRound` 相同的精度校验与非数字兜底，舍入方式为 `Math.floor`。
+
+```ts
+toFloor(1.239, 2); // 1.23
+toFloor(-1.23, 1); // -1.3
+toFloor("1.239", 2); // 1.23
+toFloor("abc", 2); // 0
+```
+
+### `toCeil(value: number | string, precision = 0): number`
+
+自 `0.4.0` 起提供。
+
+**行为**：与 `toRound` 相同的精度校验与非数字兜底，舍入方式为 `Math.ceil`。
+
+```ts
+toCeil(1.231, 2); // 1.24
+toCeil(-1.23, 1); // -1.2
+toCeil("1.231", 2); // 1.24
+toCeil("abc", 2); // 0
+```
+
+### `inRange(value: number, min: number, max: number): boolean`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 闭区间：端点算在内。
+- `min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
+- `value` 为 `NaN` 时返回 `false`。
+- 不做取整、不做类型转换。
+
+```ts
+inRange(1, 1, 3); // true
+inRange(3, 1, 3); // true
+inRange(4, 1, 3); // false
+inRange(Number.NaN, 0, 1); // false
+inRange(1, 3, 1); // 抛 RangeError
+```
+
+### `toFixed(value: number | string, precision = 2): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：固定小数位的字符串；非数字输入原样转成字符串返回。
+
+**行为与边界**：
+
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- 数字字符串会先转换再 `toFixed`。
+- `NaN` → `"NaN"`，`Infinity` → `"Infinity"`，`"abc"` → `"abc"`。
+- 舍入遵循 `Number.prototype.toFixed`。
+
+```ts
+toFixed(1.2, 2); // "1.20"
+toFixed(1.235, 2); // "1.24"
+toFixed("1.2"); // "1.20"
+toFixed("abc"); // "abc"
+toFixed(1, 101); // 抛 RangeError
+```
+
+## 格式化函数
+
+`src/format.ts`：金额、大写人民币、字节数与 K / W 展示。
+
+### `formatMoney(value: number | string, prefix = "￥", suffix = "元"): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：`prefix + 千分位整数 + "." + 两位小数 + suffix`。
+
+**行为与边界**：
+
+- 固定保留 2 位小数，按 `toFixed(2)` 四舍五入。
+- 负数保留负号，位于前缀之后、整数之前。
+- 非数字（含 `NaN`、`Infinity`、非数字字符串）按 `0` 处理，返回 `prefix + "0.00" + suffix`。
+- 数字字符串会先转换。
+- 不做货币本地化、不处理汇率，只做展示格式化。
+
+```ts
+formatMoney(1234567.89); // "￥1,234,567.89元"
+formatMoney(1000); // "￥1,000.00元"
+formatMoney(-1234.5, "", ""); // "-1,234.50"
+formatMoney(1000, "$", " USD"); // "$1,000.00 USD"
+formatMoney(1234.566); // "￥1,234.57元"
+formatMoney("abc"); // "￥0.00元"
+```
+
+### `formatMoneyUpper(value: number | string): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：大写人民币字符串；`0` → `"零元整"`，负数加 `"负"` 前缀。
+
+**行为与边界**：
+
+- 先四舍五入到分，再按财务大写（`零壹贰叁肆伍陆柒捌玖`、`仟佰拾`、万 / 亿）拼接。
+- `10` → `"拾元整"`（不补「壹」）；整额补「整」。
+- 支持到「仟亿」级（金额小于 1 万亿元）；更大的金额返回 `""`。
+- 非数字、`NaN`、`±Infinity` 返回 `""`。
+- 不校验金额是否为负、不做货币符号。
+
+```ts
+formatMoneyUpper(1234.56); // "壹仟贰佰叁拾肆元伍角陆分"
+formatMoneyUpper(100.05); // "壹佰元零伍分"
+formatMoneyUpper(0.05); // "伍分"
+formatMoneyUpper(10); // "拾元整"
+formatMoneyUpper(10000); // "壹万元整"
+formatMoneyUpper(-1234.5); // "负壹仟贰佰叁拾肆元伍角"
+formatMoneyUpper(0); // "零元整"
+formatMoneyUpper(1e12); // "" —— 超出支持范围
+formatMoneyUpper("abc"); // ""
+```
+
+### `formatBytes(value: number | string, precision = 2): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：带单位的字节数，如 `"9.77 MB"`。
+
+**行为与边界**：
+
+- 单位按 1024 进位：`B` / `KB` / `MB` / `GB` / `TB` / `PB`；超过 `PB` 继续以 `PB` 表示。
+- 使用向上舍入（`toCeil`）保留 `precision` 位小数，默认 2 位。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- 小于 1024 时直接输出字节数；负数原样输出（如 `-5` → `"-5 B"`）。
+- 非数字返回 `"0 B"`。
+
+```ts
+formatBytes(1024); // "1 KB"
+formatBytes(1024 ** 2); // "1 MB"
+formatBytes(10241234); // "9.77 MB"
+formatBytes(1536, 0); // "2 KB"
+formatBytes(1536, 1); // "1.5 KB"
+formatBytes(-5); // "-5 B"
+formatBytes("abc"); // "0 B"
+formatBytes(1024, 101); // 抛 RangeError
+```
+
+### `formatKW(value: number | string, precision = 1): string`
+
+自 `0.4.0` 起提供。
+
+**返回**：千（`K`）或万（`W`）形式的展示字符串。
+
+**行为与边界**：
+
+- 先 `Math.trunc` 取整；小于 1（含负数、`0`）返回 `"0"`。
+- 小于 1000 原样输出数字字符串。
+- 1000~9999 除以 1000 并加 `K`；10000 及以上除以 10000 并加 `W`。
+- 使用向下舍入（`toFloor`）保留 `precision` 位小数，默认 1 位。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- 非数字（含 `NaN`、`±Infinity`）返回 `"-"`。
+
+```ts
+formatKW(0); // "0"
+formatKW(999); // "999"
+formatKW(5632); // "5.6K"
+formatKW(9999); // "9.9K"
+formatKW(10000); // "1W"
+formatKW(20600); // "2W"
+formatKW(1032550); // "103.2W"
+formatKW(5632, 2); // "5.63K"
+formatKW(-5); // "0"
+formatKW("abc"); // "-"
+formatKW(1000, -1); // 抛 RangeError
+```
+
+## 随机函数
+
+`src/random.ts`：随机字符串与随机数。注意这些函数不满足「同一输入同一输出」，已从纯函数约定中豁免。
+
+各函数每次调用相互独立，**允许返回相同结果，不做去重**；需要唯一性时请在业务层校验或去重。字符集中重复的字符会按出现次数加权。
+
+### `randomString(length = 16, chars = DEFAULT_RANDOM_CHARS): string`
+
+自 `0.4.0` 起提供。
+
+| 参数     | 类型     | 默认值                 | 说明                       |
+| -------- | -------- | ---------------------- | -------------------------- |
+| `length` | `number` | `16`                   | 生成长度，必须是正整数     |
+| `chars`  | `string` | 大小写字母 + 数字字符集 | 可选字符集，至少 2 个字符 |
+
+**返回**：长度为 `length` 的随机字符串。
+
+**行为与边界**：
+
+- 优先使用 `globalThis.crypto.getRandomValues`，并通过拒绝采样消除取模偏差。
+- 运行环境不提供 Web Crypto 时退回 `Math.random`；该路径**不是密码学安全的**。
+- 首字符不会取 ASCII 数字（`0`-`9`）；若 `chars` 全部是数字则允许数字开头。
+- 其余字符从 `chars` 中等概率抽取（字符集本身重复的字符会按出现次数加权）。
+- 默认字符集按源码原样使用：`abacdefghjklmnopqrstuvwxyzABCDEFGHJKLMNOPQRSTUVWXYZ0123456789`（其中 `a` 重复，未使用 `i` / `I`）。
+- `length` 不是正整数（含 `0`、负数、小数、`NaN`）抛 `RangeError`。
+- `chars` 不是字符串抛 `TypeError`；`chars` 少于 2 个字符抛 `RangeError`。
+- 每次调用结果不同，不保证可复现。
+
+```ts
+randomString(); // 16 位，例如 "aB3dE9fG2hJ5kL7m"
+randomString(8, "0123456789"); // 8 位数字，例如 "01829364"
+randomString(4, "ab"); // 4 位 a / b
+randomString(0); // 抛 RangeError
+randomString(5, "a"); // 抛 RangeError
+randomString(5, null); // 抛 TypeError
+```
+
+### `randomInteger(length: number): number`
+
+自 `0.4.0` 起提供。
+
+| 参数     | 类型     | 说明                               |
+| -------- | -------- | ---------------------------------- |
+| `length` | `number` | 位数，必须是 `1` 到 `15` 的整数    |
+
+**返回**：指定长度的随机整数，首位不为 `0`。例如 `length = 4` 时结果在 `1000`~`9999`。
+
+**行为与边界**：
+
+- 每一位独立均匀抽取；首位从 `1`~`9` 中取，其余位从 `0`~`9` 中取。
+- 长度上限 15，保证结果始终是安全整数（`Number.isSafeInteger` 为 `true`）。
+- `length` 不是 `1..15` 的整数（含 `NaN`、小数、`0`、负数、`16`）抛 `RangeError`。
+- 与 `randomString` 共用随机源：优先 Web Crypto，退路为 `Math.random`。
+
+```ts
+randomInteger(1); // 1~9
+randomInteger(4); // 1000~9999，例如 5231
+randomInteger(0); // 抛 RangeError
+randomInteger(16); // 抛 RangeError
+```
+
+### `randomInt(min: number, max: number): number`
+
+自 `0.4.0` 起提供。
+
+| 参数  | 类型     | 说明           |
+| ----- | -------- | -------------- |
+| `min` | `number` | 下界（包含）   |
+| `max` | `number` | 上界（包含）   |
+
+**返回**：`[min, max]` 闭区间内的随机整数。
+
+**行为与边界**：
+
+- `min` / `max` 必须是安全整数；`min === max` 直接返回该值。
+- `min > max` 抛 `RangeError`，不会自动交换。
+- `max - min + 1` 也必须是安全整数；区间过大（例如整个 `MIN_SAFE_INTEGER..MAX_SAFE_INTEGER`）抛 `RangeError`。
+- 区间超过 `2^32` 时用两个 uint32 组合 53 位随机值并拒绝采样，保持均匀分布。
+
+```ts
+randomInt(1, 10); // 1~10
+randomInt(-5, 5); // -5~5
+randomInt(3, 3); // 3
+randomInt(10, 1); // 抛 RangeError
+randomInt(1.5, 3); // 抛 RangeError
+```
+
+### `randomFloat(min: number, max: number, precision = 2): number`
+
+自 `0.4.0` 起提供。
+
+| 参数        | 类型     | 默认值 | 说明                                   |
+| ----------- | -------- | ------ | -------------------------------------- |
+| `min`       | `number` | —      | 下界（包含），必须是有限数字           |
+| `max`       | `number` | —      | 上界（包含），必须是有限数字           |
+| `precision` | `number` | `2`    | 小数位数，必须是 `0..100` 的整数       |
+
+**返回**：`[min, max]` 内的随机浮点数。
+
+**行为与边界**：
+
+- 用 53 位随机分数生成 `[min, max)` 内的值，再按 `precision` 四舍五入。
+- 舍入后可能越过边界，结果会被限制回 `[min, max]` 闭区间。
+- `min === max` 直接返回该值。
+- `min` / `max` 不是有限数字、`min > max`、`max - min` 溢出（如 `-MAX_VALUE..MAX_VALUE`）或 `precision` 非法时抛 `RangeError`。
+
+```ts
+randomFloat(0, 1); // 0~1，例如 0.42
+randomFloat(-2, -1, 2); // -2~-1
+randomFloat(1.5, 2.5, 0); // 2
+randomFloat(2, 1); // 抛 RangeError
+randomFloat(0, 1, 1.5); // 抛 RangeError
+```
+
+## 对象函数
+
+`src/object.ts`：深拷贝与深合并。
+
+### `deepClone<T>(value: T): T`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 原始值与函数按原样返回（函数不克隆函数体）。
+- 支持普通对象、数组、`Date`、`RegExp`（含 `lastIndex`）、`Map`、`Set`、包装对象与 `Object.create(null)`。
+- 通过 `WeakMap` 记录已拷贝引用，支持循环引用。
+- 保留原型链（`Object.create(getPrototypeOf(value))`），class 实例拷贝后仍 `instanceof` 原类。
+- 类型化数组、`ArrayBuffer` 等未特殊处理，按普通对象处理，不保证可用。
+- 遍历自有键（含 Symbol 键），数组跳过 `length`。
+
+```ts
+const source = { nested: { count: 1 } };
+const copy = deepClone(source);
+copy.nested !== source.nested; // true
+
+const circular: Record<string, unknown> = {};
+circular.self = circular;
+deepClone(circular).self; // 指向拷贝后的对象本身
+```
+
+### `deepMerge<T>(...sources: Array<Partial<T>>): T`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 返回新对象，不修改任何入参。
+- 后传入的属性覆盖先传入的；只有**两侧都是普通对象**时才递归合并。
+- 数组、`Date`、`Map`、`Set` 等值整体覆盖（并深拷贝）。
+- 没有参数时返回 `{}`。
+- `null` / 非对象入参被忽略。
+- 跳过 `__proto__` 键，防止原型污染。
+- 类型上只约束为对象；顶层传入数组等非普通对象不属于支持范围。
+
+```ts
+deepMerge({ a: 1, nested: { x: 1 } }, { nested: { y: 2 } });
+// { a: 1, nested: { x: 1, y: 2 } }
+
+deepMerge({ list: [1, 2] }, { list: [3] }).list; // [3]
+
+const result = deepMerge(JSON.parse('{"__proto__":{"polluted":true},"a":1}'));
+"polluted" in result; // false
+```
+
+## 函数工具
+
+`src/function.ts`：防抖与节流。返回带内部计时器状态的闭包，模块求值本身无副作用。
+
+### `debounce<T extends (...args: any[]) => any>(fn: T, delay = 150): (...args: Parameters<T>) => void`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 最后一次调用后延迟 `delay` 毫秒执行；期间再次调用会重新计时。
+- `delay` 非有限值（`NaN` / `±Infinity`）时回退到默认值 `150`，负数按 `0` 处理。
+- 返回值保留调用时的 `this` 与参数。
+- 没有 `cancel` / `flush` 方法；需要提前取消请在业务层封装。
+
+```ts
+const save = debounce((id: number) => submit(id), 300);
+save(1);
+save(2); // 300ms 后只提交 2
+```
+
+### `throttle<T extends (...args: any[]) => any>(fn: T, delay = 500): (...args: Parameters<T>) => void`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 首次调用立即执行；周期内的后续调用被推迟到周期末尾，只执行最后一次。
+- `delay` 非有限值回退到默认值 `500`，负数按 `0` 处理。
+- 返回值保留调用时的 `this` 与参数。
+- 没有 `cancel` 方法。
+
+```ts
+const onScroll = throttle(() => updateLayout(), 100);
+onScroll(); // 立即执行
+onScroll(); // 100ms 后执行最后一次
+```
+
+## 转换函数
+
+### `toBool(value: unknown, trueStrings = [...], falseStrings = [...]): boolean`
+
+自 `0.4.0` 起提供。
+
+**默认列表**：`trueStrings = ["true", "1", "t", "on", "yes", "y"]`，
+`falseStrings = ["false", "0", "f", "off", "no", "n"]`。
+
+**行为与边界**：
+
+- `boolean` 原样返回。
+- falsy 原始值 `null` / `undefined` / `""` / `0` / `-0` / `NaN` / `0n` → `false`。
+- 其它数字 → `true`；函数、Symbol → `true`。
+- 字符串先 `trim` 再转小写：命中 `falseStrings` → `false`，命中 `trueStrings` → `true`；都未命中（包括仅空白字符串）→ `true`。
+- `falseStrings` 优先于 `trueStrings`。
+- 包装对象递归取 `valueOf()`；普通对象、数组 → `true`。
+
+```ts
+toBool("yes"); // true
+toBool("0"); // false
+toBool("enabled"); // true
+toBool(" "); // true
+toBool("1", ["1"], ["1"]); // false —— falseStrings 优先
+```
+
+## 文件函数
+
+### `fileExtToMime(ext: string): string`
+
+自 `0.4.0` 起提供。
+
+**行为与边界**：
+
+- 扩展名先 `trim`、转小写、去掉一个前导点。
+- 返回映射表中的 MIME 类型；未收录或非字符串输入返回 `""`。
+- 不读取文件内容，仅按扩展名查表。
+- 当前覆盖：图片（`jpg` / `jpeg` / `png` / `gif` / `webp` / `bmp` / `svg` / `ico` / `avif` / `tif` / `tiff`）、文本（`txt` / `csv` / `html` / `htm` / `json` / `xml` / `md`）、文档（`pdf` / `doc` / `docx` / `xls` / `xlsx` / `ppt` / `pptx`）、音视频（`mp3` / `wav` / `ogg` / `m4a` / `aac` / `mp4` / `webm` / `mov` / `avi` / `mkv` / `flv`）、压缩包（`zip` / `rar` / `7z` / `gz` / `tar`）、字体（`ttf` / `otf` / `woff` / `woff2`）及其它（`wasm` / `apk` / `epub`）。
+
+```ts
+fileExtToMime("jpg"); // "image/jpeg"
+fileExtToMime(".PNG"); // "image/png"
+fileExtToMime("unknown"); // ""
+fileExtToMime(""); // ""
+```
+
+## 错误
+
+- 断言函数：类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`。
+- `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
+- `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` / `assertPrecision`：`precision` 非法时抛 `RangeError`。
+- `randomString`：`length` 非正整数或 `chars` 少于 2 个字符抛 `RangeError`；`chars` 非字符串抛 `TypeError`。
+- `randomInteger`：`length` 不是 `1..15` 的整数抛 `RangeError`。
+- `randomInt`：边界不是安全整数、`min > max` 或区间过大抛 `RangeError`。
+- `randomFloat`：边界不是有限数字、`min > max`、区间过大或精度非法抛 `RangeError`。
+- 其余函数不抛错。
+
+所有错误消息以 `[helper]` 开头，不含业务标识与本地化文案。
+
+| 触发点                                          | 条件                                                    | 消息                                            |
+| ----------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| `assertString` / `assertNumber` / `assertArray` | 类型不符                                                | `[helper]… 必须是字符串类型 / 数字 / 数组`      |
+| `assertRangeNumber` / `rangeClamp` / `inRange`  | `min > max` 或 `min` / `max` 为 `NaN`                   | `[helper] …min 不能大于 max`                    |
+| `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数 | `[helper] precision 必须是 0 到 100 之间的整数` |
+| `randomString`      | `length` 不是正整数                                      | `[helper] randomString: length 必须是正整数`      |
+| `randomString`      | `chars` 少于 2 个字符                                    | `[helper] randomString: chars 至少需要 2 个字符`  |
+| `randomString`      | `chars` 不是字符串                                       | `[helper] randomString: chars 必须是字符串`       |
+| `randomInteger`     | `length` 不是 `1..15` 的整数                             | `[helper] randomInteger: length 必须是 1 到 15 的整数` |
+| `randomInt`         | 边界不是安全整数 / `min > max` / 区间过大                | `[helper] randomInt: …`                           |
+| `randomFloat`       | 边界非有限 / `min > max` / 区间过大 / 精度非法           | `[helper] randomFloat: …`                         |
+
+```ts
+import { toRound } from "@vueboot/helper";
+
+try {
+  toRound(1.23, 2.5);
+} catch (error) {
+  error instanceof RangeError; // true
+  error.message; // "[helper] precision 必须是 0 到 100 之间的整数"
+}
+```
+
+## 与业务层 / 其它包的边界
+
+| 能力                                        | `@vueboot/helper` | 使用方业务层 |
+| ------------------------------------------- | ----------------- | ------------ |
+| 空值 / 邮箱 / URL / 手机号 / 证件格式判断   | ✅                | 调用         |
+| ASCII 命名转换、文本清理脱敏、截断          | ✅                | 调用         |
+| 数字区间、精度、金额 / 字节格式化、随机数 / 随机字符串、深拷贝合并、防抖节流 | ✅ | 调用 |
+| 本地化文案、错误提示、表单校验规则表        | ❌                | ✅           |
+| 请求、缓存、日志、状态管理                  | ❌                | ✅           |
+| 业务错误类型（如 `ApiError`）与错误包装     | ❌                | ✅           |
+| Vue 组件 / composable / 指令                | ❌                | ✅           |
+
+- 不 import 其它 `@vueboot` 包，也不被其它包 import；不依赖 Vue、axios。
+- 不读取业务项目的 API 层、配置、日志或 store。
+
+## 纯函数与 Tree-shaking 约定
+
+- 模块求值无副作用：没有全局注册、没有求值即执行的 DOM 访问、没有 `console` 输出。
+- 没有模块级可变状态：只有正则、校验权重与 MIME 映射等不可变常量；`debounce` / `throttle` 的计时器状态保存在返回的闭包里。
+- 随机函数在调用时读取 `globalThis.crypto`，模块求值阶段不访问平台 API；不支持 Web Crypto 时退回 `Math.random`。
+- 全部函数经 `packages/helper/src/index.ts` 命名导出（`export *` 汇总），包只有一个入口，没有 `./string` 等子路径。
+- `package.json` 声明 `"sideEffects": false`，`tsup.config.ts` 开启 `treeshake: true`，构建产物为单个 ESM 文件 + `index.d.ts`。
+- 使用方按名字导入即可按函数 tree-shake：
+
+```ts
+import { isEmpty, rangeClamp } from "@vueboot/helper"; // ✅ 只打包用到的函数
+```

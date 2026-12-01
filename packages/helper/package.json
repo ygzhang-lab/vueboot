@@ -1,0 +1,60 @@
+{
+  "name": "@vueboot/helper",
+  "version": "0.4.0",
+  "description": "零依赖工具包：验证 / 字符串 / 数字 / 对象 / 函数 / 转换 / 文件工具，支持 Tree-shaking",
+  "keywords": [
+    "typescript",
+    "helper",
+    "utils",
+    "validation",
+    "string",
+    "number",
+    "format",
+    "random",
+    "object",
+    "deep-clone",
+    "debounce",
+    "tree-shaking",
+    "zero-dependency"
+  ],
+  "homepage": "https://github.com/ygzhang-lab/vueboot/tree/main/packages/helper#readme",
+  "bugs": {
+    "url": "https://github.com/ygzhang-lab/vueboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygzhang-lab/vueboot.git",
+    "directory": "packages/helper"
+  },
+  "author": "ygzhang-lab",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "API.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm -w test && pnpm typecheck && pnpm build"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

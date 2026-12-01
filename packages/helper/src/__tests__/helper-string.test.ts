@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import {
+  camelCase,
+  capitalize,
+  cleanString,
+  cutString,
+  kebabCase,
+  maskSensitive,
+  pascalCase,
+  snakeCase,
+  stripHtml,
+} from "../index";
+
+describe("capitalize", () => {
+  it("只改首字符", () => {
+    expect(capitalize("abc")).toBe("Abc");
+    expect(capitalize("ABC")).toBe("ABC");
+    expect(capitalize("")).toBe("");
+  });
+});
+
+describe("camelCase", () => {
+  it("按分隔符与大小写边界切词", () => {
+    expect(camelCase("foo bar")).toBe("fooBar");
+    expect(camelCase("foo-bar_baz")).toBe("fooBarBaz");
+    expect(camelCase("FooBar")).toBe("fooBar");
+    expect(camelCase("XMLParser")).toBe("xmlParser");
+    expect(camelCase("foo2Bar")).toBe("foo2Bar");
+    expect(camelCase("version2")).toBe("version2");
+  });
+
+  it("非 ASCII 字符被当作分隔符", () => {
+    expect(camelCase("")).toBe("");
+    expect(camelCase("中文")).toBe("");
+  });
+});
+
+describe("pascalCase", () => {
+  it("每段首字母大写且移除分隔符", () => {
+    expect(pascalCase("hello_world")).toBe("HelloWorld");
+    expect(pascalCase("XMLParser")).toBe("XmlParser");
+    expect(pascalCase("foo-bar baz")).toBe("FooBarBaz");
+    expect(pascalCase("")).toBe("");
+  });
+});
+
+describe("kebabCase", () => {
+  it("按分隔符与大小写边界切词", () => {
+    expect(kebabCase("FooBar")).toBe("foo-bar");
+    expect(kebabCase("XMLParser")).toBe("xml-parser");
+    expect(kebabCase("foo_bar baz")).toBe("foo-bar-baz");
+    expect(kebabCase("")).toBe("");
+  });
+});
+
+describe("snakeCase", () => {
+  it("按分隔符与大小写边界切词", () => {
+    expect(snakeCase("FooBar")).toBe("foo_bar");
+    expect(snakeCase("XMLParser")).toBe("xml_parser");
+    expect(snakeCase("foo-bar baz")).toBe("foo_bar_baz");
+    expect(snakeCase("")).toBe("");
+  });
+});
+
+describe("cutString", () => {
+  it("超长时追加默认后缀", () => {
+    expect(cutString("hello world", 8)).toBe("hello...");
+    expect(cutString("hello world", 8, "…")).toBe("hello w…");
+  });
+
+  it("不超长时原样返回", () => {
+    expect(cutString("hello", 5)).toBe("hello");
+    expect(cutString("hello", 10)).toBe("hello");
+  });
+
+  it("后缀放不下时退化为纯截断", () => {
+    expect(cutString("hello", 2, "...")).toBe("he");
+    expect(cutString("hello", 3, "...")).toBe("hel");
+  });
+
+  it("非正或小数长度按向下取整处理", () => {
+    expect(cutString("hello", 0)).toBe("");
+    expect(cutString("hello", -3)).toBe("");
+    expect(cutString("hello", 3.9)).toBe("hel");
+  });
+});
+
+describe("cleanString", () => {
+  it("默认去除首尾空白与换行符", () => {
+    expect(cleanString("  hello  ")).toBe("hello");
+    expect(cleanString("a\nb\r\nc")).toBe("abc");
+    expect(cleanString("")).toBe("");
+  });
+
+  it("可以分别关闭去空白或去换行", () => {
+    expect(cleanString("  a \n b  ", false, true)).toBe("  a  b  ");
+    expect(cleanString("  a \n b  ", true, false)).toBe("a \n b");
+    expect(cleanString("  a \n b  ", false, false)).toBe("  a \n b  ");
+  });
+});
+
+describe("stripHtml", () => {
+  it("移除标签、注释、脚本与样式", () => {
+    expect(stripHtml("<p>Hello <b>world</b></p>")).toBe("Hello world");
+    expect(
+      stripHtml("<!-- c --><script>alert(1)</script><style>.x{}</style><div>ok</div>"),
+    ).toBe("ok");
+    expect(stripHtml("<div>  spaced  </div>")).toBe("spaced");
+  });
+
+  it("不解码 HTML 实体", () => {
+    expect(stripHtml("<span>a &amp; b</span>")).toBe("a &amp; b");
+  });
+});
+
+describe("maskSensitive", () => {
+  it("手机号保留前 3 后 4", () => {
+    expect(maskSensitive("13812345678")).toBe("138****5678");
+    expect(maskSensitive("138 1234 5678")).toBe("138****5678");
+    expect(maskSensitive(13812345678)).toBe("138****5678");
+  });
+
+  it("邮箱隐藏 @ 前的主体部分", () => {
+    expect(maskSensitive("user@example.com")).toBe("use***@example.com");
+    expect(maskSensitive("a@example.com")).toBe("a***@example.com");
+  });
+
+  it("身份证保留前 6 后 4", () => {
+    expect(maskSensitive("110101199001011234")).toBe("110101********1234");
+  });
+
+  it("固定电话与车牌号按位数保留首尾", () => {
+    expect(maskSensitive("01012345678")).toBe("010****5678");
+    expect(maskSensitive("8888888")).toBe("888**88");
+    expect(maskSensitive("京A12345")).toBe("京A***45");
+  });
+
+  it("未命中号码格式时按姓名规则脱敏", () => {
+    expect(maskSensitive("")).toBe("");
+    expect(maskSensitive("   ")).toBe("");
+    expect(maskSensitive("李")).toBe("*");
+    expect(maskSensitive("张三")).toBe("张*");
+    expect(maskSensitive("王小明")).toBe("王*明");
+    expect(maskSensitive("欧阳娜娜")).toBe("欧**娜");
+    expect(maskSensitive("一二三四五六七八九十甲")).toBe("一二三****八九十甲");
+  });
+});

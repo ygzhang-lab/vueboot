@@ -172,9 +172,6 @@ importers:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.7
-      '@vueuse/core':
-        specifier: ^15.0.0
-        version: 15.1.0(vue@3.5.46(typescript@5.8.3))
       axios:
         specifier: ^1.21.0
         version: 1.21.1(debug@4.4.3)
@@ -193,9 +190,6 @@ importers:
 
   packages/composables:
     dependencies:
-      '@vueuse/core':
-        specifier: ^15.0.0
-        version: 15.1.0(vue@3.5.46(typescript@5.8.3))
       vue:
         specifier: ^3.5.0
         version: 3.5.46(typescript@5.8.3)
@@ -749,9 +743,6 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
-  '@types/web-bluetooth@0.0.22':
-    resolution: {integrity: sha512-4O7kU0Ut0irZvFyk3EvgDrzFYBQI80Puhkb65I7eV6WTZX4iOo5zoDrEfjDBRB7x5Stz31csoHO4hAjSiRTALw==}
-
   '@vitest/mocker@5.1.2':
     resolution: {integrity: sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==}
     peerDependencies:
@@ -792,22 +783,6 @@ packages:
 
   '@vue/shared@3.5.46':
     resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
-
-  '@vueuse/core@15.1.0':
-    resolution: {integrity: sha512-OuZ5ecLw/sikX0HFjlJM/p/PkfL0567Ntfov9G0jYlw92QqZpPVikZOoB1Mpe4unZ+7E/QQ+uFpEgAjj2FYRbw==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      vue: ^3.5.0
-
-  '@vueuse/metadata@15.1.0':
-    resolution: {integrity: sha512-yHKFelRTdQdp7vdjXXEw68Wh9v8OgyxWm1v1aHbGM6Z4qbqHhB6QgB8MTNB76pZYh22wPeALCdr8qjShlxPBHA==}
-    engines: {node: '>=22'}
-
-  '@vueuse/shared@15.1.0':
-    resolution: {integrity: sha512-JAbQLO+vOULt8MPR4oRbvstBuztTTMIX4LOfCGeBvp9JSgj5OppZDing3gKDrmlyUQvYYFSPIX4dxkfJgdsxWQ==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      vue: ^3.5.0
 
   acorn@8.19.0:
     resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
@@ -1796,8 +1771,6 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/web-bluetooth@0.0.22': {}
-
   '@vitest/mocker@5.1.2(vite@8.4.0(@types/node@22.20.7)(esbuild@0.27.7)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
@@ -1862,19 +1835,6 @@ snapshots:
       '@vue/shared': 3.5.46
 
   '@vue/shared@3.5.46': {}
-
-  '@vueuse/core@15.1.0(vue@3.5.46(typescript@5.8.3))':
-    dependencies:
-      '@types/web-bluetooth': 0.0.22
-      '@vueuse/metadata': 15.1.0
-      '@vueuse/shared': 15.1.0(vue@3.5.46(typescript@5.8.3))
-      vue: 3.5.46(typescript@5.8.3)
-
-  '@vueuse/metadata@15.1.0': {}
-
-  '@vueuse/shared@15.1.0(vue@3.5.46(typescript@5.8.3))':
-    dependencies:
-      vue: 3.5.46(typescript@5.8.3)
 
   acorn@8.19.0: {}
 

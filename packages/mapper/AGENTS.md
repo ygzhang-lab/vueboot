@@ -55,12 +55,19 @@
 
 ## 测试
 
+覆盖率（根目录 `pnpm test:coverage`，报告输出到 `coverage/`；数字会随测试变化，以命令输出为准）：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 98.77% | 96.28% | 98.67% | 99.53% |
+
 | 文件 | 覆盖 |
 | --- | --- |
 | `mapper-path.test.ts` | 链式候选、数组下标、原型链安全、不可变性 |
 | `mapper-terminals.test.ts` | 各终结器、零值兜底、oneOf、raw/exists、abs |
 | `mapper-coerce.test.ts` | JSON 数字字面量、bool 宽松转换、string 选项 |
 | `mapper-define.test.ts` | 字段表、required 聚合、默认值/optional/map、嵌套、`__proto__` 字段名 |
+| `mapper-index.test.ts` | `Mapper` 构造器（float/number/int 的 coerce 简写、oneOf 默认值校验）、raw、string 选项、array 元素的 required/optional/default |
 
 新增能力至少覆盖：正常值、缺失、类型不符、候选回退、默认值、错误路径。
 

@@ -1,7 +1,7 @@
 # VueBoot Vant Skeleton
 
-VueBoot 0.3.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
-四个 `@vueboot/*` 包均从 npm 安装（`^0.3.2`），不使用 monorepo 内的 workspace 软链。
+VueBoot 0.4.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
+四个 `@vueboot/*` 包均从 npm 安装（`^0.4.0`），不使用 monorepo 内的 workspace 软链。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@ pnpm dev
 - 其他命令：`pnpm build`、`pnpm preview`、`pnpm typecheck`
 
 > 本目录是独立项目，依赖与锁文件都在目录内。根目录的 `pnpm-workspace.yaml` 只包含
-> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.3.x 版本（当前 `^0.3.2`）。
+> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.4.x 版本（当前 `^0.4.0`）。
 
 ## 这个示例演示了什么
 
@@ -186,10 +186,10 @@ vueboot-vant-skeleton/
 
 ## 版本对齐
 
-示例锁定 `@vueboot/*` 为 `^0.3.2`。五个包通过 Changesets `fixed` 共用版本号：任一条 changeset 会把
+示例锁定 `@vueboot/*` 为 `^0.4.0`。五个包通过 Changesets `fixed` 共用版本号：任一条 changeset 会把
 `@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper`、`@vueboot/helper`
 一起升到同一版本。
 
-本示例只接入其中四个包，未使用 `@vueboot/helper`，因此仍锁 `^0.3.2`；本目录自己的 `pnpm-lock.yaml`
-已解析到 `0.3.2`（不是 workspace 软链），与 npm 上已发布的 `0.3.2` 一致。升级时把示例 `package.json` 里
+本示例只接入其中四个包，未使用 `@vueboot/helper`，因此仍锁 `^0.4.0`；本目录自己的 `pnpm-lock.yaml`
+已解析到 `0.4.0`（不是 workspace 软链），与 npm 上已发布的 `0.4.0` 一致。升级时把示例 `package.json` 里
 这四个包的版本统一改成同一版本，再重新安装。

@@ -159,12 +159,6 @@
 
 ## 测试
 
-覆盖率（根目录 `pnpm test:coverage`，报告输出到 `coverage/`；数字会随测试变化，以命令输出为准）：
-
-| 语句 | 分支 | 函数 | 行 |
-| --- | --- | --- | --- |
-| 96.73% | 93.24% | 98.45% | 97.91% |
-
 - node 环境无 DOM；`user-agent.test.ts` / `user-agent-real-uas.test.ts` 覆盖纯解析，
   `orientation.test.ts` 覆盖方向判定边界。
 - `use-user-agent.test.ts` stub `navigator` 后必须：

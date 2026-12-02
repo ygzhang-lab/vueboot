@@ -1,5 +1,5 @@
 ---
-"@vueboot/mapper": minor
+"@vueboot/mapper": patch
 ---
 
 `MapperQuery` 新增 `required()` 与各值终结器的 `map` 选项（单函数或函数数组）；

@@ -24,7 +24,8 @@
 - **required / optional / default**：三者互斥，最后一个修饰生效；
   required 聚合错误而不是首错中断；optional 缺失为 `undefined`；default 缺失用兜底值。
 - **链式 required / map**：`required()` 只作用于链式终结调用，失败时抛 `MapperError`
-  （`api` 为 `undefined`、单条 issue、`path` 为候选描述、未声明候选取 `<query>`），
+  （`api` 为 `undefined`、单条 issue、`path` 为首个候选路径、未声明候选取 `<query>`，
+  候选列表只出现在 `message`），
   `exists()` 不受影响；`map` 是终结器 options，在解析后执行且兜底值也执行，
   required 抛错时跳过，转换函数异常原样抛出。
 - **转换顺序**：先 core 解析，再按声明顺序执行 `map()` transforms。

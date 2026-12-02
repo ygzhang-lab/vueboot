@@ -11,7 +11,7 @@
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
 除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
-`0.5.1` 新增的链式 `required()` 与终结器 `map` 选项在对应位置单独标注。
+`0.4.1` 新增的链式 `required()` 与终结器 `map` 选项在对应位置单独标注。
 
 ## 两套入口
 
@@ -37,7 +37,7 @@ function MapperQuery(source: unknown): MapperQuery;
 ```ts
 interface MapperQuery {
   keys(...keys: KeysInput[]): MapperQuery; // KeysInput = string | string[]
-  required(): MapperQuery; // 0.5.1
+  required(): MapperQuery; // 0.4.1
   string(
     defaultVal?: string,
     options?: MapperStringOptions & MapperMapOption<string>,
@@ -80,7 +80,7 @@ interface MapperQuery {
 }
 ```
 
-以上方法自 `0.3.0` 起提供；`required()` 与 `map` 选项自 `0.5.1` 起提供（见下文两节）。
+以上方法自 `0.3.0` 起提供；`required()` 与 `map` 选项自 `0.4.1` 起提供（见下文两节）。
 
 所有终结方法都会按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`。
 
@@ -116,15 +116,15 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 
 ### 链式 required
 
-自 `0.5.1` 起提供。
+自 `0.4.1` 起提供。
 
 ```ts
 MapperQuery(api).keys("id", ["data", "id"]).required().int();
 ```
 
 - 所有候选都缺失或类型不符时，**终结调用**抛 `MapperError`；`api` 为 `undefined`，恰好一条 issue。
-- issue 的 `path` 是候选描述（如 `id / data.id`），未声明候选时为 `<query>`；
-  `message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`。
+- issue 的 `path` 是首个候选路径（如 `id`），未声明候选时为 `<query>`；
+  `message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`，候选列表只出现在 `message`。
 - 候选无法解析时，若候选只有空白字符串则归类为「字段缺失」，否则为「类型不符」。
   空白串是否算有效值仍由终结器决定：`string()` 默认接受空白串（除非 `emptyAsInvalid`），
   该归类只在终结器解析失败时生效。
@@ -137,14 +137,14 @@ try {
   MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().int();
 } catch (error) {
   if (error instanceof MapperError) {
-    error.issues; // [{ path: "cardId / data.cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
+    error.issues; // [{ path: "cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
   }
 }
 ```
 
 ### 终结器 map 选项
 
-自 `0.5.1` 起提供。
+自 `0.4.1` 起提供。
 
 ```ts
 type MapperMapFn<T> = (value: T) => T;
@@ -381,7 +381,7 @@ import {
 | `Schema<S>` / `ParseOptions`                                        | `.define()` 的返回值 / `.parse()` 选项（当前只有 `api`）                            | 0.3.0 |
 | `MapperIssue` / `MapperError`                                       | 单条错误 / 聚合错误                                                                 | 0.3.0 |
 | `MapperStringOptions` / `MapperNumberOptions` / `MapperBoolOptions` | 各转换器选项                                                                        | 0.3.0 |
-| `MapperMapFn` / `MapperMap` / `MapperMapOption`                     | 单个转换函数 / 函数或函数数组 / 终结器 `map` 选项                                   | 0.5.1 |
+| `MapperMapFn` / `MapperMap` / `MapperMapOption`                     | 单个转换函数 / 函数或函数数组 / 终结器 `map` 选项                                   | 0.4.1 |
 
 > 构建产物 `dist/index.d.ts` 里还能看到 `arrayCore` / `recordCore`：它们属于 `schema.ts` 的内部实现，被 `export *` 带出，不是公共 API，不要在业务代码中 import 或依赖其签名。
 

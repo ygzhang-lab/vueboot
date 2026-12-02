@@ -14,12 +14,12 @@ function catchIssue(run: () => unknown) {
 }
 
 describe("链式 required", () => {
-  it("所有候选缺失时抛 MapperError，path 为候选描述", () => {
+  it("所有候选缺失时抛 MapperError，path 为首个候选路径", () => {
     const err = catchIssue(() =>
       MapperQuery({}).keys("id", ["data", "id"]).required().int(),
     );
     expect(err.api).toBeUndefined();
-    expect(err.issues[0]?.path).toBe("id / data.id");
+    expect(err.issues[0]?.path).toBe("id");
     expect(err.issues[0]?.message).toBe("字段缺失（尝试 id / data.id）");
   });
 

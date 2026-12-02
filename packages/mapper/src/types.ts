@@ -86,7 +86,10 @@ export interface MapperMapOption<T> {
 
 /** 单条映射错误 */
 export interface MapperIssue {
-  /** 字段路径，如 `banner.title` / `notices[0].id` */
+  /**
+   * 字段路径，如 `banner.title` / `notices[0].id`；
+   * 链式 `required` 取首个候选路径，未声明候选时为 `<query>`。
+   */
   path: string;
   /** 失败原因 */
   message: string;

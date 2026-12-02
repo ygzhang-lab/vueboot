@@ -85,8 +85,8 @@ export interface MapperQuery {
   /**
    * 标记必填：所有候选缺失或类型不符时，终结调用抛 {@link MapperError}。
    *
-   * 链式一次只取一个值，不做跨字段聚合；`path` 为候选描述
-   * （如 `id / data.id`），未声明候选时为 `<query>`。
+   * 链式一次只取一个值，不做跨字段聚合；`path` 为首个候选路径
+   * （如 `id`），未声明候选时为 `<query>`；候选列表只出现在 `message`。
    */
   required(): MapperQuery;
 
@@ -183,11 +183,14 @@ class MapperInstance implements MapperQuery {
   }
 
   private requiredError(kind: "字段缺失" | "类型不符"): MapperError {
-    const filled = this.paths.length > 0;
-    const paths = describePaths(this.paths);
-    const issue: MapperIssue = filled
-      ? { path: paths, message: `${kind}（尝试 ${paths}）` }
-      : { path: "<query>", message: "字段缺失（未声明候选键）" };
+    const firstPath = this.paths[0];
+    const issue: MapperIssue =
+      firstPath === undefined
+        ? { path: "<query>", message: "字段缺失（未声明候选键）" }
+        : {
+            path: firstPath.join("."),
+            message: `${kind}（尝试 ${describePaths(this.paths)}）`,
+          };
     return new MapperError(undefined, [issue]);
   }
 

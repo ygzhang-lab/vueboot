@@ -10,7 +10,8 @@
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
-本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本。
+除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
+`0.5.1` 新增的链式 `required()` 与终结器 `map` 选项在对应位置单独标注。
 
 ## 两套入口
 
@@ -36,23 +37,50 @@ function MapperQuery(source: unknown): MapperQuery;
 ```ts
 interface MapperQuery {
   keys(...keys: KeysInput[]): MapperQuery; // KeysInput = string | string[]
-  string(defaultVal?: string, options?: MapperStringOptions): string; // 默认 ""
-  int(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
-  float(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
-  number(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // float 别名，默认 0
-  abs(defaultVal?: number, options?: MapperNumberOptions | boolean): number; // 默认 0
-  bool(defaultVal?: boolean, options?: MapperBoolOptions): boolean; // 默认 false
-  array<T = unknown>(defaultVal?: T[]): T[]; // 默认 []
+  required(): MapperQuery; // 0.5.1
+  string(
+    defaultVal?: string,
+    options?: MapperStringOptions & MapperMapOption<string>,
+  ): string; // 默认 ""
+  int(
+    defaultVal?: number,
+    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+  ): number; // 默认 0
+  float(
+    defaultVal?: number,
+    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+  ): number; // 默认 0
+  number(
+    defaultVal?: number,
+    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+  ): number; // float 别名，默认 0
+  abs(
+    defaultVal?: number,
+    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+  ): number; // 默认 0
+  bool(
+    defaultVal?: boolean,
+    options?: MapperBoolOptions & MapperMapOption<boolean>,
+  ): boolean; // 默认 false
+  array<T = unknown>(defaultVal?: T[], options?: MapperMapOption<T[]>): T[]; // 默认 []
   record<T extends Record<string, unknown> = Record<string, unknown>>(
     defaultVal?: T,
+    options?: MapperMapOption<T>,
   ): T; // 默认 {}
-  oneOf<T extends string | number>(allowed: readonly T[], defaultVal: T): T; // 无默认值
-  raw<T = unknown>(defaultVal?: T): T | undefined; // 默认 undefined
+  oneOf<T extends string | number>(
+    allowed: readonly T[],
+    defaultVal: T,
+    options?: MapperMapOption<T>,
+  ): T; // 无默认值
+  raw<T = unknown>(
+    defaultVal?: T,
+    options?: MapperMapOption<T | undefined>,
+  ): T | undefined; // 默认 undefined
   exists(): boolean;
 }
 ```
 
-以上方法自 `0.3.0` 起提供。
+以上方法自 `0.3.0` 起提供；`required()` 与 `map` 选项自 `0.5.1` 起提供（见下文两节）。
 
 所有终结方法都会按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`。
 
@@ -83,7 +111,62 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 - `string[]` 是**多级路径**：`.keys(["data", "name"])` 依次下钻；数组下标写成字符串 `["notices", "0", "id"]`。
 - 候选按声明顺序尝试，第一个「可达且类型匹配」的胜出；`null` / `undefined` 视为缺失，继续下一候选。
 - 多次 `.keys()` 累积（先调用的先尝试）；`.keys()` 不传参数或传入空数组会抛 `Error`。
-- 未调用 `.keys()` 时没有候选路径，任何终结方法都直接返回 `defaultVal`（声明式则用**字段名**作为唯一候选）。
+- 未调用 `.keys()` 时没有候选路径：普通终结方法直接返回 `defaultVal`；标记 `required()` 后
+  因无候选而抛 `MapperError`（声明式则用**字段名**作为唯一候选）。
+
+### 链式 required
+
+自 `0.5.1` 起提供。
+
+```ts
+MapperQuery(api).keys("id", ["data", "id"]).required().int();
+```
+
+- 所有候选都缺失或类型不符时，**终结调用**抛 `MapperError`；`api` 为 `undefined`，恰好一条 issue。
+- issue 的 `path` 是候选描述（如 `id / data.id`），未声明候选时为 `<query>`；
+  `message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`。
+- 候选无法解析时，若候选只有空白字符串则归类为「字段缺失」，否则为「类型不符」。
+  空白串是否算有效值仍由终结器决定：`string()` 默认接受空白串（除非 `emptyAsInvalid`），
+  该归类只在终结器解析失败时生效。
+- 终结器带默认值时依然抛错：`required` 优先，默认值不能掩盖必填。
+- `exists()` 是谓词，不受 `required` 影响。
+- 链式一次只取一个值，不做跨字段聚合；需要聚合全部错误时用 `Mapper.define().parse()`。
+
+```ts
+try {
+  MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().int();
+} catch (error) {
+  if (error instanceof MapperError) {
+    error.issues; // [{ path: "cardId / data.cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
+  }
+}
+```
+
+### 终结器 map 选项
+
+自 `0.5.1` 起提供。
+
+```ts
+type MapperMapFn<T> = (value: T) => T;
+type MapperMap<T> = MapperMapFn<T> | readonly MapperMapFn<T>[];
+
+interface MapperMapOption<T> {
+  map?: MapperMap<T>;
+}
+```
+
+```ts
+MapperQuery(api).keys("n").int(0, { map: (n) => n * 2 });
+MapperQuery(api).keys("name").string("", {
+  map: [(s) => s.trim(), (s) => s.toUpperCase()],
+});
+```
+
+- 单个函数执行一次；函数数组按声明顺序依次执行；空数组原样返回。
+- 在终结器解析后执行，**兜底值也执行**；`required` 抛错时不执行；函数自身异常原样抛出。
+- `abs` 先取绝对值再执行 `map`；兜底值不取绝对值，但仍过 `map`。
+- 返回类型仍由终结器决定，转换函数必须保持同类型。
+- 数字终结器的 `boolean` 简写（`int(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
 
 ## Mapper 字段构造器
 
@@ -276,6 +359,9 @@ import type {
   MapperStringOptions,
   MapperNumberOptions,
   MapperBoolOptions,
+  MapperMapFn,
+  MapperMap,
+  MapperMapOption,
 } from "@vueboot/mapper";
 import {
   MapperError,
@@ -295,6 +381,7 @@ import {
 | `Schema<S>` / `ParseOptions`                                        | `.define()` 的返回值 / `.parse()` 选项（当前只有 `api`）                            | 0.3.0 |
 | `MapperIssue` / `MapperError`                                       | 单条错误 / 聚合错误                                                                 | 0.3.0 |
 | `MapperStringOptions` / `MapperNumberOptions` / `MapperBoolOptions` | 各转换器选项                                                                        | 0.3.0 |
+| `MapperMapFn` / `MapperMap` / `MapperMapOption`                     | 单个转换函数 / 函数或函数数组 / 终结器 `map` 选项                                   | 0.5.1 |
 
 > 构建产物 `dist/index.d.ts` 里还能看到 `arrayCore` / `recordCore`：它们属于 `schema.ts` 的内部实现，被 `export *` 带出，不是公共 API，不要在业务代码中 import 或依赖其签名。
 
@@ -304,7 +391,8 @@ import {
 - 深取值只读**自有属性**（`Object.prototype.hasOwnProperty`），不触碰原型链；只有对象与数组可作为容器下钻，且数组只接受非负整数或纯数字字符串下标。
 - 声明式输出用 `Object.defineProperty` 写入字段，因此字段名本身是 `__proto__` 时作为普通自有属性保存，不会改写原型。
 - 纯函数、模块级无状态：同一输入永远同一输出；不 import Vue、axios 或应用层代码，也不访问 DOM。
-- `MapperQuery` 与 `Field` 都不可变，每次 `keys()` / `required()` / `optional()` / `default()` / `map()` 返回新实例，可安全缓存复用。
+- `MapperQuery` 与 `Field` 都不可变：链式每次 `keys()` / `required()` 返回新实例，
+  声明式每次 `keys()` / `required()` / `optional()` / `default()` / `map()` 返回新实例，可安全缓存复用。
 - `array()` / `record()` 的缺失兜底 `[]` / `{}` 是构造时给定原值，不会二次解析。
 - 链式 `array()` 返回源数组本身、`record()` 返回源对象本身，声明式 `Mapper.array()` / `Mapper.record()` 在不传元素字段 / 字段表时同样直接返回原值：都是引用而不是副本，修改返回值会影响源数据，需要隔离时由使用方自行拷贝。
 

@@ -72,6 +72,15 @@ pnpm build
 ## 版本 / 发布
 
 - Changesets `fixed`：五包共用版本号，任一条 changeset 会把五包一起升到同一版本。
+- 每次发布前按下述三份清单执行：
+  - **A 版本与文档**：确认本次更新是 `minor` 还是 `patch` 并更新 `.changeset`；
+    同步五个包的版本号（`pnpm version-packages`）；对照代码变更整理根 `README.md`
+    与各包 `README.md` / `API.md` / `AGENTS.md`；运行 `pnpm test:coverage`，
+    用最新输出更新根 `README.md` 的覆盖率数据。
+  - **B 提交与推送**：检查文件结构与 `git status`，确保临时交接文档、临时测试文件
+    不在提交清单；用本次发布版本号作为提交标签（如 `v0.4.1`）；推送到远程仓库（含标签）。
+  - **C 分支合并**：若当前工作分支或推送分支不是主分支（`main`），完成后必须主动告知
+    用户将分支合并到主分支；不要假设用户已知，也不要在未合并时就宣称发布完成。
 - 改动后 `pnpm changeset`。发布流程：
   1. `pnpm changeset status` 确认版本级别与受影响包；
   2. `pnpm version-packages` 写入版本号并生成 CHANGELOG；

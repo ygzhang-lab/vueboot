@@ -306,6 +306,34 @@ createHttp({
 - 刷新重放会再次经过业务拦截器：重放时 `config._retry === true`，非幂等副作用逻辑请据此跳过。
 - `response.beforeUnwrap` 会看到**将被刷新的那个 401**；`response.afterSettled` 只看到最终结果，一次请求最多一次成功或一次错误。
 
+### Q：为什么 `beforeUnwrap` 和 `afterSettled` 看到的 `response` 一样？
+
+`unwrap` 是**原地改写同一个 `AxiosResponse`**：把 `response.data` 替换为信封的 `data`，并把 `{ code, message }` 写进不可枚举的 `response.envelope`。两个插槽拿到的是同一个对象引用，因此保留引用稍后再看、或 `console.log(response)` 后展开，看到的都是最终状态，会显得「解包前后一样」。
+
+要在拦截器**执行时立即序列化或拷贝**，不能留对象引用：
+
+```ts
+interceptors: {
+  response: {
+    beforeUnwrap: (res) => {
+      const snapshot = JSON.stringify(res.data); // 立即快照
+      console.log("before:", snapshot);
+      return res;
+    },
+    afterSettled: (res) => {
+      console.log("after:", JSON.stringify(res.data), res.envelope);
+      return res;
+    },
+  },
+},
+```
+
+- 判据：`afterSettled` 里 `res.envelope !== undefined` 说明解包已发生；为 `undefined` 则说明响应没被识别成信封，需检查 `unwrap.fields` / `unwrap.adapter`。
+- 需要解包前的 `code` / `message` 时读 `res.envelope`，不要拿 `res.data` 前后比较。
+- 需要一份不受后续改写影响的原始信封时，自行 `structuredClone(res.data)`。
+
+细节见 [API.md 的 unwrap 规则与 `afterSettled` 各场景可读字段](./API.md)。
+
 ### Q：刷新用的 HTTP 实例可以自定义吗？
 
 可以，有两种方式：

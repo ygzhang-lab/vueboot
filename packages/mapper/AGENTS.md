@@ -23,6 +23,11 @@
   （字段名为 `__proto__` 时会丢字段或改写原型）。
 - **required / optional / default**：三者互斥，最后一个修饰生效；
   required 聚合错误而不是首错中断；optional 缺失为 `undefined`；default 缺失用兜底值。
+- **链式 required / map**：`required()` 只作用于链式终结调用，失败时抛 `MapperError`
+  （`api` 为 `undefined`、单条 issue、`path` 为首个候选路径、未声明候选取 `<query>`，
+  候选列表只出现在 `message`），
+  `exists()` 不受影响；`map` 是终结器 options，在解析后执行且兜底值也执行，
+  required 抛错时跳过，转换函数异常原样抛出。
 - **转换顺序**：先 core 解析，再按声明顺序执行 `map()` transforms。
   `map()` 会立即对 **当时的** 默认值执行一次转换（默认值属于当前输出域）；
   `.default(v)` 传入的是当前字段输出域的值，不会再被 transforms 处理。
@@ -46,7 +51,8 @@
 ## 扩展指引
 
 - 新终止类型：在 `types.ts` 加选项、`query.ts` 加终结器、`field.ts` 加 core、
-  `index.ts` 加 `Mapper.xxx`，四处签名保持一致（`defaultVal` 在前、`options` 在后）。
+  `index.ts` 加 `Mapper.xxx`，四处签名保持一致（`defaultVal` 在前、`options` 在后）；
+  链式终结器还要接受 `MapperMapOption<T>` 并走 `resolve(..., map)`。
 - 数字解析：链式走 `query.ts` 的 `parseNumber`，声明式走 `field.ts` 的 `numberCore`，
   两者都基于 `internal.ts` 的 `toFiniteNumber`；不要引入 `parseInt` 的宽松语义
   （`0x10` / `1_000` / `+1` / `.5` / `5.` 都必须拒绝）。
@@ -62,6 +68,7 @@
 | `mapper-coerce.test.ts` | JSON 数字字面量、bool 宽松转换、string 选项 |
 | `mapper-define.test.ts` | 字段表、required 聚合、默认值/optional/map、嵌套、`__proto__` 字段名 |
 | `mapper-index.test.ts` | `Mapper` 构造器（float/number/int 的 coerce 简写、oneOf 默认值校验）、raw、string 选项、array 元素的 required/optional/default |
+| `mapper-query-required-map.test.ts` | 链式 required 抛错与 issue 形状、终结器 map 选项 |
 
 新增能力至少覆盖：正常值、缺失、类型不符、候选回退、默认值、错误路径。
 

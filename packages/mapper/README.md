@@ -24,7 +24,21 @@ const name = MapperQuery(api)
   .string("匿名", { emptyAsInvalid: true });
 ```
 
-依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，除 `oneOf()` 外省略默认值即用零值。声明式映射则一次定义整个实体：
+依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，除 `oneOf()` 外省略默认值即用零值。
+
+链式入口还可以标记必填、在解析后追加转换：
+
+```ts
+// 所有候选都缺失或类型不符时直接抛 MapperError
+MapperQuery(api).keys("id", ["data", "id"]).required().int();
+
+// map 在终结器解析（含兜底值）之后按顺序执行
+MapperQuery(api)
+  .keys("name")
+  .string("", { map: [(s) => s.trim(), (s) => s.toUpperCase()] });
+```
+
+声明式映射则一次定义整个实体：
 
 ```ts
 import { Mapper, type Infer } from "@vueboot/mapper";
@@ -123,6 +137,12 @@ try {
 
 **链式取到的对象 / 数组能直接修改吗？**
 不能当成副本用。`MapperQuery().array()` 返回源数组本身、`record()` 返回源对象本身，不复制；声明式 `Mapper.array()` / `Mapper.record()` 不传元素字段 / 字段表时同样直接返回原值。返回值和源数据是同一个引用：修改返回值会写回源数据，需要隔离时自行拷贝，包内不做深拷贝也不冻结。细节见 [API.md](./API.md#原型安全与不可变性)。
+
+**链式 `required()` 会聚合错误吗？**
+不会。链式一次只取一个值，失败立即抛 `MapperError`，只有一条 issue（`path` 为首个候选路径，如 `id`，候选列表在 `message` 里）；需要一次收集全部字段错误时用声明式 `Mapper.define().parse()`。
+
+**`map` 能写多个转换吗？**
+能。终结器的 `map` 接受单个函数或函数数组，数组按声明顺序依次执行；它作用于解析结果与兜底值，返回类型仍由终结器决定。
 
 **为什么 `__proto__` 字段不会污染原型？**
 任何路径段命中 `__proto__` / `constructor` / `prototype` 都直接判为不可达；即使它作为字段名出现，输出也会被安全地写成普通自有属性。细节见 [API.md](./API.md#原型安全与不可变性)。

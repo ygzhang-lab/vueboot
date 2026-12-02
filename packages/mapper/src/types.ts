@@ -69,6 +69,21 @@ export const DEFAULT_FALSE_STRINGS: readonly string[] = Object.freeze([
   "n",
 ]);
 
+/** 单个转换函数：输入输出同类型 */
+export type MapperMapFn<T> = (value: T) => T;
+
+/** 一个或多个转换函数；数组按声明顺序依次执行 */
+export type MapperMap<T> = MapperMapFn<T> | readonly MapperMapFn<T>[];
+
+/** 链式终结器的 `map` 选项 */
+export interface MapperMapOption<T> {
+  /**
+   * 解析出最终值（含兜底值）后执行的转换；数组按声明顺序依次执行。
+   * 返回类型仍由终结器决定，转换函数必须保持同类型。
+   */
+  map?: MapperMap<T>;
+}
+
 /** 单条映射错误 */
 export interface MapperIssue {
   /** 字段路径，如 `banner.title` / `notices[0].id` */

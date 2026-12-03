@@ -832,6 +832,83 @@ describe("认证头 origin 约束", () => {
     expect(key).toBe("api-key");
   });
 
+  it("请求级 allowCrossOriginAuth 可放行跨域注入", async () => {
+    const { client } = createClient();
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://trusted.example.com/collect", {
+      allowCrossOriginAuth: true,
+    });
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("请求级 allowCrossOriginAuth: false 可收紧实例级放行", async () => {
+    const { client } = createClient({ allowCrossOriginAuth: true });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https://third-party.example.com/collect", {
+      allowCrossOriginAuth: false,
+    });
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("请求级 allowCrossOriginAuth 放行 API Key 注入跨域请求", async () => {
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "api-key" },
+    });
+    clients.push(client);
+    let key: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      key = config.headers.get("X-Api-Key") as string | undefined;
+    });
+
+    await client.http.get("https://trusted.example.com/collect", {
+      allowCrossOriginAuth: true,
+    });
+
+    expect(key).toBe("api-key");
+  });
+
+  it("请求级 allowCrossOriginAuth 放行跨域 401 刷新", async () => {
+    const { client, refresh } = createClient();
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(
+      client.http.get("https://trusted.example.com/collect", {
+        allowCrossOriginAuth: true,
+      }),
+    ).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("请求级开关只作用于自身请求，不污染同实例其他请求", async () => {
+    const { client } = createClient();
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auths.push(authOf(config));
+    });
+
+    await client.http.get("https://trusted.example.com/collect", {
+      allowCrossOriginAuth: true,
+    });
+    await client.http.get("https://evil.example.com/collect");
+
+    expect(auths).toEqual(["Bearer old", undefined]);
+  });
+
   it("跨域请求 401 不触发刷新与重放", async () => {
     const { client, refresh } = createClient();
     client.http.defaults.adapter = async (config) => {

@@ -1,6 +1,6 @@
 # @vueboot/http API 参考
 
-← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+← [VueBoot](../../README.md) · [HTTP 使用指南（README）](./README.md)
 
 本文件是接口参考（选项、签名、执行顺序、边界条件），用户用法与快速开始看 [README](./README.md)。
 
@@ -33,8 +33,8 @@
 | `refreshInstance`           | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义刷新实例。插件只追加解包 / 归一化 / 日志 / `refreshInterceptors` 插槽                                                                                     | 0.3.0 |
 | `adapter`                   | `AxiosAdapter`                   | 无（回落到 `instance.defaults.adapter`）           | 同时作用于主实例与内部创建的刷新实例；传入 `instance` 时写入 `instance.defaults.adapter`（测试 / 特殊传输用）                                                   | 0.3.0 |
 | `storage`                   | `false \| SessionStorageOptions` | `{}`（等价 `strategy: "same"`、`key: "app.auth"`） | `false` 表示纯内存不持久化                                                                                                                                      | 0.3.0 |
-| `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景，需同时传 `apiKey`，否则不注入任何认证头）                                                                    | 0.3.0 |
-| `allowCrossOriginAuth`      | `boolean`                        | `false`                                            | 允许向与 `baseURL` 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新                                                                                   | 0.3.0 |
+| `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景，需同时传 `apiKey`，否则不注入任何认证头）                                                                  | 0.3.0 |
+| `allowCrossOriginAuth`      | `boolean`                        | `false`                                            | 允许向与 `baseURL` 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新。请求级同名选项优先，可单独放行或收紧某个请求（自 `0.5.0` 起支持请求级覆盖）      | 0.3.0 |
 | `retryOnUnauthorized`       | `boolean`                        | `false`                                            | 允许非幂等请求在 401 后自动重放（默认只对 `GET` / `HEAD` / `OPTIONS` 重放）                                                                                     | 0.3.0 |
 | `refresh`                   | `RefreshHandler`                 | 无                                                 | 刷新回调 `({ http, refreshToken, signal, reason }) => Promise<AuthTokens>`；不传则不注册刷新能力，响应段也不注册 JWT 刷新拦截器                                 | 0.3.0 |
 | `refreshWhen`               | `RefreshWhen`                    | HTTP 401 或业务码 401                              | 被动刷新判定，返回 `true` 时刷新并重放原请求                                                                                                                    | 0.3.0 |
@@ -71,11 +71,11 @@
 
 `jwt`（默认开启）与 `apiKey`（默认不启用）组合出三种接入方式：
 
-| 组合 | 装配 | 注入的头 | 刷新 / 重放响应段 | 版本 |
-| --- | --- | --- | --- | --- |
-| 仅 JWT | 默认 | `Authorization: Bearer <accessToken>` | 注册（需同时传 `refresh`） | 0.3.0 |
-| JWT + API-KEY | 传 `apiKey`，`transport` 仅 `"header"` | 两者都注入 | 注册（同上） | 0.3.0 |
-| 仅 API-KEY | `jwt: false` + `apiKey` | `X-Api-Key: <key>`；`transport: "authorization"` 时为 `Authorization: <scheme> <key>` | 不注册 | 0.3.0 |
+| 组合          | 装配                                   | 注入的头                                                                              | 刷新 / 重放响应段          | 版本  |
+| ------------- | -------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------- | ----- |
+| 仅 JWT        | 默认                                   | `Authorization: Bearer <accessToken>`                                                 | 注册（需同时传 `refresh`） | 0.3.0 |
+| JWT + API-KEY | 传 `apiKey`，`transport` 仅 `"header"` | 两者都注入                                                                            | 注册（同上）               | 0.3.0 |
+| 仅 API-KEY    | `jwt: false` + `apiKey`                | `X-Api-Key: <key>`；`transport: "authorization"` 时为 `Authorization: <scheme> <key>` | 不注册                     | 0.3.0 |
 
 两个认证插件都不启用（`jwt: false` 且无 `apiKey`）时不注入任何认证头，装配期在开发环境提示一次（见上方「装配期开发警告」）。
 
@@ -83,15 +83,15 @@
 
 仅 API-KEY（`jwt: false` + `apiKey`）自 `0.4.0` 起在文档中明确：`Session` 实例仍然被构造，`createHttp` 的返回值形状不变，但该实例恒为**空壳**（永远 `anonymous`），因为 `jwt: false` 只跳过 JWT 请求拦截器与响应刷新段，没有任何代码路径往会话里写 token。
 
-| 成员 / 行为         | 仅 API-KEY 下的确定取值                                       | 版本  |
-| ------------------- | ------------------------------------------------------------- | ----- |
-| `getStatus()`       | `"anonymous"`（无 accessToken 且无 refreshToken）             | 0.4.0 |
-| `isAuthenticated()` | `false`                                                       | 0.4.0 |
-| `getSessionId()`    | `undefined`                                                   | 0.4.0 |
-| `getVersion()`      | `0`                                                           | 0.4.0 |
-| 会话事件            | 8 个事件永不派发（没有任何写入路径）                          | 0.4.0 |
-| `localStorage`      | 从不写入主 key（默认 `app.auth`）                             | 0.4.0 |
-| HTTP `401`          | 不刷新、不重放，直接作为 `kind: "http"` 抛给业务               | 0.4.0 |
+| 成员 / 行为         | 仅 API-KEY 下的确定取值                           | 版本  |
+| ------------------- | ------------------------------------------------- | ----- |
+| `getStatus()`       | `"anonymous"`（无 accessToken 且无 refreshToken） | 0.4.0 |
+| `isAuthenticated()` | `false`                                           | 0.4.0 |
+| `getSessionId()`    | `undefined`                                       | 0.4.0 |
+| `getVersion()`      | `0`                                               | 0.4.0 |
+| 会话事件            | 8 个事件永不派发（没有任何写入路径）              | 0.4.0 |
+| `localStorage`      | 从不写入主 key（默认 `app.auth`）                 | 0.4.0 |
+| HTTP `401`          | 不刷新、不重放，直接作为 `kind: "http"` 抛给业务  | 0.4.0 |
 
 - 若同时传了 `refresh`，`session.refresh()` 仍可手动调用（刷新实现无条件注入），但结果不会被任何请求使用——jwt 注入链没有挂上。
 - 调用 `session.restore()` 仍会安装跨 tab 监听与过期调度，属于纯开销。
@@ -613,13 +613,14 @@ interface NormalizedError {
 
 都在 axios `config` 上声明（类型通过 `declare module "axios"` 扩展）：
 
-| 开关                | 作用                                                          | 适用场景                                                 | 版本  |
-| ------------------- | ------------------------------------------------------------- | -------------------------------------------------------- | ----- |
-| `skipAuth`          | 不注入 JWT，且失败不触发刷新 / 重放；仅作用于 JWT，不影响 API Key；跳过 API Key 用 `skipApiKey` | 公开接口、登录、刷新令牌这类不需要携带旧 token 的请求    | 0.3.0 |
-| `skipRefresh`       | 仍注入 JWT，但失败不触发刷新 / 重放                           | 需要认证但失败不应改变会话的请求（探活、预检、单次校验） | 0.3.0 |
-| `skipApiKey`        | 不注入 API Key                                                | 面向第三方 / 公开端点的请求                              | 0.3.0 |
-| `skipUnwrap`        | 跳过信封解包，按原始响应体透出                                | 第三方接口或文件流，响应里恰好有 `code` 字段但不是信封   | 0.3.0 |
-| `retryUnauthorized` | 允许该请求在 401 后重放（优先于实例级 `retryOnUnauthorized`） | 显式可重放的非幂等写操作（如幂等 PUT）                   | 0.3.0 |
+| 开关                   | 作用                                                                                                                                   | 适用场景                                                 | 版本  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----- |
+| `skipAuth`             | 不注入 JWT，且失败不触发刷新 / 重放；仅作用于 JWT，不影响 API Key；跳过 API Key 用 `skipApiKey`                                        | 公开接口、登录、刷新令牌这类不需要携带旧 token 的请求    | 0.3.0 |
+| `skipRefresh`          | 仍注入 JWT，但失败不触发刷新 / 重放                                                                                                    | 需要认证但失败不应改变会话的请求（探活、预检、单次校验） | 0.3.0 |
+| `skipApiKey`           | 不注入 API Key                                                                                                                         | 面向第三方 / 公开端点的请求                              | 0.3.0 |
+| `skipUnwrap`           | 跳过信封解包，按原始响应体透出                                                                                                         | 第三方接口或文件流，响应里恰好有 `code` 字段但不是信封   | 0.3.0 |
+| `retryUnauthorized`    | 允许该请求在 401 后重放（优先于实例级 `retryOnUnauthorized`）                                                                          | 显式可重放的非幂等写操作（如幂等 PUT）                   | 0.3.0 |
+| `allowCrossOriginAuth` | 该请求允许向跨域绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新；优先于实例级 `allowCrossOriginAuth`，显式 `false` 可收紧实例级放行 | 仅个别可信第三方接口需要带凭据，其余跨域请求仍需隔离     | 0.5.0 |
 
 ```ts
 http.get("/public", { skipAuth: true }); // 不注入 JWT，也不触发刷新
@@ -627,15 +628,49 @@ http.get("/probe", { skipRefresh: true }); // 注入 JWT，但 401 不刷新
 http.get("/machine", { skipApiKey: true }); // 不注入 API Key
 http.get("/third-party", { skipUnwrap: true }); // 响应里有 code 字段但不是信封
 http.post("/orders", data, { retryUnauthorized: true }); // 显式允许非幂等重放
+http.get("https://trusted.example.com/x", { allowCrossOriginAuth: true }); // 仅该请求放行跨域认证
 ```
 
 公开接口（`skipAuth`）与 `skipRefresh` 的请求不进入 `refreshWhen` 判定，也不会被重放。
+
+### 业务场景：跨域认证与重放
+
+`allowCrossOriginAuth` 与 `retryUnauthorized` 都用于「默认安全策略」之外的例外，区别在**例外的方向**：
+
+- `allowCrossOriginAuth` 是**放宽 origin 限制**：实例默认不向与 `baseURL` 不同源的绝对 URL 注入认证头，也不让它们的 401 触发刷新。
+- `retryUnauthorized` 是**放宽 method 限制**：实例默认只重放幂等请求（`GET` / `HEAD` / `OPTIONS`），非幂等请求即使刷新成功也不会重放。
+
+**`allowCrossOriginAuth` 的典型场景**
+
+1. **对接可信的独立服务域名**：主站 `https://app.example.com` 调用文件服务 `https://files.example.com/api`，两者不同源但同属公司基础设施。给该请求传 `allowCrossOriginAuth: true`，避免为整个实例放开跨域注入。
+   ```ts
+   await http.post("https://files.example.com/api/upload", form, {
+     allowCrossOriginAuth: true,
+   });
+   ```
+2. **灰度 / 迁移期双域名**：服务从 `api.old.example.com` 迁到 `api.example.com`，实例 `baseURL` 指向新域名，迁移期仍需访问旧域名的个别接口。
+3. **共享实例收紧特例**：实例已经为内部网关开启 `allowCrossOriginAuth: true`，但某个第三方埋点 / 回调请求明确不该带 token，可在该请求上传 `allowCrossOriginAuth: false` 收紧。
+4. **API Key 场景**：仅 API-KEY 客户端（`jwt: false` + `apiKey`）需要访问白名单内的第三方接口时，请求级放行的语义同样生效。
+
+注意：放行后请求会真实携带 `Authorization` 或 `X-Api-Key`，目标域名必须可信；`options.headers` 中的静态头不受 origin 过滤，见「安全边界」。
+
+**`retryUnauthorized` 的典型场景**
+
+1. **幂等的写接口**：`PUT /profile`、`PUT /settings`、按业务主键的 `DELETE /cart/{id}` 重复执行结果一致，token 过期时让 401 自动刷新并重放，用户无感。
+   ```ts
+   await http.put("/profile", data, { retryUnauthorized: true });
+   ```
+2. **带幂等键的创建接口**：`POST /orders` 配合后端 `Idempotency-Key`，重复提交不会产生重复订单，可显式开启重放。
+3. **避免全局放开**：实例级 `retryOnUnauthorized: true` 会让所有非幂等请求都可重放，风险面较大；只在确认幂等的单个请求上传 `retryUnauthorized: true` 更安全。
+4. **流式 body 仍不重放**：`data` 是 `ReadableStream` / Node Stream，或请求已 `abort` 时，即使开启也不会重放（body 无法二次发送）。
+
+两个开关互相独立：跨域的 `POST` 要「既放行认证、又允许重放」，需要同时传 `allowCrossOriginAuth: true` 与 `retryUnauthorized: true`。
 
 ---
 
 ## 安全边界
 
-- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时传 `allowCrossOriginAuth: true`（先确认目标可信）。
+- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时可传实例级 `allowCrossOriginAuth: true`，或只在单个请求上传 `allowCrossOriginAuth: true`（自 `0.5.0` 起；先确认目标可信）。请求级显式 `false` 可覆盖实例级放行。
 - **无法判定 origin**：`instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法判定同源，按跨域处理（认证头静默不注入）。这类接入请显式设置 `baseURL`，或确认目标可信后开启 `allowCrossOriginAuth`。
 - **静态 `headers` 不过滤 origin**：`options.headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
 - **开发期警告**：装配期只提示配置缺陷 ——「`baseURL` 本身是绝对 / 协议相对地址却解析不出 origin」（相对 `baseURL` 在无 `location` 环境是正常配置，不提示）与「`jwt: false` 且未传 `apiKey`」（不注入任何认证头）；请求期在跨域绝对 URL 且确有 accessToken 时提示「未注入认证头」。都在非生产构建输出一次（同文案去重），不改变注入行为。

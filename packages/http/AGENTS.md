@@ -48,6 +48,8 @@
   认证判定与实际请求脱钩，仅 API-KEY 下 `isAuthenticated()` 不可用作守卫，401 不刷新不重放。
 - 认证头 origin 约束：绝对 / 协议相对 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，
   不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。
+  请求级 `config.allowCrossOriginAuth` 优先于实例级（`??` 合并，显式 `false` 可收紧），
+  三个读取点必须保持一致：api-key 注入、jwt 注入、jwt 401 刷新判定。
   SSR 无法确定基准 origin 时按跨域处理；`instance` 没有 `baseURL` 的接入方需要在
   README 中引导显式设置 `baseURL` 或 `allowCrossOriginAuth`。
 - 开发期警告：装配期仅当 `isAbsoluteRequestUrl(baseURL)` 为 true 且

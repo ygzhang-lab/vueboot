@@ -22,6 +22,11 @@ declare module "axios" {
     skipRefresh?: boolean;
     /** 允许非幂等请求在 401 后重放；默认只对 GET / HEAD / OPTIONS 生效 */
     retryUnauthorized?: boolean;
+    /**
+     * 允许向与 baseURL 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新。
+     * 优先于实例级 `allowCrossOriginAuth`；显式 `false` 可收紧单个请求。
+     */
+    allowCrossOriginAuth?: boolean;
     /** 跳过响应信封解包，按原始响应透出 */
     skipUnwrap?: boolean;
     _retry?: boolean;

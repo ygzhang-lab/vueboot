@@ -1,6 +1,6 @@
 # @vueboot/http — 会话化 HTTP 客户端
 
-← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [HTTP 接口参考（API）](./API.md)
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
@@ -165,7 +165,7 @@ try {
 
 示例中 `User`、`toast`、`currentUser` 是业务侧实现，`kind` / `status` / `message` 来自 `NormalizedError`。
 
-`kind` 取值：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`。请求级开关（`skipAuth` / `skipRefresh` / `skipApiKey` / `skipUnwrap`）见下方「常用任务」。
+`kind` 取值：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`。请求级开关（`skipAuth` / `skipRefresh` / `skipApiKey` / `skipUnwrap` / `retryUnauthorized` / `allowCrossOriginAuth`）见下方「常用任务」。
 
 完整可运行工程（路由守卫、Pinia 镜像会话、日志与刷新回调）见 [Vant 移动端骨架](../../example/vueboot-vant-skeleton/README.md)。
 
@@ -211,7 +211,7 @@ export const { http } = createHttp({
 
 - 仅 API-KEY 没有刷新与重放：`jwt: false` 时不注册响应侧的刷新拦截器，401 直接作为 `kind: "http"` 抛给业务。
 - `apiKey.transport: "authorization"` 与 JWT 同时启用会在装配期抛错——两个插件都写 `Authorization`。
-- 跨域绝对 URL 默认不注入任何认证头，确需携带时开 `allowCrossOriginAuth`（先确认目标可信）。
+- 跨域绝对 URL 默认不注入任何认证头，确需携带时可开实例级 `allowCrossOriginAuth`，或只给单个请求传 `allowCrossOriginAuth: true`（先确认目标可信）。
 - `skipAuth` 只关闭 JWT，**不影响 API Key**；跳过 API Key 用 `skipApiKey`。
 - 写了 `jwt: false` 却忘了传 `apiKey` 时不会注入任何认证头，开发环境会打一条 `[@vueboot/http]` 警告提示。
 
@@ -241,6 +241,41 @@ http.get("/third", { skipUnwrap: true }); // 响应里有 code 字段但不是�
 http.get("/machine", { skipApiKey: true }); // 不注入 API Key
 ```
 
+### 访问需要认证的跨域接口
+
+绝对 URL 与 `baseURL` 不同源时，默认不注入 JWT / API Key，也不会因 401 触发刷新。只对可信目标放行：
+
+```ts
+// 只放行这一次请求，实例其余跨域请求仍不带凭据
+await http.get("https://files.example.com/api/list", {
+  allowCrossOriginAuth: true,
+});
+
+// 实例级已放行时，也可以对个别请求收紧
+await http.get("https://third-party.example.com/ping", {
+  allowCrossOriginAuth: false,
+});
+```
+
+放行后请求会真实携带 `Authorization` 或 `X-Api-Key`，目标域名必须可信；更多场景见 [API.md 的「业务场景：跨域认证与重放」](./API.md)。
+
+### 让非幂等请求在 401 后重放
+
+默认只重放 `GET` / `HEAD` / `OPTIONS`，避免订单、支付类请求重复提交。确认接口幂等后再单独开启：
+
+```ts
+// 重复执行结果一致：token 过期时自动刷新并重放，用户无感
+await http.put("/profile", data, { retryUnauthorized: true });
+
+// 创建类接口需配合后端幂等键，重复提交不会产生重复数据
+await http.post("/orders", data, {
+  retryUnauthorized: true,
+  headers: { "Idempotency-Key": idempotencyKey },
+});
+```
+
+实例级 `retryOnUnauthorized: true` 会放开所有非幂等请求，风险更大；优先按请求开启。跨域 `POST` 若要同时放行认证与重放，两个开关都要传。
+
 ### token 存哪里
 
 ```ts
@@ -249,6 +284,25 @@ storage: { key: "app.auth", strategy: "omit" } // 只把 accessToken 写入快�
 storage: { key: "app.auth", strategy: "separate" } // refreshToken 单独存到 `${key}.rt`
 storage: false // 纯内存，不持久化
 ```
+
+### token 安全
+
+本包默认已经做了这些：
+
+- 跨域绝对 URL 不注入 JWT / API Key，避免凭据被带到第三方域名；确需放行必须显式开启 `allowCrossOriginAuth`。
+- `strategy: "omit"` 可让 refreshToken 只存在于 httpOnly cookie，前端 JS 只持有 accessToken 快照。
+- 错误脱敏：`error.config` 不可枚举，`raw` 丢弃请求配置，日志只记录路径、状态码等，不含 headers / token / query 值。
+- 刷新单飞、会话代际守卫与登出竞态守卫，降低并发刷新、跨账号重放和 `Bearer undefined` 的风险。
+- 默认只重放幂等请求，避免重复提交；持久化快照一律按不可信输入处理。
+
+但客户端只能做到「不主动泄露」。token 一旦落入 XSS 或恶意脚本，前端存储与加密都可能被同源脚本读取。推荐业务层叠加以下方向：
+
+1. **与后端 API 配合改用 httpOnly cookie**：把 refreshToken（必要时连同 accessToken）写入 `httpOnly` + `Secure` + `SameSite` cookie，前端改用 `strategy: "omit"` / `cookieMode`，从根源上避免 JS 直接接触长期凭据。
+2. **一次性会话 TK**：在自定义请求头中为每次会话加入由 `Nonce + Timestamp` 组成的 TK，后端校验 nonce 未被消费且时间戳在有效窗口内，抵御请求重放。
+3. **数据签名防篡改**：对请求体或关键字段附加 HMAC / 非对称签名（内容覆盖 nonce、timestamp 与请求摘要），后端先验签再处理；签名密钥不要硬编码在前端常量里。
+4. **序列化接口结合浏览器指纹加密**：在请求序列化层用浏览器指纹派生密钥加密 payload，缓解 token 裸奔复用。
+
+以上措施均由前端承载，客户端加密抵御不了能执行同源脚本的攻击者，如浏览器指纹不稳定且可伪造，只能增加攻击成本。这些手段只是纵深防御，最佳实践是前后端结合共同抵御攻击，后端加强会话校验，双 Token 签发，实现 JWT 监管措施，签发短时有效期 Token，提供撤销能力。
 
 ### 文件下载与二进制响应
 
@@ -375,7 +429,7 @@ createHttp({
 
 ### Q：为什么 POST 收到 401 不会自动重放？
 
-自动重放默认只对幂等 method（`GET` / `HEAD` / `OPTIONS`）开启，避免订单、支付类请求重复提交。需要时在实例上开 `retryOnUnauthorized: true`，或对单个请求传 `retryUnauthorized: true`。
+自动重放默认只对幂等 method（`GET` / `HEAD` / `OPTIONS`）开启，避免订单、支付类请求重复提交。需要时在实例上开 `retryOnUnauthorized: true`，或对单个请求传 `retryUnauthorized: true`（推荐，风险面更小）。注意流式 body（`ReadableStream` / Node Stream）和已 `abort` 的请求即使开启也不会重放。典型场景与跨域认证的组合用法见 [API.md 的「业务场景：跨域认证与重放」](./API.md)。
 
 ### Q：刷新失败会自动登出吗？
 
@@ -414,13 +468,27 @@ createHttp({
 
 - 只支持 Axios，请选择安全的 axios 版本；不做 Fetch 抽象（`Session` 与传输无关，可自行另建适配）。
 - 不在 `session` 里存业务用户信息（如 profile），那是 Pinia 的职责。
-- 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时开 `allowCrossOriginAuth`。
+- 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时可开实例级 `allowCrossOriginAuth`，或只对单个请求传 `allowCrossOriginAuth: true`（请求级显式 `false` 可收紧实例级放行）。
 - `strategy: "same"`（默认）会把 refreshToken 明文写进 localStorage；存在 XSS / 第三方脚本风险时改用 `strategy: "omit"` + httpOnly cookie。
 - `cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护，`SameSite` / 双提交 token / `Origin` 校验由后端或网关约定。
 - 仅 API-KEY 时不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——该模式下二者都不会发生。
 - 空字符串 token 按「未提供」处理；刷新失败不自动登出。
 
+## 安全实践
+
+行业最佳实践可归纳为：全站 HTTPS 并启用 HSTS；长期凭据只放 `httpOnly` + `Secure` + `SameSite` cookie，accessToken 短时效、优先只驻留内存；启用 CSP、定期审计依赖并杜绝未转义渲染；后端实现 refresh token 轮换、撤销列表与异常登录检测，按最小权限签发；token 不进入 URL、日志和错误上报。本包的 `strategy: "omit"`、跨域认证隔离、错误脱敏与日志限制应与上述措施配合，高风险接口再叠加一次性 nonce、时间戳与签名校验，形成纵深防御。
+
+## 测试覆盖率
+
+`pnpm test:coverage` 最近一次全量结果：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 96.89% | 91.92% | 97.95% | 97.88% |
+
+在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
+
 ## 延伸阅读
 
-- [接口参考（API.md）](./API.md)：完整选项、Session 方法、刷新契约、拦截器顺序、错误形状。
-- [项目根 README](../../README.md)：五个包的安装与设计原则。
+- [HTTP 包接口参考（API.md）](./API.md)：完整选项、Session 方法、刷新契约、拦截器顺序、错误形状。
+- [VueBoot](../../README.md)：五个包的安装与设计原则。

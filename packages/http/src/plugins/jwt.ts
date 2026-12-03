@@ -113,7 +113,9 @@ export function createJwtRequestInterceptor(
   return async (config) => {
     if (config.skipAuth) return config;
     // 绝对 URL 会绕过 baseURL；跨域时既不注入 token，也不记录版本
-    if (!allowCrossOriginAuth && !isSameOriginRequest(config)) {
+    // 请求级开关优先于实例级配置
+    const allowCrossOrigin = config.allowCrossOriginAuth ?? allowCrossOriginAuth;
+    if (!allowCrossOrigin && !isSameOriginRequest(config)) {
       // 只在实际会携带凭据时提示：匿名 / 公开请求被跳过是预期行为
       if (!isAbsoluteRequestUrl(config.baseURL) && session.getAccessToken()) {
         warnDev(
@@ -167,8 +169,9 @@ export function createJwtResponseInterceptor(
       return Promise.reject(rawError);
     }
     // 跨域失败与本地会话无关：不刷新、不重放
+    // 请求级开关优先于实例级配置
     if (
-      !(options.allowCrossOriginAuth ?? false) &&
+      !(config.allowCrossOriginAuth ?? options.allowCrossOriginAuth ?? false) &&
       !isSameOriginRequest(config)
     ) {
       return Promise.reject(rawError);

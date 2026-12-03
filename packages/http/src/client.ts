@@ -102,6 +102,7 @@ export interface CreateHttpOptions {
   /**
    * 允许绝对 URL 指向与 baseURL 不同源时仍注入 JWT / API Key。
    * 默认 false：跨域请求不携带任何认证凭据。
+   * 可按请求用 `config.allowCrossOriginAuth` 覆盖（优先于本项）。
    */
   allowCrossOriginAuth?: boolean;
   /**

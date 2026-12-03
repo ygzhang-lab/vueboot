@@ -32,8 +32,10 @@ export function createApiKeyInterceptor(
 
   return async (config) => {
     if (config.skipApiKey) return config;
-    // 跨域绝对 URL 不注入，避免把 API Key 发给第三方主机
-    if (!allowCrossOriginAuth && !isSameOriginRequest(config)) return config;
+    // 跨域绝对 URL 不注入，避免把 API Key 发给第三方主机；
+    // 请求级开关优先于实例级配置
+    const allowCrossOrigin = config.allowCrossOriginAuth ?? allowCrossOriginAuth;
+    if (!allowCrossOrigin && !isSameOriginRequest(config)) return config;
     const key = await getApiKey();
     if (!key) return config;
     if (transport === "authorization") {

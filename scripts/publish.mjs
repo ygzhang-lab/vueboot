@@ -54,6 +54,73 @@ function isPublished(name) {
   }
 }
 
+function isTagPushed(tag) {
+  try {
+    const out = execFileSync(
+      "git",
+      ["ls-remote", "--tags", "origin", `refs/tags/${tag}`],
+      { encoding: "utf8" },
+    );
+    return out.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 发布完成后补 tag 与 GitHub Release。
+ * changesets/action 无法从自定义 publish 命令推断发布结果，因此由脚本负责；
+ * 全部操作幂等，重跑发布时不会产生重复 tag / Release。
+ */
+function createTagAndRelease() {
+  const tag = `v${version}`;
+
+  try {
+    execFileSync("git", ["rev-parse", "--verify", tag], { stdio: "pipe" });
+  } catch {
+    console.log(`[publish] 创建 tag ${tag}`);
+    execFileSync("git", ["tag", tag], { stdio: "inherit" });
+  }
+
+  if (!isTagPushed(tag)) {
+    console.log(`[publish] 推送 tag ${tag}`);
+    execFileSync("git", ["push", "origin", tag], { stdio: "inherit" });
+  }
+
+  if (!process.env.GITHUB_TOKEN) {
+    console.warn("[publish] 未设置 GITHUB_TOKEN，跳过 GitHub Release 创建");
+    return;
+  }
+
+  try {
+    execFileSync("gh", ["release", "view", tag], { stdio: "pipe" });
+    return;
+  } catch {
+    // Release 不存在，继续创建
+  }
+
+  try {
+    execFileSync(
+      "gh",
+      [
+        "release",
+        "create",
+        tag,
+        "--title",
+        tag,
+        "--notes",
+        `VueBoot ${version}`,
+        "--verify-tag",
+      ],
+      { stdio: "inherit" },
+    );
+  } catch {
+    console.warn(
+      `[publish] GitHub Release ${tag} 创建失败（tag 已推送，可手动补建）`,
+    );
+  }
+}
+
 for (const pkg of packages) {
   const spec = `${pkg.name}@${version}`;
 
@@ -77,6 +144,10 @@ for (const pkg of packages) {
     cwd: join(ROOT, "packages", pkg.dir),
     stdio: "inherit",
   });
+}
+
+if (!dryRun) {
+  createTagAndRelease();
 }
 
 console.log(`[publish] 完成：${version}`);

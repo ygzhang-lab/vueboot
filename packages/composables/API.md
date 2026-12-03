@@ -1,6 +1,6 @@
 # @vueboot/composables — 接口参考
 
-← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+← [VueBoot](../../README.md) · [Composables 使用指南（README）](./README.md)
 
 本文件是接口参考（字段表、签名、DOM 副作用时序、解析规则）；用户用法与常见问题看 [README](./README.md)。
 
@@ -23,20 +23,20 @@
 
 ## 入口清单
 
-| 入口                               | 导出                                                                                                    | 说明                                             | 版本  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----- |
-| `@vueboot/composables`             | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态                           | 0.3.0 |
-| `@vueboot/composables`             | `useUserAgent`                                                                                          | UA 响应式状态与方法                              | 0.3.0 |
-| `@vueboot/composables`             | `useColorMode`                                                                                          | 可写主题模式 ref（持久化 + 同步 `<html>` class） | 0.3.3 |
-| `@vueboot/composables`             | `usePreferredDark`                                                                                      | 系统是否偏好暗色（只读）                         | 0.3.3 |
-| `@vueboot/composables`             | `useEventListener`                                                                                      | 可停止的静态 target 事件监听                     | 0.3.3 |
-| `@vueboot/composables`             | `ComposablesPlugin`                                                                                     | `app.use()` 安装，提供 `$env` 与三个工具方法     | 0.3.3 |
-| `@vueboot/composables`             | `compareVersion` / `isVersionKnown` / `isVersionAtLeast`                                                | 版本工具（纯函数）                               | 0.3.0 |
-| `@vueboot/composables`             | `detectDeviceCapabilities`                                                                              | UA 之外的 JS 能力探查                            | 0.3.0 |
-| `@vueboot/composables/user-agent`  | `parseUserAgent` / `readUserAgentSnapshot` / `detectTouchSupport` / `readAndroidVersionFromClientHints` | 纯解析与能力探查                                 | 0.3.0 |
-| `@vueboot/composables/orientation` | `resolveOrientation`                                                                                    | 纯方向判定                                       | 0.3.0 |
-| `@vueboot/composables/environment` | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态的窄入口                   | 0.4.0 |
-| `@vueboot/composables/use-user-agent` | `useUserAgent`                                                                                       | UA 响应式状态的窄入口                            | 0.4.0 |
+| 入口                                  | 导出                                                                                                    | 说明                                             | 版本  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----- |
+| `@vueboot/composables`                | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态                           | 0.3.0 |
+| `@vueboot/composables`                | `useUserAgent`                                                                                          | UA 响应式状态与方法                              | 0.3.0 |
+| `@vueboot/composables`                | `useColorMode`                                                                                          | 可写主题模式 ref（持久化 + 同步 `<html>` class） | 0.3.3 |
+| `@vueboot/composables`                | `usePreferredDark`                                                                                      | 系统是否偏好暗色（只读）                         | 0.3.3 |
+| `@vueboot/composables`                | `useEventListener`                                                                                      | 可停止的静态 target 事件监听                     | 0.3.3 |
+| `@vueboot/composables`                | `ComposablesPlugin`                                                                                     | `app.use()` 安装，提供 `$env` 与三个工具方法     | 0.3.3 |
+| `@vueboot/composables`                | `compareVersion` / `isVersionKnown` / `isVersionAtLeast`                                                | 版本工具（纯函数）                               | 0.3.0 |
+| `@vueboot/composables`                | `detectDeviceCapabilities`                                                                              | UA 之外的 JS 能力探查                            | 0.3.0 |
+| `@vueboot/composables/user-agent`     | `parseUserAgent` / `readUserAgentSnapshot` / `detectTouchSupport` / `readAndroidVersionFromClientHints` | 纯解析与能力探查                                 | 0.3.0 |
+| `@vueboot/composables/orientation`    | `resolveOrientation`                                                                                    | 纯方向判定                                       | 0.3.0 |
+| `@vueboot/composables/environment`    | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态的窄入口                   | 0.4.0 |
+| `@vueboot/composables/use-user-agent` | `useUserAgent`                                                                                          | UA 响应式状态的窄入口                            | 0.4.0 |
 
 类型随之导出：主入口有 `ThemeMode` / `EnvironmentOptions` / `EnvironmentState` /
 `UserAgentState` / `UserAgentSnapshot` / `OSName` / `BrowserName` / `KernelName` /
@@ -58,6 +58,37 @@
 > import { resolveOrientation } from "@vueboot/composables/orientation";
 > ```
 
+## 响应式与更新时机
+
+两个 composable 都返回模块级单例 `readonly(reactive(...))`，字段是内部 `computed`，
+属性访问时已解包。因此**解构会丢响应性**，`watch` 必须传 getter（`watch(() => ua.isWeChat, cb)`）。
+状态只在下列时机刷新，其余时间保持上一次的读数：
+
+| 触发源                      | 更新的状态                                                  | 更新方式                                                                    |
+| --------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `window.resize`             | `width` / `height` / 方向相关字段与 `<html>` 属性            | rAF 合帧后重读视口，每帧最多读一次布局                                      |
+| `visualViewport.resize`     | 同上                                                        | 同样合帧；`visualViewport` 不存在时不挂监听                                 |
+| `window.orientationchange`  | 同上                                                        | 立即重读一次，再延迟 120ms 补读（iOS 的尺寸更新可能晚于事件）               |
+| `window.pageshow`           | 同上 + `UserAgentState`                                     | 重读视口 / 方向，并重新解析 UA（BFCache 恢复、页面返回）                    |
+| 系统亮暗模式切换            | `isDark` / `colorTheme` / `<html>` 属性                      | `matchMedia("(prefers-color-scheme: dark)")` 的 `change` 事件               |
+| 其他标签页修改主题          | `colorMode` / `isDark` / `.light` / `.dark` class           | `useColorMode` 的跨标签页 `storage` 同步                                    |
+| `env.setThemeMode()`        | 同上                                                        | 唯一主题写入口                                                              |
+| `ua.refreshUserAgent()`     | `UserAgentState` 全部字段                                   | 同步替换快照，返回的 Promise 在 UA-CH 补写后 resolve                        |
+| UA-CH 异步补写              | 仅 `osVersion`                                              | 首次解析后补写被冻结的 Android 版本；快照已被新一次刷新替换时放弃本次写入   |
+
+补充说明：
+
+- 上述时序自 `0.3.0` 起；`0.4.0` 起监听改为首次调用时懒注册，触发时机与绑定位置不变。
+- 监听注册在包内部的 detached `effectScope` 上，调用方组件卸载不会移除，也不需要手动清理。
+- **UA 不做持续观测**：页面存活期内 UA 基本不变，除 `pageshow` 与 `refreshUserAgent()` 外
+  不会重算。切换桌面 / 移动模式、或首屏 UA 读数不可信时，请手动 `await ua.refreshUserAgent()`。
+- `parseUserAgent` 的 `screenShortSide` 只在解析时采样一次，后续窗口缩放**不会**重算
+  UA 形态字段（`isMobile` / `isTablet` / `isDesktop`）；设备屏幕短边通常不随窗口变化，
+  若首屏在特殊容器里读到 `0`，同样需要手动刷新。
+- `refreshViewport()` 每次都赋新对象，watcher 按引用触发，因此每次 `resize` 合帧都会重写
+  一次 `<html>` 属性（值未变时写入内容相同）。
+- 无 DOM（SSR / Node）时不注册任何监听，状态保持不变，见「SSR 降级」。
+
 ## setupEnvironment / useEnvironment
 
 ```ts
@@ -78,8 +109,16 @@ function useEnvironment(): EnvironmentState;
 | 字段         | 类型             | 默认值                 | 说明                                                                             | 版本  |
 | ------------ | ---------------- | ---------------------- | -------------------------------------------------------------------------------- | ----- |
 | `storageKey` | `string`         | `"vueboot-color-mode"` | 主题持久化 key；同 origin 多应用应各用不同 key，兼容旧版本可传 `"h5.color-mode"` | 0.3.0 |
-| `lightClass` | `string \| null` | 不写                   | 额外写的第三方 UI 亮色 class（如 `van-theme-light`）                             | 0.3.0 |
-| `darkClass`  | `string \| null` | 不写                   | 额外写的第三方 UI 暗色 class（如 `van-theme-dark`），不应与 `lightClass` 相同    | 0.3.0 |
+| `lightClass` | `string \| null` | 不写                   | 额外写的第三方 UI 亮色 class（如 `van-theme-light`）；仅支持单个 class 名        | 0.3.0 |
+| `darkClass`  | `string \| null` | 不写                   | 额外写的第三方 UI 暗色 class（如 `van-theme-dark`）；仅支持单个 class 名，不应与 `lightClass` 相同 | 0.3.0 |
+
+`lightClass` / `darkClass` **只接受单个 class 名**（一个 token）：
+
+- 不要带前导 `.`：传 `"van-theme-dark"`，不要传 `".van-theme-dark"`；后者会按原样成为
+  类名 `.van-theme-dark`，CSS 选择器 `.van-theme-dark` 匹配不到。
+- 不能包含空格、逗号、制表符、换行等空白 / 分隔字符：`classList` 不会拆分或规范化，
+  带空白字符时直接抛 `InvalidCharacterError`，逗号则会成为类名的一部分。
+- 该值在首次初始化时原样使用，本包不做校验、裁剪或修正；非法值不会被自动纠正。
 
 `.light` / `.dark` 始终由 `useColorMode` 维护，不受上面两个 class 配置影响。
 

@@ -1,6 +1,6 @@
 # @vueboot/event — 类型安全事件总线
 
-> ← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
+> ← [VueBoot](../../README.md) · [Event 接口参考（API）](./API.md)
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
@@ -158,7 +158,17 @@ createApp(App).use(EventPlugin, { manager }).mount("#app");
 
 完整签名、选项与逐条语义见 [API 参考](./API.md)。
 
+## 测试覆盖率
+
+`pnpm test:coverage` 最近一次全量结果：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 98.55% | 93.06% | 100% | 99.20% |
+
+在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
+
 ## 延伸阅读
 
-- [接口参考（API）](./API.md) — 完整签名、选项表、行为约定与边界
-- [项目根 README](../../README.md) — 各子包定位与组合使用方式
+- [Event 接口参考（API）](./API.md) — 完整签名、选项表、行为约定与边界
+- [VueBoot](../../README.md) — 各子包定位与组合使用方式

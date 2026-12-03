@@ -1,6 +1,6 @@
 # @vueboot/event API 参考
 
-> ← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+> ← [VueBoot](../../README.md) · [Event 使用指南（README）](./README.md)
 >
 > 本文件是接口参考，用户用法看 README；协作者约束看 AGENTS.md。
 

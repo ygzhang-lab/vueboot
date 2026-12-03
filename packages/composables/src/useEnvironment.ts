@@ -29,11 +29,17 @@ export interface EnvironmentOptions {
   storageKey?: string;
   /**
    * 额外的第三方 UI 暗色 class（例如 Vant 4 的 `"van-theme-dark"`）。
-   * 默认不写任何第三方 class；`.light` / `.dark` 始终由 useColorMode 维护。
+   *
+   * 仅支持**单个 class 名**：不要带前导 `.`，不能包含空格、逗号、制表符、换行等
+   * 空白 / 分隔字符；本包不会拆分或规范化该值，带 `.` / 逗号会按原样成为类名，
+   * 导致选择器匹配不到。默认不写任何第三方 class；`.light` / `.dark` 始终由
+   * useColorMode 维护。
    */
   darkClass?: string | null;
   /**
    * 额外的第三方 UI 亮色 class（例如 `"van-theme-light"`）。
+   *
+   * 约束与 `darkClass` 相同：仅支持单个 class 名，不带 `.`，不含空白 / 逗号等字符。
    * 默认不写；与 `darkClass` 不应相同。
    */
   lightClass?: string | null;
@@ -439,7 +445,8 @@ function warnIgnoredOptions(): void {
  * 必须在首次 `useEnvironment()` 之前调用才能生效；首次初始化后配置固定。
  * 主题默认持久化在 `vueboot-color-mode`，auto 跟随系统；
  * 默认只维护 `.light` / `.dark` class，第三方 UI 的亮色 / 暗色 class
- * 通过 `lightClass` / `darkClass` 配置。
+ * 通过 `lightClass` / `darkClass` 配置；两者都只接受单个 class 名
+ * （不带 `.`，不含空格 / 逗号等字符）。
  *
  * @example
  * setupEnvironment({

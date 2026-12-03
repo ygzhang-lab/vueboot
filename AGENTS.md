@@ -4,13 +4,13 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 结构
 
-| 包                     | 目录                   | 依赖               | 文档                                                                                                                     |
-| ---------------------- | ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `@vueboot/http`        | `packages/http`        | axios              | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
-| `@vueboot/event`       | `packages/event`       | vue                | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
-| `@vueboot/composables` | `packages/composables` | vue                | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
-| `@vueboot/mapper`      | `packages/mapper`      | 无                 | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |
-| `@vueboot/helper`      | `packages/helper`      | 无                 | [README](packages/helper/README.md) · [API](packages/helper/API.md) · [AGENTS](packages/helper/AGENTS.md)                |
+| 包                     | 目录                   | 依赖  | 文档                                                                                                                     |
+| ---------------------- | ---------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
+| `@vueboot/http`        | `packages/http`        | axios | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
+| `@vueboot/event`       | `packages/event`       | vue   | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
+| `@vueboot/composables` | `packages/composables` | vue   | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper`      | `packages/mapper`      | 无    | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |
+| `@vueboot/helper`      | `packages/helper`      | 无    | [README](packages/helper/README.md) · [API](packages/helper/API.md) · [AGENTS](packages/helper/AGENTS.md)                |
 
 每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
 
@@ -76,7 +76,7 @@ pnpm build
   - **A 版本与文档**：确认本次更新是 `minor` 还是 `patch` 并更新 `.changeset`；
     同步五个包的版本号（`pnpm version-packages`）；对照代码变更整理根 `README.md`
     与各包 `README.md` / `API.md` / `AGENTS.md`；运行 `pnpm test:coverage`，
-    用最新输出更新根 `README.md` 的覆盖率数据。
+    用最新输出更新根 `README.md` 的覆盖率汇总数据，和全部子包 `README.md` 的覆盖率数据。
   - **B 提交与推送**：检查文件结构与 `git status`，确保临时交接文档、临时测试文件
     不在提交清单；用本次发布版本号作为提交标签（如 `v0.4.1`）；推送到远程仓库（含标签）。
   - **C 分支合并**：若当前工作分支或推送分支不是主分支（`main`），完成后必须主动告知

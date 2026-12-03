@@ -34,7 +34,7 @@
 | `adapter`                   | `AxiosAdapter`                   | 无（回落到 `instance.defaults.adapter`）           | 同时作用于主实例与内部创建的刷新实例；传入 `instance` 时写入 `instance.defaults.adapter`（测试 / 特殊传输用）                                                   | 0.3.0 |
 | `storage`                   | `false \| SessionStorageOptions` | `{}`（等价 `strategy: "same"`、`key: "app.auth"`） | `false` 表示纯内存不持久化                                                                                                                                      | 0.3.0 |
 | `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景，需同时传 `apiKey`，否则不注入任何认证头）                                                                  | 0.3.0 |
-| `allowCrossOriginAuth`      | `boolean`                        | `false`                                            | 允许向与 `baseURL` 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新。请求级同名选项优先，可单独放行或收紧某个请求（自 `0.5.0` 起支持请求级覆盖）      | 0.3.0 |
+| `allowCrossOriginAuth`      | `boolean`                        | `false`                                            | 允许向与 `baseURL` 不同源的绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新。请求级同名选项优先，可单独放行或收紧某个请求（自 `0.4.2` 起支持请求级覆盖）      | 0.3.0 |
 | `retryOnUnauthorized`       | `boolean`                        | `false`                                            | 允许非幂等请求在 401 后自动重放（默认只对 `GET` / `HEAD` / `OPTIONS` 重放）                                                                                     | 0.3.0 |
 | `refresh`                   | `RefreshHandler`                 | 无                                                 | 刷新回调 `({ http, refreshToken, signal, reason }) => Promise<AuthTokens>`；不传则不注册刷新能力，响应段也不注册 JWT 刷新拦截器                                 | 0.3.0 |
 | `refreshWhen`               | `RefreshWhen`                    | HTTP 401 或业务码 401                              | 被动刷新判定，返回 `true` 时刷新并重放原请求                                                                                                                    | 0.3.0 |
@@ -620,7 +620,7 @@ interface NormalizedError {
 | `skipApiKey`           | 不注入 API Key                                                                                                                         | 面向第三方 / 公开端点的请求                              | 0.3.0 |
 | `skipUnwrap`           | 跳过信封解包，按原始响应体透出                                                                                                         | 第三方接口或文件流，响应里恰好有 `code` 字段但不是信封   | 0.3.0 |
 | `retryUnauthorized`    | 允许该请求在 401 后重放（优先于实例级 `retryOnUnauthorized`）                                                                          | 显式可重放的非幂等写操作（如幂等 PUT）                   | 0.3.0 |
-| `allowCrossOriginAuth` | 该请求允许向跨域绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新；优先于实例级 `allowCrossOriginAuth`，显式 `false` 可收紧实例级放行 | 仅个别可信第三方接口需要带凭据，其余跨域请求仍需隔离     | 0.5.0 |
+| `allowCrossOriginAuth` | 该请求允许向跨域绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新；优先于实例级 `allowCrossOriginAuth`，显式 `false` 可收紧实例级放行 | 仅个别可信第三方接口需要带凭据，其余跨域请求仍需隔离     | 0.4.2 |
 
 ```ts
 http.get("/public", { skipAuth: true }); // 不注入 JWT，也不触发刷新
@@ -670,7 +670,7 @@ http.get("https://trusted.example.com/x", { allowCrossOriginAuth: true }); // �
 
 ## 安全边界
 
-- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时可传实例级 `allowCrossOriginAuth: true`，或只在单个请求上传 `allowCrossOriginAuth: true`（自 `0.5.0` 起；先确认目标可信）。请求级显式 `false` 可覆盖实例级放行。
+- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时可传实例级 `allowCrossOriginAuth: true`，或只在单个请求上传 `allowCrossOriginAuth: true`（自 `0.4.2` 起；先确认目标可信）。请求级显式 `false` 可覆盖实例级放行。
 - **无法判定 origin**：`instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法判定同源，按跨域处理（认证头静默不注入）。这类接入请显式设置 `baseURL`，或确认目标可信后开启 `allowCrossOriginAuth`。
 - **静态 `headers` 不过滤 origin**：`options.headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
 - **开发期警告**：装配期只提示配置缺陷 ——「`baseURL` 本身是绝对 / 协议相对地址却解析不出 origin」（相对 `baseURL` 在无 `location` 环境是正常配置，不提示）与「`jwt: false` 且未传 `apiKey`」（不注入任何认证头）；请求期在跨域绝对 URL 且确有 accessToken 时提示「未注入认证头」。都在非生产构建输出一次（同文案去重），不改变注入行为。

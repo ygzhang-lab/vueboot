@@ -120,6 +120,10 @@
   `style.color-scheme`。默认**不写**第三方 UI 的亮色 / 暗色 class，只由 `useColorMode`
   维护 `.light` / `.dark`；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。
   两个 class 名不应相同。
+- `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、
+  制表符、换行等字符。值原样传给 `classList.toggle()`，不做拆分 / 裁剪 / 校验；
+  带空白会抛 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。不要“顺手”加合法性
+  处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。
   它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，
   不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，
@@ -168,6 +172,9 @@
 - 需要 DOM 副作用时用 `__tests__/dom-stub.ts`：先 `createDomStub()` 再动态
   `import("../useEnvironment")`，因为 `canUseDOM` 仍在模块加载时确定（首次调用才注册监听）。
   `use-environment-dom.test.ts` 覆盖组件 scope 卸载、resize 合帧与 orientationchange 补读。
+- `use-environment-updates.test.ts` 覆盖 README / API「响应式与更新时机」的契约：
+  `resize`（含尺寸未变时仍重写 `<html>`）、`orientationchange`、`pageshow`、
+  系统亮暗切换与跨标签页 `storage` 都会自动更新状态。新增触发源时同步补用例与文档表格。
 - 内联实现与插件新增 6 个用例文件：`use-event-listener` / `use-preferred-dark` /
   `use-color-mode` / `use-color-mode-ssr` / `use-color-mode-component-warning` /
   `composables-plugin`。每个实例用 `effectScope()` 包裹并 `stop()`，文件末尾 `dom.restore()`；

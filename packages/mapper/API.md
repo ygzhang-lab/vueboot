@@ -1,6 +1,6 @@
 # @vueboot/mapper — 接口参考
 
-← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+← [VueBoot](../../README.md) · [Mapper 使用指南（README）](./README.md)
 
 本文件是**接口参考**：完整签名、候选规则、转换规则表、错误形状与边界条件。只想快速上手看 [README](./README.md)。
 
@@ -156,10 +156,14 @@ interface MapperMapOption<T> {
 ```
 
 ```ts
-MapperQuery(api).keys("n").int(0, { map: (n) => n * 2 });
-MapperQuery(api).keys("name").string("", {
-  map: [(s) => s.trim(), (s) => s.toUpperCase()],
-});
+MapperQuery(api)
+  .keys("n")
+  .int(0, { map: (n) => n * 2 });
+MapperQuery(api)
+  .keys("name")
+  .string("", {
+    map: [(s) => s.trim(), (s) => s.toUpperCase()],
+  });
 ```
 
 - 单个函数执行一次；函数数组按声明顺序依次执行；空数组原样返回。

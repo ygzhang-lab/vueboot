@@ -1,6 +1,6 @@
 # @vueboot/helper — 通用工具函数
 
-← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [Helper 接口参考（API）](./API.md)
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
@@ -47,18 +47,18 @@ const search = debounce((keyword: string) => fetch(`/api?q=${keyword}`), 300);
 
 ## 导出总览
 
-| 分类 | 函数 |
-| --- | --- |
-| 断言 | `assertString` / `assertNumber` / `assertRangeNumber` / `assertPrecision` / `assertArray` |
-| 验证 | `isEmpty` / `isNumeric` / `isPlainObject` / `isEmail` / `isHttpUrl` / `isChinaMobile` / `isChinaIdCard` / `isChinaUSCC` |
+| 分类   | 函数                                                                                                                                |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 断言   | `assertString` / `assertNumber` / `assertRangeNumber` / `assertPrecision` / `assertArray`                                           |
+| 验证   | `isEmpty` / `isNumeric` / `isPlainObject` / `isEmail` / `isHttpUrl` / `isChinaMobile` / `isChinaIdCard` / `isChinaUSCC`             |
 | 字符串 | `capitalize` / `camelCase` / `pascalCase` / `kebabCase` / `snakeCase` / `cutString` / `cleanString` / `stripHtml` / `maskSensitive` |
-| 数字 | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed` |
-| 格式化 | `formatMoney` / `formatMoneyUpper` / `formatBytes` / `formatKW` |
-| 随机 | `randomString` / `randomInteger` / `randomInt` / `randomFloat` |
-| 对象 | `deepClone` / `deepMerge` |
-| 函数 | `debounce` / `throttle` |
-| 转换 | `toBool` |
-| 文件 | `fileExtToMime` |
+| 数字   | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed`                                                             |
+| 格式化 | `formatMoney` / `formatMoneyUpper` / `formatBytes` / `formatKW`                                                                     |
+| 随机   | `randomString` / `randomInteger` / `randomInt` / `randomFloat`                                                                      |
+| 对象   | `deepClone` / `deepMerge`                                                                                                           |
+| 函数   | `debounce` / `throttle`                                                                                                             |
+| 转换   | `toBool`                                                                                                                            |
+| 文件   | `fileExtToMime`                                                                                                                     |
 
 完整签名、边界与错误形状见 [API.md](./API.md)。
 
@@ -90,7 +90,13 @@ isChinaUSCC("91350100M000100Y43"); // true
 ### 字段命名转换
 
 ```ts
-import { camelCase, pascalCase, kebabCase, snakeCase, capitalize } from "@vueboot/helper";
+import {
+  camelCase,
+  pascalCase,
+  kebabCase,
+  snakeCase,
+  capitalize,
+} from "@vueboot/helper";
 
 camelCase("user_profile-name"); // "userProfileName"
 pascalCase("user_profile-name"); // "UserProfileName"
@@ -104,7 +110,12 @@ capitalize("user"); // "User"
 ### 展示文本清理与脱敏
 
 ```ts
-import { cutString, cleanString, stripHtml, maskSensitive } from "@vueboot/helper";
+import {
+  cutString,
+  cleanString,
+  stripHtml,
+  maskSensitive,
+} from "@vueboot/helper";
 
 cutString("hello world", 8); // "hello..."
 cleanString("  a\nb  "); // "ab"
@@ -120,7 +131,14 @@ maskSensitive("张三"); // "张*"
 ### 数字处理
 
 ```ts
-import { rangeClamp, inRange, toRound, toFloor, toCeil, toFixed } from "@vueboot/helper";
+import {
+  rangeClamp,
+  inRange,
+  toRound,
+  toFloor,
+  toCeil,
+  toFixed,
+} from "@vueboot/helper";
 
 rangeClamp(120, 0, 100); // 100
 inRange(3, 1, 3); // true —— 闭区间
@@ -230,7 +248,17 @@ fileExtToMime(".PNG"); // "image/png"
 
 断言函数抛 `TypeError` / `RangeError`，取整与区间函数在参数写错时抛 `RangeError`；这些都是编程错误，不应当作面向用户的提示文案。
 
+## 测试覆盖率
+
+`pnpm test:coverage` 最近一次全量结果：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 97.52% | 95.18% | 100% | 98.83% |
+
+在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
+
 ## 延伸阅读
 
-- [接口参考（API.md）](./API.md)：全部签名、参数、返回值、边界、错误与版本约定。
+- [Helper 接口参考（API.md）](./API.md)：全部签名、参数、返回值、边界、错误与版本约定。
 - [VueBoot](../../README.md)：VueBoot 整体定位与五个子包的分工。

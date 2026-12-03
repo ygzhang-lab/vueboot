@@ -1,6 +1,6 @@
 # @vueboot/composables — 主题 / 横竖屏 / User-Agent
 
-← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [Composables 接口参考（API）](./API.md)
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
@@ -10,16 +10,16 @@
 
 依赖：`vue` 3.5+（无第三方运行时依赖）。
 
-| 入口 | 返回 | 作用 |
-| --- | --- | --- |
-| `useEnvironment()` | `EnvironmentState` | 主题模式、横竖屏、视口宽高 |
-| `useUserAgent()` | `UserAgentState` | 系统、设备形态、浏览器、内核、App 容器 |
-| `ComposablesPlugin` | — | `app.use()` 安装，提供 `$env` 与三个工具方法 |
-| `useColorMode()` | `WritableComputedRef<ColorMode>` | 可写主题模式 ref（持久化 + 同步 `.light` / `.dark`） |
-| `usePreferredDark()` | `ComputedRef<boolean>` | 系统是否偏好暗色 |
-| `useEventListener()` | `() => void` | 可停止的事件监听，返回幂等 `stop()` |
-| `@vueboot/composables/environment` | `EnvironmentState` | 窄入口：只含 `useEnvironment()` / `setupEnvironment()` |
-| `@vueboot/composables/use-user-agent` | `UserAgentState` | 窄入口：只含 `useUserAgent()` |
+| 入口                                  | 返回                             | 作用                                                   |
+| ------------------------------------- | -------------------------------- | ------------------------------------------------------ |
+| `useEnvironment()`                    | `EnvironmentState`               | 主题模式、横竖屏、视口宽高                             |
+| `useUserAgent()`                      | `UserAgentState`                 | 系统、设备形态、浏览器、内核、App 容器                 |
+| `ComposablesPlugin`                   | —                                | `app.use()` 安装，提供 `$env` 与三个工具方法           |
+| `useColorMode()`                      | `WritableComputedRef<ColorMode>` | 可写主题模式 ref（持久化 + 同步 `.light` / `.dark`）   |
+| `usePreferredDark()`                  | `ComputedRef<boolean>`           | 系统是否偏好暗色                                       |
+| `useEventListener()`                  | `() => void`                     | 可停止的事件监听，返回幂等 `stop()`                    |
+| `@vueboot/composables/environment`    | `EnvironmentState`               | 窄入口：只含 `useEnvironment()` / `setupEnvironment()` |
+| `@vueboot/composables/use-user-agent` | `UserAgentState`                 | 窄入口：只含 `useUserAgent()`                          |
 
 ## 安装
 
@@ -56,12 +56,12 @@ import { useEnvironment, useUserAgent } from "@vueboot/composables";
 const env = useEnvironment();
 const ua = useUserAgent();
 
-env.isDark;                  // boolean，跟随系统 + 用户选择后的结果
-env.isPortrait;              // boolean，竖屏
-env.setThemeMode("dark");    // 写主题：唯一写入口
+env.isDark; // boolean，跟随系统 + 用户选择后的结果
+env.isPortrait; // boolean，竖屏
+env.setThemeMode("dark"); // 写主题：唯一写入口
 
-ua.isWeChat;                 // boolean，是否微信内置浏览器
-ua.osName;                   // "Android" | "iOS" | "iPadOS" | ... | null
+ua.isWeChat; // boolean，是否微信内置浏览器
+ua.osName; // "Android" | "iOS" | "iPadOS" | ... | null
 await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移动模式之后）
 ```
 
@@ -116,6 +116,9 @@ export default defineComponent({
 - **只读 + 单一写入口**：`useEnvironment()` / `useUserAgent()` 返回的是只读状态，主题通过
   `env.setThemeMode()` 修改、UA 通过 `ua.refreshUserAgent()` 重新解析；需要可写的主题 ref
   时用 `useColorMode()`。其余属性都由库维护。
+- **环境变化自动同步**：视口缩放、软键盘弹出、横竖屏切换、系统亮暗切换、其他标签页修改主题
+  都会自动更新状态，无需手动刷新；UA 只在 `pageshow` 与手动 `refreshUserAgent()` 时重算
+  （见 FAQ h）。
 - **SSR / Node 只用纯函数**：服务端渲染时状态降级为 0 / false / 竖屏；需要按请求判断时用
   子路径的 `parseUserAgent` / `resolveOrientation`（见 FAQ d）。
 - **`useColorMode` 请在模块 / 应用级作用域创建**：在组件 `setup()` 里创建时，组件卸载后
@@ -133,8 +136,8 @@ import { setupEnvironment, useEnvironment } from "@vueboot/composables";
 
 setupEnvironment({
   storageKey: "my-app-color-mode", // 默认 "vueboot-color-mode"
-  lightClass: "van-theme-light",   // 默认不写任何第三方 class
-  darkClass: "van-theme-dark",     // Vant 4 用户按需开启
+  lightClass: "van-theme-light", // 默认不写任何第三方 class
+  darkClass: "van-theme-dark", // Vant 4 用户按需开启
 });
 
 app.mount("#app");
@@ -142,6 +145,10 @@ app.mount("#app");
 
 默认只维护 `.light` / `.dark` 两个 class；需要兼容旧版本时传
 `storageKey: "h5.color-mode"` 可保留用户已保存的主题。
+
+`lightClass` / `darkClass` **只接受单个 class 名**：不要带前导 `.`，不要包含空格、逗号、
+制表符等字符。正确写法是 `"van-theme-dark"`，不是 `".van-theme-dark"`，也不是
+`"van-theme-dark other-class"`——本包不会拆分或修正这些值。
 
 **b) 为什么初始化之后再调用 `setupEnvironment()` 不生效？**
 
@@ -190,7 +197,36 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 过渡、读取阶段写回默认值（read-time writeDefaults），持久化格式与 `.light` / `.dark` 行为
 不变；未实现的 VueUse 选项列在 [API.md](./API.md) 的差异清单里。
 
+**h) 状态会自动更新吗？哪些变化会触发更新？**
+
+会。`useEnvironment()` 的状态由包内部监听驱动，不需要手动刷新：
+
+| 客户端变化                              | 自动更新的状态                                      |
+| --------------------------------------- | --------------------------------------------------- |
+| 窗口缩放、软键盘弹出（`visualViewport`） | `width` / `height`                                  |
+| 横竖屏切换                              | `isPortrait` / `resolvedOrientation` 等方向字段     |
+| 系统亮 / 暗模式切换                     | `isDark` / `colorTheme`（`colorMode` 为 `auto` 时） |
+| 其他标签页修改主题                      | `colorMode` / `isDark` 等                           |
+| 浏览器前进 / 返回（BFCache）            | 重读视口、方向，并重新解析 UA                       |
+
+**UA 状态不做持续观测**：页面存活期内 UA 基本不变，只在 `pageshow` 与
+`refreshUserAgent()` 时重新解析。切换桌面 / 移动模式后，或首屏读数不可信时，请主动调用
+`await ua.refreshUserAgent()`。
+
+监听在首次初始化时注册，不会因为调用方组件卸载而停止。完整的触发源与更新方式见
+[API.md 的「响应式与更新时机」](./API.md#响应式与更新时机)。
+
+## 测试覆盖率
+
+`pnpm test:coverage` 最近一次全量结果：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 96.90% | 93.44% | 98.45% | 97.91% |
+
+在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
+
 ## 延伸阅读
 
-- [接口参考（API）](./API.md)：完整字段表、DOM 副作用与时序、UA 解析规则、版本工具语义。
+- [Composables 接口参考（API）](./API.md)：完整字段表、DOM 副作用与时序、UA 解析规则、版本工具语义。
 - [VueBoot](../../README.md)：五个包的定位、安装与设计原则。

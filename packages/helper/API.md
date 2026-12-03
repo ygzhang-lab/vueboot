@@ -1,6 +1,6 @@
 # @vueboot/helper — 接口参考
 
-← [VueBoot](../../README.md) · [使用指南（README）](./README.md)
+← [VueBoot](../../README.md) · [Helper 使用指南（README）](./README.md)
 
 本文件是**接口参考**：完整签名、参数、返回值、边界条件与错误形状。只想快速上手看 [README](./README.md)。
 
@@ -14,50 +14,50 @@
 
 ## 概览
 
-| 函数                | 签名                                                                       | 返回      | 说明                                   | 版本  |
-| ------------------- | -------------------------------------------------------------------------- | --------- | -------------------------------------- | ----- |
-| `assertString`      | `assertString(val, funcName?, valName?): void`                             | `void`    | 断言值是字符串                         | 0.4.0 |
-| `assertNumber`      | `assertNumber(val, funcName?, valName?): void`                             | `void`    | 断言值是 `number`                      | 0.4.0 |
-| `assertRangeNumber` | `assertRangeNumber(min, max, funcName?): void`                             | `void`    | 断言区间合法                           | 0.4.0 |
-| `assertPrecision`   | `assertPrecision(precision): void`                                         | `void`    | 断言精度是 `0..100` 的整数             | 0.4.0 |
-| `assertArray`       | `assertArray(val, funcName?, valName?): void`                              | `void`    | 断言值是数组                           | 0.4.0 |
-| `isEmpty`           | `isEmpty(value: unknown): boolean`                                         | `boolean` | 判断值是否为空                         | 0.4.0 |
-| `isNumeric`         | `isNumeric(value: unknown): boolean`                                       | `boolean` | 判断是否为数字或数字字符串             | 0.4.0 |
-| `isPlainObject`     | `isPlainObject(value: unknown): boolean`                                   | `boolean` | 判断是否为普通对象                     | 0.4.0 |
-| `isEmail`           | `isEmail(value: unknown): boolean`                                         | `boolean` | 轻量邮箱格式校验                       | 0.4.0 |
-| `isHttpUrl`         | `isHttpUrl(value: unknown): boolean`                                       | `boolean` | 判断是否为 `http` / `https` 绝对地址   | 0.4.0 |
-| `isChinaMobile`        | `isChinaMobile(value: unknown): boolean`                                      | `boolean` | 判断是否为大陆 11 位手机号             | 0.4.0 |
-| `isChinaIdCard`        | `isChinaIdCard(value: unknown): boolean`                                      | `boolean` | 判断是否为大陆二代身份证号             | 0.4.0 |
-| `isChinaUSCC`      | `isChinaUSCC(value: unknown): boolean`                                    | `boolean` | 判断是否为统一社会信用代码             | 0.4.0 |
-| `capitalize`        | `capitalize(value: string): string`                                        | `string`  | 首字符转大写                           | 0.4.0 |
-| `camelCase`         | `camelCase(value: string): string`                                         | `string`  | 转为小驼峰命名                         | 0.4.0 |
-| `pascalCase`        | `pascalCase(value: string): string`                                        | `string`  | 转为大驼峰命名                         | 0.4.0 |
-| `kebabCase`         | `kebabCase(value: string): string`                                         | `string`  | 转为短横线命名                         | 0.4.0 |
-| `snakeCase`         | `snakeCase(value: string): string`                                         | `string`  | 转为下划线命名                         | 0.4.0 |
-| `cutString`         | `cutString(value, maxLength, suffix?): string`                             | `string`  | 按长度截断                             | 0.4.0 |
-| `cleanString`       | `cleanString(value, trimWhitespace?, removeNewlines?): string`             | `string`  | 去首尾空白 / 换行                      | 0.4.0 |
-| `stripHtml`         | `stripHtml(value: string): string`                                         | `string`  | 去除 HTML 标签                         | 0.4.0 |
-| `maskSensitive`     | `maskSensitive(value: string \| number): string`                           | `string`  | 敏感信息脱敏                           | 0.4.0 |
-| `rangeClamp`        | `rangeClamp(value, min, max): number`                                      | `number`  | 限制在 `[min, max]` 内                 | 0.4.0 |
-| `toRound`           | `toRound(value: number \| string, precision?): number`                     | `number`  | 按精度四舍五入                         | 0.4.0 |
-| `toFloor`           | `toFloor(value: number \| string, precision?): number`                     | `number`  | 按精度向下取整                         | 0.4.0 |
-| `toCeil`            | `toCeil(value: number \| string, precision?): number`                      | `number`  | 按精度向上取整                         | 0.4.0 |
-| `inRange`           | `inRange(value, min, max): boolean`                                        | `boolean` | 判断是否在 `[min, max]` 内             | 0.4.0 |
-| `toFixed`           | `toFixed(value: number \| string, precision?): string`                     | `string`  | 固定小数位格式化                       | 0.4.0 |
-| `formatMoney`       | `formatMoney(value, prefix?, suffix?): string`                             | `string`  | 金额千分位格式化                       | 0.4.0 |
-| `formatMoneyUpper`  | `formatMoneyUpper(value: number \| string): string`                        | `string`  | 金额转大写人民币                       | 0.4.0 |
-| `formatBytes`       | `formatBytes(value: number \| string, precision?): string`                 | `string`  | 字节数格式化                           | 0.4.0 |
-| `formatKW`          | `formatKW(value: number \| string, precision?): string`                    | `string`  | 千（K）/ 万（W）展示                   | 0.4.0 |
-| `randomString`      | `randomString(length?, chars?): string`                                    | `string`  | 生成随机字符串                         | 0.4.0 |
-| `randomInteger`     | `randomInteger(length): number`                                            | `number`  | 生成指定长度的随机整数（首位非 0）     | 0.4.0 |
-| `randomInt`         | `randomInt(min: number, max: number): number`                              | `number`  | 生成 `[min, max]` 内的随机整数         | 0.4.0 |
-| `randomFloat`       | `randomFloat(min, max, precision?): number`                                | `number`  | 生成 `[min, max]` 内的随机浮点数       | 0.4.0 |
-| `deepClone`         | `deepClone<T>(value: T): T`                                                | `T`       | 深拷贝                                 | 0.4.0 |
-| `deepMerge`         | `deepMerge<T>(...sources: Array<Partial<T>>): T`                           | `T`       | 深合并普通对象                         | 0.4.0 |
-| `debounce`          | `debounce(fn, delay?): (...args) => void`                                  | `function`| 防抖                                   | 0.4.0 |
-| `throttle`          | `throttle(fn, delay?): (...args) => void`                                  | `function`| 节流                                   | 0.4.0 |
-| `toBool`            | `toBool(value, trueStrings?, falseStrings?): boolean`                      | `boolean` | 任意值转布尔                           | 0.4.0 |
-| `fileExtToMime`     | `fileExtToMime(ext: string): string`                                       | `string`  | 扩展名转 MIME                          | 0.4.0 |
+| 函数                | 签名                                                           | 返回       | 说明                                 | 版本  |
+| ------------------- | -------------------------------------------------------------- | ---------- | ------------------------------------ | ----- |
+| `assertString`      | `assertString(val, funcName?, valName?): void`                 | `void`     | 断言值是字符串                       | 0.4.0 |
+| `assertNumber`      | `assertNumber(val, funcName?, valName?): void`                 | `void`     | 断言值是 `number`                    | 0.4.0 |
+| `assertRangeNumber` | `assertRangeNumber(min, max, funcName?): void`                 | `void`     | 断言区间合法                         | 0.4.0 |
+| `assertPrecision`   | `assertPrecision(precision): void`                             | `void`     | 断言精度是 `0..100` 的整数           | 0.4.0 |
+| `assertArray`       | `assertArray(val, funcName?, valName?): void`                  | `void`     | 断言值是数组                         | 0.4.0 |
+| `isEmpty`           | `isEmpty(value: unknown): boolean`                             | `boolean`  | 判断值是否为空                       | 0.4.0 |
+| `isNumeric`         | `isNumeric(value: unknown): boolean`                           | `boolean`  | 判断是否为数字或数字字符串           | 0.4.0 |
+| `isPlainObject`     | `isPlainObject(value: unknown): boolean`                       | `boolean`  | 判断是否为普通对象                   | 0.4.0 |
+| `isEmail`           | `isEmail(value: unknown): boolean`                             | `boolean`  | 轻量邮箱格式校验                     | 0.4.0 |
+| `isHttpUrl`         | `isHttpUrl(value: unknown): boolean`                           | `boolean`  | 判断是否为 `http` / `https` 绝对地址 | 0.4.0 |
+| `isChinaMobile`     | `isChinaMobile(value: unknown): boolean`                       | `boolean`  | 判断是否为大陆 11 位手机号           | 0.4.0 |
+| `isChinaIdCard`     | `isChinaIdCard(value: unknown): boolean`                       | `boolean`  | 判断是否为大陆二代身份证号           | 0.4.0 |
+| `isChinaUSCC`       | `isChinaUSCC(value: unknown): boolean`                         | `boolean`  | 判断是否为统一社会信用代码           | 0.4.0 |
+| `capitalize`        | `capitalize(value: string): string`                            | `string`   | 首字符转大写                         | 0.4.0 |
+| `camelCase`         | `camelCase(value: string): string`                             | `string`   | 转为小驼峰命名                       | 0.4.0 |
+| `pascalCase`        | `pascalCase(value: string): string`                            | `string`   | 转为大驼峰命名                       | 0.4.0 |
+| `kebabCase`         | `kebabCase(value: string): string`                             | `string`   | 转为短横线命名                       | 0.4.0 |
+| `snakeCase`         | `snakeCase(value: string): string`                             | `string`   | 转为下划线命名                       | 0.4.0 |
+| `cutString`         | `cutString(value, maxLength, suffix?): string`                 | `string`   | 按长度截断                           | 0.4.0 |
+| `cleanString`       | `cleanString(value, trimWhitespace?, removeNewlines?): string` | `string`   | 去首尾空白 / 换行                    | 0.4.0 |
+| `stripHtml`         | `stripHtml(value: string): string`                             | `string`   | 去除 HTML 标签                       | 0.4.0 |
+| `maskSensitive`     | `maskSensitive(value: string \| number): string`               | `string`   | 敏感信息脱敏                         | 0.4.0 |
+| `rangeClamp`        | `rangeClamp(value, min, max): number`                          | `number`   | 限制在 `[min, max]` 内               | 0.4.0 |
+| `toRound`           | `toRound(value: number \| string, precision?): number`         | `number`   | 按精度四舍五入                       | 0.4.0 |
+| `toFloor`           | `toFloor(value: number \| string, precision?): number`         | `number`   | 按精度向下取整                       | 0.4.0 |
+| `toCeil`            | `toCeil(value: number \| string, precision?): number`          | `number`   | 按精度向上取整                       | 0.4.0 |
+| `inRange`           | `inRange(value, min, max): boolean`                            | `boolean`  | 判断是否在 `[min, max]` 内           | 0.4.0 |
+| `toFixed`           | `toFixed(value: number \| string, precision?): string`         | `string`   | 固定小数位格式化                     | 0.4.0 |
+| `formatMoney`       | `formatMoney(value, prefix?, suffix?): string`                 | `string`   | 金额千分位格式化                     | 0.4.0 |
+| `formatMoneyUpper`  | `formatMoneyUpper(value: number \| string): string`            | `string`   | 金额转大写人民币                     | 0.4.0 |
+| `formatBytes`       | `formatBytes(value: number \| string, precision?): string`     | `string`   | 字节数格式化                         | 0.4.0 |
+| `formatKW`          | `formatKW(value: number \| string, precision?): string`        | `string`   | 千（K）/ 万（W）展示                 | 0.4.0 |
+| `randomString`      | `randomString(length?, chars?): string`                        | `string`   | 生成随机字符串                       | 0.4.0 |
+| `randomInteger`     | `randomInteger(length): number`                                | `number`   | 生成指定长度的随机整数（首位非 0）   | 0.4.0 |
+| `randomInt`         | `randomInt(min: number, max: number): number`                  | `number`   | 生成 `[min, max]` 内的随机整数       | 0.4.0 |
+| `randomFloat`       | `randomFloat(min, max, precision?): number`                    | `number`   | 生成 `[min, max]` 内的随机浮点数     | 0.4.0 |
+| `deepClone`         | `deepClone<T>(value: T): T`                                    | `T`        | 深拷贝                               | 0.4.0 |
+| `deepMerge`         | `deepMerge<T>(...sources: Array<Partial<T>>): T`               | `T`        | 深合并普通对象                       | 0.4.0 |
+| `debounce`          | `debounce(fn, delay?): (...args) => void`                      | `function` | 防抖                                 | 0.4.0 |
+| `throttle`          | `throttle(fn, delay?): (...args) => void`                      | `function` | 节流                                 | 0.4.0 |
+| `toBool`            | `toBool(value, trueStrings?, falseStrings?): boolean`          | `boolean`  | 任意值转布尔                         | 0.4.0 |
+| `fileExtToMime`     | `fileExtToMime(ext: string): string`                           | `string`   | 扩展名转 MIME                        | 0.4.0 |
 
 全部函数都是命名导出，来自 `src/assert.ts` / `src/validation.ts` / `src/string.ts` / `src/number.ts` / `src/format.ts` / `src/random.ts` / `src/object.ts` / `src/function.ts` / `src/convert.ts` / `src/file.ts`，由 `src/index.ts` 汇总。
 
@@ -359,11 +359,11 @@ snakeCase("XMLParser"); // "xml_parser"
 
 自 `0.4.0` 起提供。
 
-| 参数        | 类型     | 默认值  | 说明                         |
-| ----------- | -------- | ------- | ---------------------------- |
-| `value`     | `string` | —       | 原文，按 UTF-16 长度计算     |
-| `maxLength` | `number` | —       | 最大长度，向下取整后使用     |
-| `suffix`    | `string` | `"..."` | 截断后追加的后缀，参与预算   |
+| 参数        | 类型     | 默认值  | 说明                       |
+| ----------- | -------- | ------- | -------------------------- |
+| `value`     | `string` | —       | 原文，按 UTF-16 长度计算   |
+| `maxLength` | `number` | —       | 最大长度，向下取整后使用   |
+| `suffix`    | `string` | `"..."` | 截断后追加的后缀，参与预算 |
 
 **行为与边界**：
 
@@ -386,11 +386,11 @@ cutString("hello", 0); // ""
 
 自 `0.4.0` 起提供。
 
-| 参数             | 类型      | 默认值 | 说明                         |
-| ---------------- | --------- | ------ | ---------------------------- |
-| `value`          | `string`  | —      | 原始字符串                   |
-| `trimWhitespace` | `boolean` | `true` | 是否去除首尾空白             |
-| `removeNewlines` | `boolean` | `true` | 是否删除 `\r` / `\n`         |
+| 参数             | 类型      | 默认值 | 说明                 |
+| ---------------- | --------- | ------ | -------------------- |
+| `value`          | `string`  | —      | 原始字符串           |
+| `trimWhitespace` | `boolean` | `true` | 是否去除首尾空白     |
+| `removeNewlines` | `boolean` | `true` | 是否删除 `\r` / `\n` |
 
 **返回**：清理后的字符串；非字符串输入返回 `""`。
 
@@ -670,9 +670,9 @@ formatKW(1000, -1); // 抛 RangeError
 
 自 `0.4.0` 起提供。
 
-| 参数     | 类型     | 默认值                 | 说明                       |
-| -------- | -------- | ---------------------- | -------------------------- |
-| `length` | `number` | `16`                   | 生成长度，必须是正整数     |
+| 参数     | 类型     | 默认值                  | 说明                      |
+| -------- | -------- | ----------------------- | ------------------------- |
+| `length` | `number` | `16`                    | 生成长度，必须是正整数    |
 | `chars`  | `string` | 大小写字母 + 数字字符集 | 可选字符集，至少 2 个字符 |
 
 **返回**：长度为 `length` 的随机字符串。
@@ -701,9 +701,9 @@ randomString(5, null); // 抛 TypeError
 
 自 `0.4.0` 起提供。
 
-| 参数     | 类型     | 说明                               |
-| -------- | -------- | ---------------------------------- |
-| `length` | `number` | 位数，必须是 `1` 到 `15` 的整数    |
+| 参数     | 类型     | 说明                            |
+| -------- | -------- | ------------------------------- |
+| `length` | `number` | 位数，必须是 `1` 到 `15` 的整数 |
 
 **返回**：指定长度的随机整数，首位不为 `0`。例如 `length = 4` 时结果在 `1000`~`9999`。
 
@@ -725,10 +725,10 @@ randomInteger(16); // 抛 RangeError
 
 自 `0.4.0` 起提供。
 
-| 参数  | 类型     | 说明           |
-| ----- | -------- | -------------- |
-| `min` | `number` | 下界（包含）   |
-| `max` | `number` | 上界（包含）   |
+| 参数  | 类型     | 说明         |
+| ----- | -------- | ------------ |
+| `min` | `number` | 下界（包含） |
+| `max` | `number` | 上界（包含） |
 
 **返回**：`[min, max]` 闭区间内的随机整数。
 
@@ -751,11 +751,11 @@ randomInt(1.5, 3); // 抛 RangeError
 
 自 `0.4.0` 起提供。
 
-| 参数        | 类型     | 默认值 | 说明                                   |
-| ----------- | -------- | ------ | -------------------------------------- |
-| `min`       | `number` | —      | 下界（包含），必须是有限数字           |
-| `max`       | `number` | —      | 上界（包含），必须是有限数字           |
-| `precision` | `number` | `2`    | 小数位数，必须是 `0..100` 的整数       |
+| 参数        | 类型     | 默认值 | 说明                             |
+| ----------- | -------- | ------ | -------------------------------- |
+| `min`       | `number` | —      | 下界（包含），必须是有限数字     |
+| `max`       | `number` | —      | 上界（包含），必须是有限数字     |
+| `precision` | `number` | `2`    | 小数位数，必须是 `0..100` 的整数 |
 
 **返回**：`[min, max]` 内的随机浮点数。
 
@@ -922,17 +922,17 @@ fileExtToMime(""); // ""
 
 所有错误消息以 `[helper]` 开头，不含业务标识与本地化文案。
 
-| 触发点                                          | 条件                                                    | 消息                                            |
-| ----------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| `assertString` / `assertNumber` / `assertArray` | 类型不符                                                | `[helper]… 必须是字符串类型 / 数字 / 数组`      |
-| `assertRangeNumber` / `rangeClamp` / `inRange`  | `min > max` 或 `min` / `max` 为 `NaN`                   | `[helper] …min 不能大于 max`                    |
-| `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数 | `[helper] precision 必须是 0 到 100 之间的整数` |
-| `randomString`      | `length` 不是正整数                                      | `[helper] randomString: length 必须是正整数`      |
-| `randomString`      | `chars` 少于 2 个字符                                    | `[helper] randomString: chars 至少需要 2 个字符`  |
-| `randomString`      | `chars` 不是字符串                                       | `[helper] randomString: chars 必须是字符串`       |
-| `randomInteger`     | `length` 不是 `1..15` 的整数                             | `[helper] randomInteger: length 必须是 1 到 15 的整数` |
-| `randomInt`         | 边界不是安全整数 / `min > max` / 区间过大                | `[helper] randomInt: …`                           |
-| `randomFloat`       | 边界非有限 / `min > max` / 区间过大 / 精度非法           | `[helper] randomFloat: …`                         |
+| 触发点                                                                                        | 条件                                           | 消息                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| `assertString` / `assertNumber` / `assertArray`                                               | 类型不符                                       | `[helper]… 必须是字符串类型 / 数字 / 数组`             |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min > max` 或 `min` / `max` 为 `NaN`          | `[helper] …min 不能大于 max`                           |
+| `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数               | `[helper] precision 必须是 0 到 100 之间的整数`        |
+| `randomString`                                                                                | `length` 不是正整数                            | `[helper] randomString: length 必须是正整数`           |
+| `randomString`                                                                                | `chars` 少于 2 个字符                          | `[helper] randomString: chars 至少需要 2 个字符`       |
+| `randomString`                                                                                | `chars` 不是字符串                             | `[helper] randomString: chars 必须是字符串`            |
+| `randomInteger`                                                                               | `length` 不是 `1..15` 的整数                   | `[helper] randomInteger: length 必须是 1 到 15 的整数` |
+| `randomInt`                                                                                   | 边界不是安全整数 / `min > max` / 区间过大      | `[helper] randomInt: …`                                |
+| `randomFloat`                                                                                 | 边界非有限 / `min > max` / 区间过大 / 精度非法 | `[helper] randomFloat: …`                              |
 
 ```ts
 import { toRound } from "@vueboot/helper";
@@ -947,15 +947,15 @@ try {
 
 ## 与业务层 / 其它包的边界
 
-| 能力                                        | `@vueboot/helper` | 使用方业务层 |
-| ------------------------------------------- | ----------------- | ------------ |
-| 空值 / 邮箱 / URL / 手机号 / 证件格式判断   | ✅                | 调用         |
-| ASCII 命名转换、文本清理脱敏、截断          | ✅                | 调用         |
-| 数字区间、精度、金额 / 字节格式化、随机数 / 随机字符串、深拷贝合并、防抖节流 | ✅ | 调用 |
-| 本地化文案、错误提示、表单校验规则表        | ❌                | ✅           |
-| 请求、缓存、日志、状态管理                  | ❌                | ✅           |
-| 业务错误类型（如 `ApiError`）与错误包装     | ❌                | ✅           |
-| Vue 组件 / composable / 指令                | ❌                | ✅           |
+| 能力                                                                         | `@vueboot/helper` | 使用方业务层 |
+| ---------------------------------------------------------------------------- | ----------------- | ------------ |
+| 空值 / 邮箱 / URL / 手机号 / 证件格式判断                                    | ✅                | 调用         |
+| ASCII 命名转换、文本清理脱敏、截断                                           | ✅                | 调用         |
+| 数字区间、精度、金额 / 字节格式化、随机数 / 随机字符串、深拷贝合并、防抖节流 | ✅                | 调用         |
+| 本地化文案、错误提示、表单校验规则表                                         | ❌                | ✅           |
+| 请求、缓存、日志、状态管理                                                   | ❌                | ✅           |
+| 业务错误类型（如 `ApiError`）与错误包装                                      | ❌                | ✅           |
+| Vue 组件 / composable / 指令                                                 | ❌                | ✅           |
 
 - 不 import 其它 `@vueboot` 包，也不被其它包 import；不依赖 Vue、axios。
 - 不读取业务项目的 API 层、配置、日志或 store。

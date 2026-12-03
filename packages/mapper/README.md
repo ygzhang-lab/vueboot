@@ -1,6 +1,6 @@
 # @vueboot/mapper — 取值与实体映射
 
-← [VueBoot](../../README.md) · [接口参考（API）](./API.md)
+← [VueBoot](../../README.md) · [Mapper 接口参考（API）](./API.md)
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
@@ -152,7 +152,17 @@ try {
 本包只回答「结构与类型对不对」：字段表、候选路径、`required` / `optional` / `default`、`MapperError.issues`。
 「这个接口怎么报错、文案怎么写、响应是不是数组」属于应用层。`ApiMappingError`、错误前缀、列表守卫、`parseEntity` / `parseList` 桥接都不在本包内，也不应下沉进来。完整职责表见 [API.md](./API.md#与业务层-apimappingerror-的边界)。
 
+## 测试覆盖率
+
+`pnpm test:coverage` 最近一次全量结果：
+
+| 语句 | 分支 | 函数 | 行 |
+| --- | --- | --- | --- |
+| 98.85% | 96.67% | 98.73% | 99.56% |
+
+在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
+
 ## 延伸阅读
 
-- [接口参考（API.md）](./API.md)：全部签名、转换规则表、错误形状、原型安全与边界。
+- [Mapper 接口参考（API.md）](./API.md)：全部签名、转换规则表、错误形状、原型安全与边界。
 - [VueBoot](../../README.md)：VueBoot 整体定位、五个子包的分工与安装。

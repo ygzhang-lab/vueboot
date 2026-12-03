@@ -1,5 +1,11 @@
 # @vueboot/http
 
+## 0.5.0
+
+### Patch Changes
+
+- 0fd5701: 加固全部公共导出函数的入参校验：`null`、`undefined`、错误类型、`Symbol`、畸形对象不再触发原生 `TypeError`，改为文档化的兜底值、显式 `TypeError` 或既有业务错误；补齐每个包对应测试。
+
 ## 0.4.2
 
 ### Patch Changes

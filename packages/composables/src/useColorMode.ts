@@ -105,17 +105,21 @@ export function useColorMode(
 ): WritableComputedRef<ColorMode> {
   if (getCurrentInstance()) warnComponentScope();
 
+  // JS 调用方可能传 null / 非对象：按空配置处理（与不传 options 等价），
+  // 不让解构直接抛 TypeError。
+  const opts: UseColorModeOptions =
+    options !== null && typeof options === "object" ? options : {};
   const {
     storageKey = DEFAULT_STORAGE_KEY,
     initialValue: initialValueOption,
     emitAuto = false,
     listenToStorageChanges = true,
     disableTransition = true,
-  } = options;
+  } = opts;
 
   const initial = isColorMode(initialValueOption) ? initialValueOption : "auto";
 
-  const storage = resolveStorage(options.storage);
+  const storage = resolveStorage(opts.storage);
 
   /**
    * 同步读取已持久化的主题。

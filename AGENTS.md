@@ -86,16 +86,26 @@ pnpm build
     不在提交清单；用本次发布版本号作为提交标签（如 `v0.4.1`）；推送到远程仓库（含标签）。
   - **C 分支合并**：若当前工作分支或推送分支不是主分支（`main`），完成后必须主动告知
     用户将分支合并到主分支；不要假设用户已知，也不要在未合并时就宣称发布完成。
-- 改动后 `pnpm changeset`。发布流程：
-  1. `pnpm changeset status` 确认版本级别与受影响包；
-  2. `pnpm version-packages` 写入版本号并生成 CHANGELOG；
-  3. 提交版本变更，确保 `git status` 干净（`publish` 默认做 git 检查）；
-  4. `npm login --registry https://registry.npmjs.org/`（本机 npm registry 已指向 npmjs；
-     若被 npmmirror 覆盖需重新登录）；
-  5. `pnpm release`：test → typecheck → build → 按包串行 `--fail-fast` publish。
+- 改动后 `pnpm changeset`。自动发布采用 Changesets PR 模式
+  （`.github/workflows/release.yml`）：
+  1. 提交 changeset 并 push `main`；
+  2. Release workflow 运行 `test:coverage` / `typecheck` / `build`，由 changesets/action
+     创建或更新「Version Packages」PR（写入版本号与 CHANGELOG）；
+  3. review 版本级别与 CHANGELOG 后合并该 PR；
+  4. 合并后的 push 再次运行 workflow，`scripts/publish.mjs` 逐包发布并自动打 tag（如 `v0.5.0`）。
+- 认证使用 npm Trusted Publishing（OIDC），**不使用 `NPM_TOKEN`**。五个包需分别配置：
+  npm 包 Settings → Trusted Publishers → GitHub Actions，
+  Organization/User `ygzhang-lab`、Repository `vueboot`、Workflow `release.yml`；
+  workflow 已声明 `id-token: write`，并把 npm CLI 升级到 11.5.1+。
+- `scripts/publish.mjs` 在 CI 中使用 `npm publish --provenance --ignore-scripts`：
+  workflow 已在发布前统一跑过完整验证，`--ignore-scripts` 避免五包各重复执行
+  `prepublishOnly`；脚本会校验五包版本一致并跳过已发布版本，便于失败重跑。
+- 本地手动兜底：`npm login --registry https://registry.npmjs.org/` 后执行
+  `pnpm version-packages`、提交版本变更，再 `pnpm release`
+  （仍走 pnpm publish 与各包 `prepublishOnly`）。
+- `.github/workflows/ci.yml` 在 PR / push `main` 时跑覆盖率、类型检查与构建。
 - 五个包的 `prepublishOnly` 统一为 `pnpm -w test && pnpm typecheck && pnpm build`，
   即使误用单包 `pnpm publish` 也会先跑测试与类型检查。
-- 当前阶段手动发布，暂未配置 CI。
 - 发布目标是 npmjs（五个包的 `publishConfig.registry` 已固定）。
 - 许可证 `MIT`，与仓库根目录 `LICENSE` 保持一致；修改时同步五个包的 `package.json`,
   以及 `packages/*/LICENSE`（npm 只收集包目录内的许可证文件）。

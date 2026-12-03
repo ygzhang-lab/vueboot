@@ -24,6 +24,35 @@ export type EventHandler = (...args: any[]) => void
 export type EventKey = string | symbol
 export type EventMap = Record<EventKey, any[]>
 
+/** 公开入口（on / once / off / 构造选项）共用的 handler 类型守卫 */
+function isEventHandler(value: unknown): value is EventHandler {
+  return typeof value === 'function'
+}
+
+/** 日志实例守卫：任意带 `error(message, data)` 方法的非空值 */
+function isEventLogger(value: unknown): value is EventLogger {
+  return value != null && typeof (value as EventLogger).error === 'function'
+}
+
+/**
+ * 判断任意值是否具备 EventManager 的必要方法。
+ * 用于 EventPlugin / useEvent / setActiveEventManager 等公开入口的入参兜底：
+ * null、字符串或残缺对象在后续调用点会抛意外 TypeError，这里统一识别并回退。
+ * 仅供包内使用，不从包入口导出。
+ */
+export function isEventManagerLike(value: unknown): value is EventManager<any> {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+    return false
+  }
+  const manager = value as Partial<EventManager<any>>
+  return (
+    typeof manager.on === 'function' &&
+    typeof manager.once === 'function' &&
+    typeof manager.off === 'function' &&
+    typeof manager.emit === 'function'
+  )
+}
+
 /**
  * 结构化日志能力。任何带 error(message, data) 的对象都兼容，可直接传入；
  * 只声明 error 方法，避免 event 插件运行时依赖 logger 插件。
@@ -63,10 +92,18 @@ export class EventManager<T extends object = EventMap> {
   private readonly onError: (error: unknown, event: EventKey) => void
   private logger?: EventLogger
 
+  /**
+   * @param options 构造选项；传 null / undefined / 非对象时按默认选项处理，
+   *   非法的 `onError` / `logger` 会被忽略并回落到默认上报链路。
+   */
   constructor(options: EventManagerOptions = {}) {
-    this.logger = options.logger
+    // null 在 JS 调用方很常见；直接读 options.logger 会抛意外 TypeError
+    const opts = (options ?? {}) as EventManagerOptions
+    const logger = isEventLogger(opts.logger) ? opts.logger : undefined
+    const onError = isEventHandler(opts.onError) ? opts.onError : undefined
+    this.logger = logger
     this.onError =
-      options.onError ??
+      onError ??
       ((err, event) => {
         if (this.logger) {
           try {
@@ -96,9 +133,17 @@ export class EventManager<T extends object = EventMap> {
     this.setLogger = this.setLogger.bind(this)
   }
 
-  /** 运行时替换 / 关闭日志实例；传 undefined 恢复 console.error 默认行为 */
+  /**
+   * 运行时替换 / 关闭日志实例；传 undefined 恢复 console.error 默认行为。
+   * 传入缺少 `error` 方法的非法值（含 null）会被忽略，保持当前配置不变，
+   * 避免非法 logger 在错误上报链路里抛意外 TypeError。
+   */
   setLogger(logger?: EventLogger): void {
-    this.logger = logger
+    if (logger === undefined) {
+      this.logger = undefined
+      return
+    }
+    if (isEventLogger(logger)) this.logger = logger
   }
 
   /**
@@ -109,6 +154,9 @@ export class EventManager<T extends object = EventMap> {
     event: K,
     handler: (...args: EventArgs<T, K>) => void,
   ): () => void {
+    // 非法 handler（null / 字符串等）注册后在 emit 时会抛 TypeError；
+    // 这里直接不注册并返回幂等空卸载函数，保持返回值契约。
+    if (!isEventHandler(handler)) return () => {}
     let set = this.listeners.get(event)
     if (!set) {
       set = new Set()
@@ -132,6 +180,7 @@ export class EventManager<T extends object = EventMap> {
     event: K,
     handler: (...args: EventArgs<T, K>) => void,
   ): () => void {
+    if (!isEventHandler(handler)) return () => {}
     const original = handler as EventHandler
     const wrapped: EventHandler = (...args: any[]) => {
       // 先卸载自身，再执行：保证 handler 抛错时不会残留。
@@ -167,6 +216,8 @@ export class EventManager<T extends object = EventMap> {
       this.listeners.delete(event)
       return
     }
+    // null / 非函数不是「清空」语义，也不是可匹配的 handler，直接忽略
+    if (!isEventHandler(handler)) return
     const set = this.listeners.get(event)
     if (!set) return
 

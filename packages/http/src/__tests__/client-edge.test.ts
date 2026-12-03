@@ -1411,3 +1411,192 @@ describe("复核回归：URL 分类与残留泄露", () => {
     }
   });
 });
+
+describe("createHttp 入参校验", () => {
+  const invalid = (options: unknown) => () =>
+    createHttp(options as CreateHttpOptions);
+  const base = { baseURL: "/api", storage: false as const };
+
+  it("options 为 null / 非对象时抛出 TypeError", () => {
+    expect(invalid(null)).toThrow(TypeError);
+    expect(invalid(undefined)).toThrow(TypeError);
+    expect(invalid("x")).toThrow(TypeError);
+  });
+
+  it("baseURL / timeout / headers 类型不符时抛出 TypeError", () => {
+    expect(invalid({ ...base, baseURL: 123 })).toThrow(TypeError);
+    expect(invalid({ ...base, timeout: Number.NaN })).toThrow(TypeError);
+    expect(invalid({ ...base, timeout: Infinity })).toThrow(TypeError);
+    expect(invalid({ ...base, headers: "x" })).toThrow(TypeError);
+  });
+
+  it("instance / refreshInstance / adapter 形状不符时抛出 TypeError", () => {
+    expect(invalid({ ...base, instance: {} })).toThrow(TypeError);
+    expect(invalid({ ...base, refreshInstance: [] })).toThrow(TypeError);
+    expect(invalid({ ...base, adapter: "x" })).toThrow(TypeError);
+  });
+
+  it("refresh / refreshWhen 类型不符时抛出 TypeError", () => {
+    expect(invalid({ ...base, refresh: 42 })).toThrow(TypeError);
+    expect(invalid({ ...base, refreshWhen: true })).toThrow(TypeError);
+  });
+
+  it("apiKey 缺少 getApiKey 或 transport 非法时抛出 TypeError", () => {
+    expect(invalid({ ...base, apiKey: {} })).toThrow("getApiKey");
+    expect(
+      invalid({ ...base, apiKey: { getApiKey: () => "k", transport: "query" } }),
+    ).toThrow("transport");
+    expect(
+      invalid({ ...base, apiKey: { getApiKey: () => "k", headerName: "" } }),
+    ).toThrow("headerName");
+    expect(
+      invalid({ ...base, apiKey: { getApiKey: () => "k", authorizationScheme: 1 } }),
+    ).toThrow("authorizationScheme");
+  });
+
+  it("logger 形状不符时抛出 TypeError", () => {
+    expect(invalid({ ...base, logger: {} })).toThrow(TypeError);
+    expect(
+      invalid({
+        ...base,
+        logger: {
+          debug: () => {},
+          info: () => {},
+          warn: () => {},
+          error: () => {},
+          child: "x",
+        },
+      }),
+    ).toThrow(TypeError);
+  });
+
+  it("拦截器插槽中的非法条目在装配期抛出 TypeError", () => {
+    expect(
+      invalid({
+        ...base,
+        interceptors: { request: { beforeAuth: [null] } },
+      }),
+    ).toThrow("interceptors.request.beforeAuth");
+    expect(
+      invalid({
+        ...base,
+        refreshInterceptors: { response: { afterSettled: 42 } },
+      }),
+    ).toThrow("refreshInterceptors.response.afterSettled");
+    expect(
+      invalid({ ...base, interceptors: { request: "x" } }),
+    ).toThrow("interceptors.request");
+    expect(
+      invalid({ ...base, refreshInterceptors: { response: 1 } }),
+    ).toThrow("refreshInterceptors.response");
+    // request 是拦截器本体（函数 / 数组），不是对象插槽
+    expect(
+      invalid({ ...base, refreshInterceptors: { request: "x" } }),
+    ).toThrow("refreshInterceptors.request");
+  });
+
+  it("unwrap 不是对象时抛出 TypeError", () => {
+    expect(invalid({ ...base, unwrap: "x" })).toThrow("unwrap");
+  });
+
+  it("布尔开关与毫秒配置的类型 / 边界校验", () => {
+    expect(invalid({ ...base, withCredentials: "false" })).toThrow(
+      "withCredentials",
+    );
+    expect(invalid({ ...base, jwt: "false" })).toThrow("jwt");
+    expect(invalid({ ...base, allowCrossOriginAuth: 1 })).toThrow(
+      "allowCrossOriginAuth",
+    );
+    expect(invalid({ ...base, retryOnUnauthorized: "yes" })).toThrow(
+      "retryOnUnauthorized",
+    );
+    expect(invalid({ ...base, timeout: -1 })).toThrow("timeout");
+    expect(invalid({ ...base, refreshTimeoutMs: -1 })).toThrow(
+      "refreshTimeoutMs",
+    );
+    expect(invalid({ ...base, refreshBeforeExpirationMs: Number.NaN })).toThrow(
+      "refreshBeforeExpirationMs",
+    );
+    // 0 是合法边界值：关闭定时器 / 冷却
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refreshTimeoutMs: 0,
+      refreshCooldownMs: 0,
+      proactiveCooldownMs: 0,
+      refreshBeforeExpirationMs: 0,
+    });
+    clients.push(client);
+    expect(client.session.isCoolingDown("proactive")).toBe(false);
+  });
+
+  it("请求级 skipAuth 只认严格 true，真值字符串不会跳过注入", async () => {
+    const { client } = createClient();
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/me", {
+      skipAuth: "yes" as unknown as boolean,
+    });
+
+    expect(seen?.headers.get("Authorization")).toBe("Bearer old");
+  });
+
+  it("storage 配置的类型与取值校验", () => {
+    expect(invalid({ ...base, storage: "x" })).toThrow(TypeError);
+    expect(invalid({ ...base, storage: { strategy: "foo" } })).toThrow(
+      "strategy",
+    );
+    expect(invalid({ ...base, storage: { maxAgeMs: -1 } })).toThrow("maxAgeMs");
+    expect(invalid({ ...base, storage: { maxAgeMs: Number.NaN } })).toThrow(
+      "maxAgeMs",
+    );
+    expect(invalid({ ...base, storage: { key: 1 } })).toThrow("key");
+    expect(invalid({ ...base, storage: { serializer: {} } })).toThrow(
+      "serializer",
+    );
+  });
+
+  it("合法边界值（timeout / maxAgeMs 为 0）不会被拒绝", () => {
+    const client = createHttp({
+      baseURL: "/api",
+      timeout: 0,
+      storage: { maxAgeMs: 0, strategy: "same" },
+    });
+    clients.push(client);
+    expect(client.session.isHydrated()).toBe(false);
+  });
+
+  it("getApiKey 返回非字符串脏值时不注入请求头", async () => {
+    const { client } = createClient({
+      apiKey: { getApiKey: (() => 123) as unknown as () => string },
+    });
+    let seen: InternalAxiosRequestConfig | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen = config;
+    });
+
+    await client.http.get("/machine");
+
+    expect(seen?.headers.get("X-Api-Key")).toBeUndefined();
+  });
+
+  it("refreshWhen 返回非 boolean 真值时不触发刷新", async () => {
+    const refreshWhen = vi.fn(() => "yes");
+    const { client, refresh } = createClient({
+      refreshWhen: refreshWhen as unknown as CreateHttpOptions["refreshWhen"],
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 401);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 401,
+    });
+    expect(refreshWhen).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

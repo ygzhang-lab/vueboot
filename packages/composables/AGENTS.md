@@ -160,6 +160,10 @@
   `isChrome` / `isEdge` 是品牌布尔，内核看 `isWebKit` / `isBlink` / `isGecko` / `isChromium`。
 - 纯函数 `parseUserAgent` / `resolveOrientation` / `compareVersion` 不依赖 Vue，
   SSR 或 node 场景优先使用它们。
+- **入参兜底**：`parseUserAgent` / `resolveOrientation` / `compareVersion` / `useColorMode`
+  等公开入口必须容忍 `null` / 非对象 / 错误类型：纯函数按空快照或 fallback 处理，
+  非有限尺寸视为不可用，非法主题值忽略。不得因未校验而抛原生 `TypeError`；
+  `lightClass` / `darkClass` 的「原样传给 `classList.toggle`」契约除外。
 
 ## 测试
 
@@ -193,6 +197,8 @@
   `fire(type, event)`（派发任意 window 事件）、`createdStyles` / `headChildren`
   （断言切换主题时临时 `<style>` 的注入与清理）。
 - 新增方向 / UA 场景优先补纯函数用例，不要在 composable 测试里重复造场景。
+- `input-validation.test.ts` 覆盖 `parseUserAgent` / `resolveOrientation` / `useColorMode` /
+  `setThemeMode` 的 `null` / 错误类型 / 非有限数兜底；模块级单例需在 `finally` 还原。
 
 ```bash
 pnpm test

@@ -450,3 +450,14 @@ describe("_savedAt 上下界", () => {
     expect(adapter.read()).toBeNull();
   });
 });
+describe("jsonTokenSerializer 入参边界", () => {
+  it("deserialize 非字符串时返回 undefined 而不是抛错", () => {
+    expect(jsonTokenSerializer.deserialize(undefined as never)).toBeUndefined();
+    expect(jsonTokenSerializer.deserialize(null as never)).toBeUndefined();
+    expect(jsonTokenSerializer.deserialize(123 as never)).toBeUndefined();
+  });
+
+  it("deserialize 合法 JSON 字符串正常解析", () => {
+    expect(jsonTokenSerializer.deserialize('{"a":1}')).toEqual({ a: 1 });
+  });
+});

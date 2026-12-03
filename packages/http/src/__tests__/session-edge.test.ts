@@ -971,3 +971,129 @@ describe("复核回归：dispose 与异步水合竞态", () => {
     expect(session.isHydrated()).toBe(false);
   });
 });
+
+describe("Session 入参校验与数值兜底", () => {
+  it("options / storage / refresh 类型不符时抛出 TypeError", () => {
+    expect(() => new Session(null as never)).toThrow(TypeError);
+    expect(() => new Session("x" as never)).toThrow(TypeError);
+    expect(() => new Session({ storage: "x" as never })).toThrow(TypeError);
+    expect(
+      () => new Session({ storage: { read: 1 } as never }),
+    ).toThrow(TypeError);
+    expect(() => new Session({ refresh: "x" as never })).toThrow(TypeError);
+  });
+
+  it("restore 传 null / 非对象时不抛错", async () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const result = await session.restore(null as never);
+    expect(result.status).toBe("anonymous");
+    expect(result.authenticated).toBe(false);
+    expect(session.isHydrated()).toBe(true);
+  });
+
+  it("setTokens 的 options 传 null 时按默认事件类型处理", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(() =>
+      session.setTokens({ accessToken: "b", expiresIn: 3_600 }, null as never),
+    ).not.toThrow();
+    expect(session.getAccessToken()).toBe("b");
+  });
+
+  it("updateTokens 参数类型不符时抛出 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(() => session.updateTokens(null as never)).toThrow(TypeError);
+    expect(() =>
+      session.updateTokens({ accessToken: 123 as never }),
+    ).toThrow(TypeError);
+  });
+
+  it("updateTokens 传非有限数 expiresAt 时不清空已有过期时间", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+    const before = session.getSnapshot().expiresAt;
+
+    session.updateTokens({ expiresAt: Number.NaN });
+
+    expect(session.getSnapshot().expiresAt).toBe(before);
+  });
+
+  it("非字符串 refreshToken 按未提供处理", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({
+      accessToken: "a",
+      refreshToken: 123 as unknown as string,
+    });
+
+    expect(session.getRefreshToken()).toBeUndefined();
+    expect(session.hasRefreshToken()).toBe(false);
+  });
+
+  it("on 的 listener 不是函数时抛出 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    expect(() => session.on("login", null as never)).toThrow(TypeError);
+  });
+
+  it("refresh 的非法 reason 按 proactive 处理", async () => {
+    const seen: string[] = [];
+    const session = track(
+      new Session({
+        refreshTimeoutMs: 0,
+        refresh: async (_token, _signal, reason) => {
+          seen.push(reason);
+          return { accessToken: "next" };
+        },
+      }),
+    );
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+
+    await session.refresh("bogus" as never);
+    expect(seen).toEqual(["proactive"]);
+  });
+
+  it("reason 非字符串时事件回落到默认值", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const reasons: Array<string | undefined> = [];
+    session.on("clear", (payload) => reasons.push(payload.reason));
+
+    session.clear(null as never);
+    expect(reasons).toEqual(["logout"]);
+  });
+
+  it("非法阈值回落到默认 expiringThresholdMs", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 30,
+      refreshExpiresIn: 30,
+    });
+
+    // 默认阈值 60s：30s 后过期应判为 expiring；NaN 若直接参与比较会误判为 valid
+    expect(session.getStatus(Number.NaN)).toBe("expiring");
+    expect(session.isExpiringSoon(Number.NaN)).toBe(true);
+    expect(session.getRefreshTokenStatus(Number.NaN)).toBe("expiring");
+  });
+
+  it("refreshTimeoutMs 非法时回落到默认 10s", async () => {
+    vi.useFakeTimers();
+    const never = new Promise<never>(() => {});
+    const session = track(
+      new Session({
+        refresh: () => never,
+        refreshTimeoutMs: Number.NaN,
+      }),
+    );
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+
+    const refreshing = session.refresh("unauthorized");
+    const assertion = expect(refreshing).rejects.toThrow(
+      "刷新登录状态超时",
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await assertion;
+  });
+});

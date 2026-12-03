@@ -214,11 +214,11 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
-| [`@vueboot/composables`](packages/composables/README.md) | 96.90% | 93.44% | 98.45% | 97.91% |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 98.85% | 96.66% | 98.73% | 99.56% |
-| [`@vueboot/event`](packages/event/README.md) | 98.55% | 93.06% | 100% | 99.20% |
-| [`@vueboot/helper`](packages/helper/README.md) | 97.88% | 95.66% | 100% | 99.3% |
-| [`@vueboot/http`](packages/http/README.md) | 96.89% | 91.92% | 97.95% | 97.88% |
+| [`@vueboot/composables`](packages/composables/README.md) | 96.82% | 93.54% | 98.47% | 97.96% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 99.37% | 98.13% | 98.88% | 99.64% |
+| [`@vueboot/event`](packages/event/README.md) | 98.93% | 96.87% | 100% | 99.39% |
+| [`@vueboot/helper`](packages/helper/README.md) | 98.44% | 97.2% | 100% | 99.5% |
+| [`@vueboot/http`](packages/http/README.md) | 96.79% | 93.46% | 97.52% | 97.68% |
 | **全部** | **97.32%** | **93.49%** | **98.68%** | **98.32%** |
 
 数字会随测试变化，以命令输出为准。
@@ -226,17 +226,23 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 ## 版本与发布
 
 - 五个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
-- 改动后先记录 changeset：
+- 自动发布（Changesets PR 模式）：
+  1. 改动后执行 `pnpm changeset`，提交并 push `main`；
+  2. [Release workflow](.github/workflows/release.yml) 创建 / 更新「Version Packages」PR；
+  3. review 版本与 CHANGELOG 后合并；
+  4. workflow 自动发布五个包并打版本 tag。
+- 认证使用 npm Trusted Publishing（OIDC），五个包分别在 npm 包设置中绑定
+  `ygzhang-lab/vueboot` 与 `release.yml`；CI 不需要 `NPM_TOKEN`。
+- 本地手动兜底：
 
 ```bash
 pnpm changeset
 pnpm version-packages
 pnpm build
+npm login --registry https://registry.npmjs.org/
 pnpm release       # pnpm -r publish --access public
 ```
 
-- 当前阶段手动发布；未配置 GitHub CI。
-- 发布目标固定为 npmjs（`publishConfig.registry`）；
-  首次发布前先登录：`npm login --registry https://registry.npmjs.org/`。
+- 发布目标固定为 npmjs（`publishConfig.registry`）。
 - 消费者需 Node 18+ / 现代浏览器 / Vite 等 ESM 构建环境。
 - 许可证为 [MIT](LICENSE)。

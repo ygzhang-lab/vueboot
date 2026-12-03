@@ -337,6 +337,9 @@ try {
 
 ## FAQ
 
+**传错类型会怎样？**
+自 `0.5.0` 起，公开入口在装配期或调用期显式校验：配置字段类型不符抛带配置路径的 `TypeError`；`Session` 的 `null` options、非法 `restore` / `setTokens` / `updateTokens` 入参按默认值或明确 `TypeError` 处理；请求级开关只认严格 `boolean`。原本文档化的抛错（缺 `instance` / `baseURL`、token 缺失、刷新失败）不变。详见 [API.md](./API.md)。
+
 ### Q：如何自定义请求 / 响应拦截器？
 
 不要直接往 axios 实例上注册拦截器，改用 `interceptors` 插槽；每个插槽可传单个函数、函数数组或 `{ onFulfilled, onRejected }`（数组元素同理）：
@@ -484,7 +487,7 @@ createHttp({
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.89% | 91.92% | 97.95% | 97.88% |
+| 96.79% | 93.46% | 97.52% | 97.68% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

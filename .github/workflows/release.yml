@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Trusted Publishing 需要 npm CLI 11.5.1+
+      - name: 升级 npm CLI
+        run: npm install -g npm@^11
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 覆盖率
+        run: pnpm test:coverage
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: 构建
+        run: pnpm build
+
+      # 有未消费 changeset 时创建/更新 Version Packages PR；
+      # 版本 PR 合并后（changeset 已消费）执行 publish 并发版打 tag。
+      - uses: changesets/action@v1
+        with:
+          version: pnpm version-packages
+          publish: node scripts/publish.mjs
+          commit: "chore(release): version packages"
+          title: "chore(release): version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -34,7 +34,10 @@ export interface TokenSerializer {
 
 export const jsonTokenSerializer: TokenSerializer = {
   serialize: (value) => JSON.stringify(value),
-  deserialize: (raw) => JSON.parse(raw),
+  // 契约要求 raw 是字符串；JS 调用方传 null / undefined / Symbol 时按「无数据」
+  // 返回 undefined，而不是让 JSON.parse 抛出难以定位的异常。
+  deserialize: (raw) =>
+    typeof raw === "string" ? JSON.parse(raw) : undefined,
 };
 
 export interface SessionStorageOptions {

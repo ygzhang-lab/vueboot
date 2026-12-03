@@ -113,6 +113,42 @@ describe("stripHtml", () => {
   });
 });
 
+describe("非法入参兜底", () => {
+  it("命名转换与首字母大写对非字符串返回空串", () => {
+    for (const run of [
+      () => capitalize(null as unknown as string),
+      () => camelCase(undefined as unknown as string),
+      () => pascalCase(1 as unknown as string),
+      () => kebabCase({} as unknown as string),
+      () => snakeCase(Symbol("x") as unknown as string),
+    ]) {
+      expect(run).not.toThrow();
+      expect(run()).toBe("");
+    }
+  });
+
+  it("cutString 对非法 value / maxLength / suffix 不抛错", () => {
+    expect(cutString(null as unknown as string, 5)).toBe("");
+    expect(cutString(Symbol("x") as unknown as string, 5)).toBe("");
+    expect(cutString("hello", Symbol("n") as unknown as number)).toBe("");
+    expect(cutString("hello", null as unknown as number)).toBe("");
+    expect(cutString("hello", Number.NaN)).toBe("");
+    // 非字符串后缀按空后缀处理
+    expect(cutString("hello", 2, null as unknown as string)).toBe("he");
+    expect(cutString("hello", 3, Symbol("s") as unknown as string)).toBe("hel");
+    // 无限长度不截断
+    expect(cutString("hello", Number.POSITIVE_INFINITY)).toBe("hello");
+    expect(cutString("hello", Number.NEGATIVE_INFINITY)).toBe("");
+  });
+
+  it("cleanString / stripHtml / maskSensitive 对非字符串保持既有兜底", () => {
+    expect(cleanString(null as unknown as string)).toBe("");
+    expect(stripHtml(123 as unknown as string)).toBe("");
+    expect(maskSensitive(Symbol("x") as unknown as string)).toBe("");
+    expect(maskSensitive(0)).toBe("*");
+  });
+});
+
 describe("maskSensitive", () => {
   it("手机号保留前 3 后 4", () => {
     expect(maskSensitive("13812345678")).toBe("138****5678");

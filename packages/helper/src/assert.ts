@@ -5,6 +5,18 @@
  */
 
 /**
+ * 安全拼接调用位置信息。
+ *
+ * 运行期可能收到非字符串（如 `Symbol`）；这里只接受字符串，避免模板字符串
+ * 在拼接时抛出额外的 `TypeError`、丢失 `[helper]` 前缀。
+ */
+function context(funcName: unknown, valName?: unknown): string {
+  const func = typeof funcName === "string" && funcName ? `${funcName}: ` : "";
+  const val = typeof valName === "string" && valName ? `${valName}: ` : "";
+  return func + val;
+}
+
+/**
  * 断言值必须是字符串，否则抛 `TypeError`。
  */
 export function assertString(
@@ -13,9 +25,7 @@ export function assertString(
   valName: string = "",
 ): void {
   if (typeof val !== "string") {
-    throw new TypeError(
-      `[helper]${funcName ? `${funcName}: ` : ""}${valName ? `${valName}: ` : ""} 必须是字符串类型`,
-    );
+    throw new TypeError(`[helper]${context(funcName, valName)} 必须是字符串类型`);
   }
 }
 
@@ -28,24 +38,27 @@ export function assertNumber(
   valName: string = "",
 ): void {
   if (typeof val !== "number") {
-    throw new TypeError(
-      `[helper]${funcName ? `${funcName}: ` : ""}${valName ? `${valName}: ` : ""} 必须是数字`,
-    );
+    throw new TypeError(`[helper]${context(funcName, valName)} 必须是数字`);
   }
 }
 
 /**
- * 断言区间合法：`min` / `max` 不是 `NaN` 且 `min <= max`，否则抛 `RangeError`。
+ * 断言区间合法：`min` / `max` 必须是数字，且不是 `NaN`、`min <= max`。
+ *
+ * 类型不符抛 `TypeError`，`min > max` 或 `NaN` 抛 `RangeError`。
  */
 export function assertRangeNumber(
   min: number,
   max: number,
   funcName: string = "",
 ): void {
-  if (Number.isNaN(min) || Number.isNaN(max) || min > max) {
-    throw new RangeError(
-      `[helper] ${funcName ? `${funcName}: ` : ""}min 不能大于 max`,
+  if (typeof min !== "number" || typeof max !== "number") {
+    throw new TypeError(
+      `[helper] ${context(funcName)}min 与 max 必须是数字`,
     );
+  }
+  if (Number.isNaN(min) || Number.isNaN(max) || min > max) {
+    throw new RangeError(`[helper] ${context(funcName)}min 不能大于 max`);
   }
 }
 
@@ -67,8 +80,6 @@ export function assertArray(
   valName: string = "",
 ): void {
   if (!Array.isArray(val)) {
-    throw new TypeError(
-      `[helper]${funcName ? `${funcName}: ` : ""}${valName ? `${valName}: ` : ""} 必须是数组`,
-    );
+    throw new TypeError(`[helper]${context(funcName, valName)} 必须是数组`);
   }
 }

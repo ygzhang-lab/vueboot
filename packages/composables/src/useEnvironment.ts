@@ -114,8 +114,8 @@ function readViewportSize(): { width: number; height: number } {
   // 不要用 screen 的物理尺寸冒充视口：两者单位与语义都不同，
   // 混用会把方向判错。方向由 resolveOrientation 回退到 orientation API。
   return {
-    width: window.innerWidth || root.clientWidth || 0,
-    height: window.innerHeight || root.clientHeight || 0,
+    width: window.innerWidth || root?.clientWidth || 0,
+    height: window.innerHeight || root?.clientHeight || 0,
   };
 }
 
@@ -465,8 +465,10 @@ export function setupEnvironment(options?: EnvironmentOptions): void {
 
 function setThemeMode(mode: ThemeMode): void {
   if (!colorMode) return;
-  colorMode.value =
-    mode === "auto" ? "auto" : mode === "dark" ? "dark" : "light";
+  // 非法值（JS 调用方绕过类型，或 undefined / null）直接忽略，保持当前主题；
+  // 与 useColorMode setter 的「非法写入忽略」保持一致，不能静默落到 light。
+  if (mode !== "auto" && mode !== "light" && mode !== "dark") return;
+  colorMode.value = mode;
 }
 
 /**

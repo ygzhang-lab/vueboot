@@ -113,6 +113,23 @@ describe("throttle", () => {
     expect(fn).toHaveBeenLastCalledWith(3);
   });
 
+  it("fn 不是函数时在创建阶段抛 TypeError", () => {
+    for (const fn of [null, undefined, {}, 1, Symbol("fn")]) {
+      expect(() => debounce(fn as unknown as (...args: unknown[]) => void)).toThrow(
+        TypeError,
+      );
+      expect(() => throttle(fn as unknown as (...args: unknown[]) => void)).toThrow(
+        TypeError,
+      );
+    }
+    expect(() => debounce(null as unknown as () => void)).toThrow(
+      "[helper] debounce: fn 必须是函数",
+    );
+    expect(() => throttle(null as unknown as () => void)).toThrow(
+      "[helper] throttle: fn 必须是函数",
+    );
+  });
+
   it("默认延迟 500ms，负数按 0 处理", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);

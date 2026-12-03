@@ -44,8 +44,13 @@ function toKeys(
   keys: EnvelopeFieldKeys | undefined,
   fallback: readonly string[],
 ): readonly string[] {
-  if (keys === undefined) return fallback;
-  return typeof keys === "string" ? [keys] : keys;
+  if (typeof keys === "string") return [keys];
+  // 非字符串 / 非数组的脏值回落到默认键，避免响应阶段 for...of 抛 TypeError；
+  // 数组里混入的非字符串键直接忽略。
+  if (Array.isArray(keys)) {
+    return keys.filter((key): key is string => typeof key === "string");
+  }
+  return fallback;
 }
 
 function readField(
@@ -111,11 +116,17 @@ function decodeEnvelope(
 }
 
 export function createUnwrapInterceptor(
-  options: ResponseUnwrapOptions = {},
+  options: ResponseUnwrapOptions | null = {},
 ): ResponseFulfilled {
-  const isSuccess = options.isSuccess ?? defaultIsSuccess;
-  const fields = options.fields ?? {};
-  const adapter = options.adapter;
+  const opts = options ?? {};
+  // 回调 / 适配器类型不符时回落到默认实现，避免响应阶段才抛 TypeError。
+  const isSuccess =
+    typeof opts.isSuccess === "function" ? opts.isSuccess : defaultIsSuccess;
+  const fields =
+    opts.fields && typeof opts.fields === "object" && !Array.isArray(opts.fields)
+      ? opts.fields
+      : {};
+  const adapter = typeof opts.adapter === "function" ? opts.adapter : undefined;
   // 同一响应对象可能因重放再次经过本拦截器，保证只解包一次
   const unwrapped = new WeakSet<object>();
 
@@ -127,7 +138,11 @@ export function createUnwrapInterceptor(
       responseType === "stream" ||
       isNonJsonPayload(response.data);
     // 二进制 / 流响应不参与信封解包；需要时业务可用 skipUnwrap 显式跳过
-    if (binaryResponse || response.config.skipUnwrap || unwrapped.has(response)) {
+    if (
+      binaryResponse ||
+      response.config.skipUnwrap === true ||
+      unwrapped.has(response)
+    ) {
       return response;
     }
     const envelope = adapter

@@ -294,6 +294,52 @@ describe("自定义字段与适配器", () => {
   });
 });
 
+describe("unwrap 选项脏值兜底", () => {
+  it("options 为 null 时使用默认信封", async () => {
+    const unwrap = unwrapOf(null as unknown as ResponseUnwrapOptions);
+    const res = await unwrap(response({ code: 0, data: "ok" }));
+
+    expect(res.data).toBe("ok");
+  });
+
+  it("fields 的 key 类型非法时回落到默认字段", async () => {
+    const unwrap = unwrapOf({
+      fields: { code: 42 as unknown as string },
+    });
+
+    const res = await unwrap(response({ code: 0, data: "ok" }));
+    expect(res.data).toBe("ok");
+  });
+
+  it("候选键数组里混入非字符串时忽略，不影响后续候选键", async () => {
+    const unwrap = unwrapOf({
+      fields: { message: [123 as unknown as string, "msg"] },
+    });
+
+    await expect(unwrap(response({ code: 1, msg: "失败原因" }))).rejects.toThrow(
+      "失败原因",
+    );
+  });
+
+  it("isSuccess 不是函数时回落到默认成功码", async () => {
+    const unwrap = unwrapOf({
+      isSuccess: "x" as unknown as ResponseUnwrapOptions["isSuccess"],
+    });
+
+    const res = await unwrap(response({ code: 0, data: "ok" }));
+    expect(res.data).toBe("ok");
+  });
+
+  it("adapter 不是函数时忽略，按默认信封解包", async () => {
+    const unwrap = unwrapOf({
+      adapter: 1 as unknown as ResponseUnwrapOptions["adapter"],
+    });
+
+    const res = await unwrap(response({ code: 0, data: "ok" }));
+    expect(res.data).toBe("ok");
+  });
+});
+
 describe("isResponseCode", () => {
   it("只接受数字与字符串", () => {
     expect(isResponseCode(0)).toBe(true);

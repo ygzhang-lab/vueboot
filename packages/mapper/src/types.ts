@@ -105,13 +105,32 @@ export class MapperError extends Error {
   /** 全部失败项 */
   readonly issues: readonly MapperIssue[];
 
+  /**
+   * @param api 接口标识；非字符串（含 `null`）按未提供处理
+   * @param issues 失败项列表；非数组（含 `null`）按空列表处理，非法条目格式化为空串
+   */
   constructor(api: string | undefined, issues: readonly MapperIssue[]) {
-    const head = api ? `[api:${api}] ` : "";
+    const normalizedApi = typeof api === "string" ? api : undefined;
+    const list: readonly MapperIssue[] = Array.isArray(issues) ? issues : [];
+    const head = normalizedApi ? `[api:${normalizedApi}] ` : "";
     super(
-      head + issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "),
+      head +
+        list
+          .map((issue) => {
+            const path =
+              typeof (issue as MapperIssue | null)?.path === "string"
+                ? (issue as MapperIssue).path
+                : "";
+            const message =
+              typeof (issue as MapperIssue | null)?.message === "string"
+                ? (issue as MapperIssue).message
+                : "";
+            return `${path}: ${message}`;
+          })
+          .join("; "),
     );
     this.name = "MapperError";
-    this.api = api;
-    this.issues = issues;
+    this.api = normalizedApi;
+    this.issues = list;
   }
 }

@@ -37,6 +37,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("非法入参兜底", () => {
+  it("长度 / 边界为 Symbol 或对象时抛 RangeError，而不是转换 TypeError", () => {
+    expect(() => randomString(Symbol("n") as unknown as number)).toThrow(
+      RangeError,
+    );
+    expect(() => randomInteger(Symbol("n") as unknown as number)).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      randomInt(Symbol("min") as unknown as number, 1),
+    ).toThrow(RangeError);
+    expect(() =>
+      randomFloat(0, null as unknown as number),
+    ).toThrow(RangeError);
+  });
+
+  it("chars 为包装字符串等非原始字符串时抛 TypeError", () => {
+    expect(() =>
+      randomString(4, new String("ab") as unknown as string),
+    ).toThrow(TypeError);
+  });
+});
+
 describe("randomString", () => {
   it("默认生成 16 位，字符均来自默认字符集", () => {
     const value = randomString();

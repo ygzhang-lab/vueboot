@@ -69,6 +69,30 @@ describe("deepClone", () => {
     expect(clone.self).toBe(clone);
     expect(clone.a).toBe(1);
   });
+
+  it("无法内省的极端值按引用返回，不抛错", () => {
+    const { proxy, revoke } = Proxy.revocable({ a: 1 }, {});
+    revoke();
+    expect(() => deepClone(proxy)).not.toThrow();
+    expect(deepClone(proxy)).toBe(proxy);
+
+    const throwingValueOf = new Number(1);
+    throwingValueOf.valueOf = () => {
+      throw new Error("boom");
+    };
+    expect(() => deepClone(throwingValueOf)).not.toThrow();
+    expect(deepClone(throwingValueOf)).toBe(throwingValueOf);
+
+    const source: Record<string, unknown> = {};
+    Object.defineProperty(source, "x", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    expect(() => deepClone(source)).not.toThrow();
+    expect(deepClone(source)).toBe(source);
+  });
 });
 
 describe("deepMerge", () => {
@@ -106,6 +130,23 @@ describe("deepMerge", () => {
       { a: 1 },
     );
     expect(result).toEqual({ a: 1 });
+  });
+
+  it("忽略无法枚举的入参（已撤销的 Proxy / 抛错 getter），不抛错", () => {
+    const { proxy, revoke } = Proxy.revocable({ a: 1 }, {});
+    revoke();
+    expect(() => deepMerge(proxy)).not.toThrow();
+    expect(deepMerge<Record<string, unknown>>(proxy, { b: 2 })).toEqual({ b: 2 });
+
+    const source: Record<string, unknown> = {};
+    Object.defineProperty(source, "x", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    expect(() => deepMerge(source, { b: 2 })).not.toThrow();
+    expect(deepMerge<Record<string, unknown>>(source, { b: 2 })).toEqual({ b: 2 });
   });
 
   it("跳过 __proto__ 键，避免原型污染", () => {

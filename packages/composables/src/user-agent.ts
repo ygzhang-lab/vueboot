@@ -562,9 +562,24 @@ function resolveBrowserSkin(
   return null;
 }
 
+/**
+ * 把版本入参转成可比较的字符串。
+ *
+ * 只接受文档化的 `string | number | null | undefined`；其它运行时类型
+ * （对象 / 数组 / Symbol 等）视为空版本，避免 `String()` 在缺少
+ * `toString` / `valueOf` 的对象上抛 TypeError。有限数字才转字符串，
+ * `NaN` / `Infinity` 与空串一样按 0 处理。
+ */
+function toVersionText(version: VersionInput): string {
+  if (typeof version === "string") return version.trim();
+  if (typeof version === "number") {
+    return Number.isFinite(version) ? String(version) : "";
+  }
+  return "";
+}
+
 function toVersionSegments(version: VersionInput): number[] {
-  if (version === null || version === undefined) return [];
-  const text = String(version).trim();
+  const text = toVersionText(version);
   if (!text) return [];
   return text.split(/[.\-_+]/).map((segment) => {
     const value = Number.parseInt(segment, 10);
@@ -603,8 +618,7 @@ export function compareVersion(a: VersionInput, b: VersionInput): number {
  * 需要区分"低版本"与"拿不到版本"时先用这个函数判断。
  */
 export function isVersionKnown(version: VersionInput): boolean {
-  if (version === null || version === undefined) return false;
-  const text = String(version).trim();
+  const text = toVersionText(version);
   if (!text) return false;
   // 只要有一段能解析出数字就算已知；"abc" / "v16" 这类纯文本不能因为
   // toVersionSegments 的补零逻辑被误判为已有版本。
@@ -621,9 +635,10 @@ export function isVersionAtLeast(
   return compareVersion(version, target) >= 0;
 }
 
-/** 取版本号的主版本（"14.0.0" → "14"） */
-function readMajorVersion(version: string | undefined): string | null {
-  const major = version?.trim().match(/^(\d+)/)?.[1];
+/** 取版本号的主版本（"14.0.0" → "14"）；非字符串 / 无数字时返回 null */
+function readMajorVersion(version: unknown): string | null {
+  if (typeof version !== "string") return null;
+  const major = version.trim().match(/^(\d+)/)?.[1];
   return major ? String(Number.parseInt(major, 10)) : null;
 }
 
@@ -632,15 +647,22 @@ function readMajorVersion(version: string | undefined): string | null {
  *
  * 非 Android 平台（Windows / macOS 也返回 platformVersion）一律返回 null，
  * 避免把 Windows 11 的 "15.0.0" 当成 Android 版本。
+ * 入参来自 JS 调用方，`clientHints` / 字段类型均不可信，非法值按「拿不到」处理。
  */
 function resolveAndroidVersion(
   hints: UserAgentClientHints | undefined,
 ): string | null {
-  if (!hints?.platformVersion) return null;
-  if (hints.platform !== undefined && !/^Android$/i.test(hints.platform)) {
-    return null;
+  if (!hints || typeof hints !== "object") return null;
+  const platformVersion = hints.platformVersion;
+  if (typeof platformVersion !== "string" || !platformVersion) return null;
+  const platform = hints.platform;
+  if (platform !== undefined) {
+    // 平台字段存在但不是字符串：按非 Android 处理，不把未知平台当 Android
+    if (typeof platform !== "string" || !/^Android$/i.test(platform)) {
+      return null;
+    }
   }
-  return readMajorVersion(hints.platformVersion);
+  return readMajorVersion(platformVersion);
 }
 
 /**
@@ -765,6 +787,11 @@ function resolveDeviceBrand(ua: string): string | null {
   return null;
 }
 
+/** 把数值入参规范成有限数字；`null` / `undefined` / 错误类型 / `NaN` 一律回落 0 */
+function toFiniteNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /**
  * JS 能力检查触屏：maxTouchPoints → ontouchstart → (pointer: coarse)。
  * 桌面触屏设备同样会返回 true；SSR 环境返回 false。
@@ -806,11 +833,11 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
           __wxjs_environment?: unknown;
         });
   const screenRef = windowRef?.screen;
-  const width = screenRef?.width ?? 0;
-  const height = screenRef?.height ?? 0;
+  const width = toFiniteNumber(screenRef?.width);
+  const height = toFiniteNumber(screenRef?.height);
 
   return {
-    maxTouchPoints: navigatorRef?.maxTouchPoints ?? 0,
+    maxTouchPoints: toFiniteNumber(navigatorRef?.maxTouchPoints),
     touch: detectTouchSupport(),
     hasIOSStandalone:
       navigatorRef !== undefined && "standalone" in navigatorRef,
@@ -874,9 +901,15 @@ export async function readAndroidVersionFromClientHints(): Promise<
  * - `parseUserAgent` 不读 navigator / window 之外的任何环境信息，同一份输入永远得到同一份结果。
  */
 export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
-  const ua = input.userAgent ?? "";
-  const maxTouchPoints = input.maxTouchPoints ?? 0;
-  const isTouch = input.touch ?? maxTouchPoints > 0;
+  // JS 调用方可能传 null / 非对象 / 字段类型错误：只读白名单字段并按「未知」处理，
+  // 不能让 UA 解析因为错误入参抛出 TypeError。
+  const source: Partial<UserAgentInput> =
+    input !== null && typeof input === "object" ? input : {};
+  const ua = typeof source.userAgent === "string" ? source.userAgent : "";
+  const maxTouchPoints = toFiniteNumber(source.maxTouchPoints);
+  // touch 只认布尔值；字符串 / 数字等错误类型回落到 maxTouchPoints 推断，避免泄漏非布尔值
+  const isTouch =
+    typeof source.touch === "boolean" ? source.touch : maxTouchPoints > 0;
 
   if (!ua) {
     // UA 被完全清空时无法判断平台 / 形态 / 浏览器，其余字段保持 unknown；
@@ -884,7 +917,7 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
     return {
       ...EMPTY_SNAPSHOT,
       isTouch,
-      isWeChat: input.hasWeixinBridge === true,
+      isWeChat: source.hasWeixinBridge === true,
     };
   }
 
@@ -894,7 +927,7 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
   // iPadOS 13+ 桌面版 UA 与 macOS 几乎一致，只能用 iOS 专属信号区分
   const isDesktopIPad =
     /Macintosh/i.test(ua) &&
-    (input.hasIOSStandalone === true || maxTouchPoints > 1);
+    (source.hasIOSStandalone === true || maxTouchPoints > 1);
   const rawIPad = /iPad/i.test(ua) || isDesktopIPad;
   const rawIOS = /iPhone|iPad|iPod/i.test(ua) || isDesktopIPad;
 
@@ -923,7 +956,7 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
                     : null;
 
   // 屏幕短边能纠正缺失 Mobile 段的手机 UA
-  const screenShortSide = input.screenShortSide ?? 0;
+  const screenShortSide = toFiniteNumber(source.screenShortSide);
   const isNarrowScreen =
     screenShortSide > 0 && screenShortSide < TABLET_MIN_SHORT_SIDE;
 
@@ -940,7 +973,7 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
 // 不要把“不是手机 / 平板”直接当成桌面
   const isDesktop = !isMobile && !isTablet && osName !== null;
 
-  const isWeChat = /MicroMessenger/i.test(ua) || input.hasWeixinBridge === true;
+  const isWeChat = /MicroMessenger/i.test(ua) || source.hasWeixinBridge === true;
   const isAlipay = /AlipayClient/i.test(ua) || /AliApp\(AP\//i.test(ua);
   const isToutiao = /NewsArticle\//i.test(ua) || /ToutiaoMicroApp\//i.test(ua);
   const isBaidu = /baiduboxapp\//i.test(ua);
@@ -973,7 +1006,7 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
     ua,
     osName,
     safariVersion,
-    clientHints: input.clientHints,
+    clientHints: source.clientHints,
   });
 
   // App 版本（内核统一在下面按实际 WebView 解析）

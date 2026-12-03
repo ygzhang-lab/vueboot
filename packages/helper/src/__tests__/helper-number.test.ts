@@ -103,6 +103,41 @@ describe("inRange", () => {
   });
 });
 
+describe("非法入参兜底", () => {
+  it("rangeClamp 对非 number 的 value 返回 NaN，不做隐式转换", () => {
+    expect(Number.isNaN(rangeClamp("5" as unknown as number, 0, 10))).toBe(true);
+    expect(Number.isNaN(rangeClamp(Symbol("v") as unknown as number, 0, 10))).toBe(
+      true,
+    );
+    expect(Number.isNaN(rangeClamp({} as unknown as number, 0, 10))).toBe(true);
+  });
+
+  it("rangeClamp / inRange 对非数字边界抛 TypeError", () => {
+    expect(() =>
+      rangeClamp(1, Symbol("min") as unknown as number, 2),
+    ).toThrow(TypeError);
+    expect(() =>
+      inRange(1, 0, null as unknown as number),
+    ).toThrow(TypeError);
+  });
+
+  it("inRange 对非 number 的 value 返回 false", () => {
+    expect(inRange("2" as unknown as number, 1, 3)).toBe(false);
+    expect(inRange(Symbol("v") as unknown as number, 1, 3)).toBe(false);
+    expect(inRange({} as unknown as number, 1, 3)).toBe(false);
+  });
+
+  it("toFixed 对无法转字符串的极端值返回空串", () => {
+    expect(toFixed(Object.create(null) as unknown as string)).toBe("");
+    expect(
+      toFixed({ toString: () => {
+        throw new Error("boom");
+      } } as unknown as string),
+    ).toBe("");
+    expect(toFixed(Symbol("x") as unknown as string)).toBe("Symbol(x)");
+  });
+});
+
 describe("toFixed", () => {
   it("补足小数位并四舍五入", () => {
     expect(toFixed(1.2, 2)).toBe("1.20");

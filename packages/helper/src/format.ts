@@ -12,9 +12,18 @@ function groupThousands(value: string): string {
 }
 
 /**
+ * 安全处理展示用的前后缀：只接受字符串，其它类型（含 `Symbol`）按空串处理，
+ * 避免模板字符串在拼接时抛出额外的 `TypeError`。
+ */
+function displayPart(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
  * 金额格式化：千分位分组，固定保留 2 位小数（四舍五入）。
  *
  * 默认添加人民币前缀 `￥` 与后缀 `元`；非数字按 `0` 处理。负数保留负号。
+ * 非字符串的前后缀按空串处理，不抛错。
  *
  * @example
  * formatMoney(1234567.89); // "￥1,234,567.89元"
@@ -25,12 +34,14 @@ export function formatMoney(
   prefix = "￥",
   suffix = "元",
 ): string {
-  if (!isNumeric(value)) return `${prefix}0.00${suffix}`;
+  const safePrefix = displayPart(prefix);
+  const safeSuffix = displayPart(suffix);
+  if (!isNumeric(value)) return `${safePrefix}0.00${safeSuffix}`;
   const num = Number(value);
   const fixed = Math.abs(num).toFixed(2);
   const [integer = "0", decimal = "00"] = fixed.split(".");
   const sign = num < 0 ? "-" : "";
-  return `${prefix}${sign}${groupThousands(integer)}.${decimal}${suffix}`;
+  return `${safePrefix}${sign}${groupThousands(integer)}.${decimal}${safeSuffix}`;
 }
 
 const RMB_DIGITS = "零壹贰叁肆伍陆柒捌玖";

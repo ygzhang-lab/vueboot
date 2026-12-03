@@ -17,14 +17,24 @@ import {
 } from "./types";
 import {
   INVALID,
+  assertOneOfAllowed,
   describePaths,
   isPlainRecord,
+  normalizeArrayDefault,
+  normalizeBooleanDefault,
   normalizeKeys,
+  normalizeMap,
+  normalizeNumberDefault,
+  normalizeRecordDefault,
+  normalizeStringDefault,
+  optionObject,
   resolvePath,
+  resolveStringList,
   toBoolLoose,
   toFiniteNumber,
   type PathSegments,
 } from "./internal";
+import { resolveNumberCoerce } from "./field";
 
 type NumberKind = "int" | "float";
 
@@ -39,8 +49,7 @@ function parseNumber(
   } else if (typeof raw === "number" && Number.isFinite(raw)) {
     return raw;
   }
-  const coerce =
-    typeof options === "boolean" ? options : options.coerce ?? false;
+  const coerce = resolveNumberCoerce(options);
   if (coerce) {
     const n = toFiniteNumber(raw);
     if (n !== undefined && (kind === "float" || Number.isInteger(n))) return n;
@@ -73,7 +82,8 @@ export interface MapperQuery {
    * - `string`：一级键名，如 `'title'`
    * - `string[]`：多级路径，如 `['data', 'user', 'name']`
    *
-   * 候选按参数顺序尝试，可多次调用累积。数组空或调用无参数时抛错。
+   * 候选按参数顺序尝试，可多次调用累积。数组空或调用无参数时抛 `Error`；
+   * 候选或路径段类型非法时抛 `TypeError`。
    *
    * @example
    * ```ts
@@ -90,7 +100,11 @@ export interface MapperQuery {
    */
   required(): MapperQuery;
 
-  /** **终结**：取字符串。 */
+  /**
+   * **终结**：取字符串。非字符串 `defaultVal` 回退为 `""`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   string(
     defaultVal?: string,
     options?: MapperStringOptions & MapperMapOption<string>,
@@ -98,20 +112,31 @@ export interface MapperQuery {
 
   /**
    * **终结**：取绝对值（取值规则同 {@link number}）。
-   * `defaultVal` 是缺失时的兜底值，原样返回，不会被再次取绝对值。
+   * `defaultVal` 是缺失时的兜底值，原样返回，不会被再次取绝对值；
+   * 非有限数字 `defaultVal` 回退为 `0`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
    */
   abs(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
   ): number;
 
-  /** **终结**：取整数。 */
+  /**
+   * **终结**：取整数。非有限数字 `defaultVal` 回退为 `0`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   int(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
   ): number;
 
-  /** **终结**：取浮点数（任意有限数字）。 */
+  /**
+   * **终结**：取浮点数（任意有限数字）。非有限数字 `defaultVal` 回退为 `0`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   float(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
@@ -123,32 +148,52 @@ export interface MapperQuery {
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
   ): number;
 
-  /** **终结**：取布尔值（宽松转换）。 */
+  /**
+   * **终结**：取布尔值（宽松转换）。非布尔 `defaultVal` 回退为 `false`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   bool(
     defaultVal?: boolean,
     options?: MapperBoolOptions & MapperMapOption<boolean>,
   ): boolean;
 
-  /** **终结**：取数组。 */
+  /**
+   * **终结**：取数组。非数组 `defaultVal` 回退为 `[]`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   array<T = unknown>(
     defaultVal?: T[],
     options?: MapperMapOption<T[]>,
   ): T[];
 
-  /** **终结**：取普通对象（JSON object）。 */
+  /**
+   * **终结**：取普通对象（JSON object）。非普通对象 `defaultVal` 回退为 `{}`。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   record<T extends Record<string, unknown> = Record<string, unknown>>(
     defaultVal?: T,
     options?: MapperMapOption<T>,
   ): T;
 
-  /** **终结**：取枚举值。 */
+  /**
+   * **终结**：取枚举值。
+   *
+   * @throws {TypeError} `allowed` 不是数组 / 含非法项，或 `defaultVal` 不在白名单内
+   */
   oneOf<T extends string | number>(
     allowed: readonly T[],
     defaultVal: T,
     options?: MapperMapOption<T>,
   ): T;
 
-  /** **终结**：取任意非 `null` / 非 `undefined` 的值。 */
+  /**
+   * **终结**：取任意非 `null` / 非 `undefined` 的值。
+   *
+   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   */
   raw<T = unknown>(
     defaultVal?: T,
     options?: MapperMapOption<T | undefined>,
@@ -195,10 +240,8 @@ class MapperInstance implements MapperQuery {
   }
 
   private applyMap<T>(value: T, map?: MapperMap<T>): T {
-    if (map === undefined) return value;
-    const fns = typeof map === "function" ? [map] : map;
     let result = value;
-    for (const fn of fns) result = fn(result);
+    for (const fn of normalizeMap<T>(map)) result = fn(result);
     return result;
   }
 
@@ -232,15 +275,18 @@ class MapperInstance implements MapperQuery {
     defaultVal = "",
     options: MapperStringOptions & MapperMapOption<string> = {},
   ): string {
-    const trim = options.trim ?? true;
+    const opts = optionObject<
+      MapperStringOptions & MapperMapOption<string>
+    >(options);
+    const trim = opts.trim ?? true;
     return this.resolve<string>(
       (raw) => {
         if (typeof raw !== "string") return INVALID;
-        if (options.emptyAsInvalid && raw.trim() === "") return INVALID;
+        if (opts.emptyAsInvalid && raw.trim() === "") return INVALID;
         return trim ? raw.trim() : raw;
       },
-      defaultVal,
-      options.map,
+      normalizeStringDefault(defaultVal),
+      opts.map,
     );
   }
 
@@ -251,13 +297,16 @@ class MapperInstance implements MapperQuery {
     defaultVal = 0,
     options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
   ): number {
-    const map = typeof options === "boolean" ? undefined : options.map;
+    const map =
+      typeof options === "boolean"
+        ? undefined
+        : optionObject<MapperMapOption<number>>(options).map;
     return this.resolve<number>(
       (raw) => {
         const parsed = parseNumber(raw, "float", options);
         return parsed === INVALID ? INVALID : Math.abs(parsed);
       },
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
       map,
     );
   }
@@ -266,10 +315,13 @@ class MapperInstance implements MapperQuery {
     defaultVal = 0,
     options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
   ): number {
-    const map = typeof options === "boolean" ? undefined : options.map;
+    const map =
+      typeof options === "boolean"
+        ? undefined
+        : optionObject<MapperMapOption<number>>(options).map;
     return this.resolve<number>(
       (raw) => parseNumber(raw, "int", options),
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
       map,
     );
   }
@@ -278,10 +330,13 @@ class MapperInstance implements MapperQuery {
     defaultVal = 0,
     options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
   ): number {
-    const map = typeof options === "boolean" ? undefined : options.map;
+    const map =
+      typeof options === "boolean"
+        ? undefined
+        : optionObject<MapperMapOption<number>>(options).map;
     return this.resolve<number>(
       (raw) => parseNumber(raw, "float", options),
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
       map,
     );
   }
@@ -297,15 +352,24 @@ class MapperInstance implements MapperQuery {
     defaultVal = false,
     options: MapperBoolOptions & MapperMapOption<boolean> = {},
   ): boolean {
-    const trueStrings = options.trueStrings ?? DEFAULT_TRUE_STRINGS;
-    const falseStrings = options.falseStrings ?? DEFAULT_FALSE_STRINGS;
+    const opts = optionObject<
+      MapperBoolOptions & MapperMapOption<boolean>
+    >(options);
+    const trueStrings = resolveStringList(
+      opts.trueStrings,
+      DEFAULT_TRUE_STRINGS,
+    );
+    const falseStrings = resolveStringList(
+      opts.falseStrings,
+      DEFAULT_FALSE_STRINGS,
+    );
     return this.resolve<boolean>(
       (raw) => {
         const parsed = toBoolLoose(raw, trueStrings, falseStrings);
         return parsed === undefined ? INVALID : parsed;
       },
-      defaultVal,
-      options.map,
+      normalizeBooleanDefault(defaultVal),
+      opts.map,
     );
   }
 
@@ -313,10 +377,11 @@ class MapperInstance implements MapperQuery {
     defaultVal: T[] = [],
     options: MapperMapOption<T[]> = {},
   ): T[] {
+    const opts = optionObject<MapperMapOption<T[]>>(options);
     return this.resolve<T[]>(
       (raw) => (Array.isArray(raw) ? (raw as T[]) : INVALID),
-      defaultVal,
-      options.map,
+      normalizeArrayDefault<T>(defaultVal),
+      opts.map,
     );
   }
 
@@ -324,10 +389,11 @@ class MapperInstance implements MapperQuery {
     defaultVal: T = {} as T,
     options: MapperMapOption<T> = {},
   ): T {
+    const opts = optionObject<MapperMapOption<T>>(options);
     return this.resolve<T>(
       (raw) => (isPlainRecord(raw) ? (raw as T) : INVALID),
-      defaultVal,
-      options.map,
+      normalizeRecordDefault<T>(defaultVal),
+      opts.map,
     );
   }
 
@@ -336,16 +402,13 @@ class MapperInstance implements MapperQuery {
     defaultVal: T,
     options: MapperMapOption<T> = {},
   ): T {
-    if (!(allowed as readonly unknown[]).includes(defaultVal)) {
-      throw new TypeError(
-        "[mapper] oneOf() 的 defaultVal 必须位于 allowed 白名单内",
-      );
-    }
+    assertOneOfAllowed(allowed, defaultVal);
+    const opts = optionObject<MapperMapOption<T>>(options);
     return this.resolve<T>(
       (raw) =>
         (allowed as readonly unknown[]).includes(raw) ? (raw as T) : INVALID,
       defaultVal,
-      options.map,
+      opts.map,
     );
   }
 
@@ -353,10 +416,11 @@ class MapperInstance implements MapperQuery {
     defaultVal?: T,
     options: MapperMapOption<T | undefined> = {},
   ): T | undefined {
+    const opts = optionObject<MapperMapOption<T | undefined>>(options);
     return this.resolve<T | undefined>(
       (raw) => (raw === undefined || raw === null ? INVALID : (raw as T)),
       defaultVal,
-      options.map,
+      opts.map,
     );
   }
 

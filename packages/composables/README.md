@@ -126,6 +126,9 @@ export default defineComponent({
 
 ## FAQ
 
+**传 `null` 或错误类型会抛错吗？**
+自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。
+
 **a) 如何自定义主题持久化 key 和 Vant 等框架的亮 / 暗 class？**
 
 用 `setupEnvironment()`，并且**必须在首次 `useEnvironment()` 之前**调用（通常放在应用入口、
@@ -222,7 +225,7 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.90% | 93.44% | 98.45% | 97.91% |
+| 96.82% | 93.54% | 98.47% | 97.96% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

@@ -61,6 +61,7 @@
 
 - 未传 `instance` 且未传 `baseURL`。
 - `apiKey.transport === "authorization"` 与 JWT 注入同时启用（即未显式 `jwt: false`）。
+- 自 `0.5.0` 起，配置字段类型不符也会在装配期抛 `TypeError`：`options` 非对象、`baseURL` 非字符串、`timeout` / 毫秒配置非有限非负数（`0` 合法）、布尔开关非 `boolean`、`headers` 非普通对象、`instance` / `refreshInstance` 非 axios 实例、`adapter` / `refresh` / `refreshWhen` 非函数、`apiKey` / `logger` / `storage` 形状非法、拦截器插槽不是函数或 `{ onFulfilled, onRejected }`。校验失败信息会带出具体配置路径。
 
 装配期开发警告（生产构建不输出，不改变注入行为）：
 
@@ -120,7 +121,7 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `createHttp`          | 唯一装配入口                                                                     | 0.3.0 |
 | `Session`             | 会话类；`createHttp` 产出的 `session` 与 `new Session(options)` 是同一个类       | 0.3.1 |
 | `toErrorText`         | 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"操作失败，请稍后重试"` | 0.3.0 |
-| `jsonTokenSerializer` | 默认 token 序列化器（`JSON.stringify` / `JSON.parse`）                           | 0.3.0 |
+| `jsonTokenSerializer` | 默认 token 序列化器（`JSON.stringify` / `JSON.parse`）；`deserialize` 收到非字符串返回 `undefined`（自 `0.5.0` 起） | 0.3.0 |
 
 类型导出包括 `CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventPayload`、`RestoreResult`、`RestoreOptions`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope*`、`ApiKeyOptions`、`ApiKeyTransport` 与拦截器相关类型。
 
@@ -147,6 +148,13 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `expiringThresholdMs` | `number`                 | `60_000`         | `getStatus()` / `isExpiringSoon()` / `getRefreshTokenStatus()` 的默认阈值；`createHttp` 不暴露该选项                                                                                                                               | 0.3.0 |
 
 > 两处同名 `storage` 不要混淆：这里的 `SessionOptions.storage` 是会话持久化**适配器对象**；后面「存储」一节的 `SessionStorageOptions.storage` 是底层 **Web Storage 实例**（默认 `localStorage`）。使用 `createHttp` 时只配置后者，前者由插件内部装配。
+
+`Session` 的入参兜底（自 `0.5.0` 起）：
+
+- 构造器：`options` 为 `null` / 非对象、`storage` 适配器缺少 `read` / `write`、`refresh` 不是函数时抛 `TypeError`；毫秒配置非法时回落默认值，避免负值导致立即超时。
+- `restore(null)` 按默认选项处理；`setTokens(tokens, null)` 按无选项处理；`updateTokens(null)` 抛 `TypeError`。
+- `on(type, listener)` 的 `listener` 非函数抛 `TypeError`；`reason` 非字符串回落默认原因。
+- 阈值 / `now` 参数非有限数时回落默认阈值 / 当前时间，避免状态被误判为 `valid`。
 
 注意 `SessionRefresh` 与 `RefreshHandler` 的参数形式不同（位置参数 vs 对象参数）：
 
@@ -621,6 +629,8 @@ interface NormalizedError {
 | `skipUnwrap`           | 跳过信封解包，按原始响应体透出                                                                                                         | 第三方接口或文件流，响应里恰好有 `code` 字段但不是信封   | 0.3.0 |
 | `retryUnauthorized`    | 允许该请求在 401 后重放（优先于实例级 `retryOnUnauthorized`）                                                                          | 显式可重放的非幂等写操作（如幂等 PUT）                   | 0.3.0 |
 | `allowCrossOriginAuth` | 该请求允许向跨域绝对 URL 注入 JWT / API Key，并允许其 401 触发刷新；优先于实例级 `allowCrossOriginAuth`，显式 `false` 可收紧实例级放行 | 仅个别可信第三方接口需要带凭据，其余跨域请求仍需隔离     | 0.4.2 |
+
+以上开关必须是严格 `boolean`（自 `0.5.0` 起）：真值字符串（如 `"false"`）不会生效，按默认策略处理。
 
 ```ts
 http.get("/public", { skipAuth: true }); // 不注入 JWT，也不触发刷新

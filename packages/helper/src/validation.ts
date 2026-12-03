@@ -27,13 +27,19 @@ const CREDIT_CODE_WEIGHTS = [
  */
 export function isEmpty(value: unknown): boolean {
   if (value === null || value === undefined) return true;
-  if (typeof value === "string") return value.length === 0;
-  if (Array.isArray(value)) return value.length === 0;
-  if (value instanceof Map || value instanceof Set) return value.size === 0;
-  if (typeof value === "object") {
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return false;
-    return Object.keys(value).length === 0;
+  try {
+    if (typeof value === "string") return value.length === 0;
+    // 已撤销的 Proxy 连 Array.isArray 都会抛错，因此整体纳入 try
+    if (Array.isArray(value)) return value.length === 0;
+    if (typeof value === "object") {
+      if (value instanceof Map || value instanceof Set) return value.size === 0;
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) return false;
+      return Object.keys(value).length === 0;
+    }
+  } catch {
+    // 已撤销的 Proxy 等无法内省的极端对象：按「非空」处理，不向外抛错
+    return false;
   }
   return false;
 }
@@ -62,8 +68,13 @@ export function isNumeric(value: unknown): boolean {
  */
 export function isPlainObject(value: unknown): boolean {
   if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === null || proto === Object.prototype;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    return proto === null || proto === Object.prototype;
+  } catch {
+    // 已撤销的 Proxy 等无法内省的极端对象
+    return false;
+  }
 }
 
 /**

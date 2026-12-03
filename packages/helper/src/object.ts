@@ -19,7 +19,12 @@ function cloneValue(input: unknown, seen: WeakMap<object, unknown>): unknown {
     tag === "[object Symbol]" ||
     tag === "[object BigInt]"
   ) {
-    return Object((input as { valueOf(): unknown }).valueOf());
+    try {
+      return Object((input as { valueOf(): unknown }).valueOf());
+    } catch {
+      // valueOf 被改写为抛错的包装对象：按引用返回，不向外抛错
+      return input;
+    }
   }
 
   if (input instanceof Date) return new Date(input.getTime());
@@ -71,10 +76,16 @@ function cloneValue(input: unknown, seen: WeakMap<object, unknown>): unknown {
  *
  * 支持循环引用、`Date`、`RegExp`、`Map`、`Set`、包装对象与 `Object.create(null)`；
  * 保留原型链；函数按引用原样返回（不克隆函数体）。类型化数组、`ArrayBuffer`
- * 等未被特殊处理的宿主对象按普通对象处理，不保证可用。
+ * 等未被特殊处理的宿主对象按普通对象处理，不保证可用。已撤销的 Proxy、
+ * 抛错的 getter 等无法内省的极端值按引用返回，不抛错。
  */
 export function deepClone<T>(value: T): T {
-  return cloneValue(value, new WeakMap()) as T;
+  try {
+    return cloneValue(value, new WeakMap()) as T;
+  } catch {
+    // 已撤销的 Proxy、抛错的 getter 等无法内省的极端值：按引用返回
+    return value;
+  }
 }
 
 /**
@@ -112,6 +123,7 @@ function mergeInto(
  * 后传入的属性覆盖先传入的；只有**两侧都是普通对象**时才递归合并，
  * 数组、`Date`、`Map`、`Set` 等值整体覆盖（并深拷贝）。没有参数时返回 `{}`。
  * 值为 `null` / 非对象的入参会被忽略；`__proto__` 键会被跳过，防止原型污染。
+ * 无法枚举的极端入参（已撤销的 Proxy、抛错的 getter）会被忽略，不抛错。
  */
 export function deepMerge<T extends Record<PropertyKey, unknown>>(
   ...sources: Array<Partial<T>>
@@ -119,7 +131,11 @@ export function deepMerge<T extends Record<PropertyKey, unknown>>(
   const result: Record<PropertyKey, unknown> = {};
   sources.forEach((source) => {
     if (source === null || typeof source !== "object") return;
-    mergeInto(result, source as Record<PropertyKey, unknown>);
+    try {
+      mergeInto(result, source as Record<PropertyKey, unknown>);
+    } catch {
+      // 已撤销的 Proxy、抛错的 getter 等无法枚举的入参：忽略该来源
+    }
   });
   return result as T;
 }

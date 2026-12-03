@@ -26,6 +26,33 @@ describe("formatMoney", () => {
   });
 });
 
+describe("非法入参兜底", () => {
+  it("formatMoney 对非字符串前后缀按空串处理，不抛错", () => {
+    expect(
+      formatMoney(
+        1000,
+        Symbol("prefix") as unknown as string,
+        Symbol("suffix") as unknown as string,
+      ),
+    ).toBe("1,000.00");
+    expect(formatMoney(1000, null as unknown as string, null as unknown as string)).toBe(
+      "1,000.00",
+    );
+    expect(formatMoney("abc", null as unknown as string, null as unknown as string)).toBe(
+      "0.00",
+    );
+    // undefined 仍触发默认值
+    expect(formatMoney(1, undefined, undefined)).toBe("￥1.00元");
+  });
+
+  it("格式化函数对 Symbol / 对象入参返回兜底值", () => {
+    expect(formatMoney(Symbol("v") as unknown as string)).toBe("￥0.00元");
+    expect(formatMoneyUpper(Symbol("v") as unknown as string)).toBe("");
+    expect(formatBytes(Symbol("v") as unknown as string)).toBe("0 B");
+    expect(formatKW({} as unknown as string)).toBe("-");
+  });
+});
+
 describe("formatMoneyUpper", () => {
   it("金额、角、分按财务大写输出", () => {
     expect(formatMoneyUpper(1234.56)).toBe("壹仟贰佰叁拾肆元伍角陆分");

@@ -24,6 +24,12 @@ import {
   type Field,
 } from "./field";
 import {
+  assertOneOfAllowed,
+  normalizeBooleanDefault,
+  normalizeNumberDefault,
+  normalizeStringDefault,
+} from "./internal";
+import {
   arrayCore,
   recordCore,
   Schema,
@@ -66,33 +72,33 @@ export class Mapper {
     return new Schema(fields);
   }
 
-  /** 字符串字段（签名与链式 `.string()` 一致） */
+  /** 字符串字段（签名与链式 `.string()` 一致；非字符串 `defaultVal` 回退 `""`） */
   static string(
     defaultVal = "",
     options: MapperStringOptions = {},
   ): Field<string> {
-    return createField(stringCore(options), defaultVal);
+    return createField(stringCore(options), normalizeStringDefault(defaultVal));
   }
 
-  /** 整数字段（签名与链式 `.int()` 一致） */
+  /** 整数字段（签名与链式 `.int()` 一致；非有限数字 `defaultVal` 回退 `0`） */
   static int(
     defaultVal = 0,
     options: MapperNumberOptions | boolean = false,
   ): Field<number> {
     return createField(
       numberCore("int", resolveNumberCoerce(options)),
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
     );
   }
 
-  /** 浮点/任意数字字段（签名与链式 `.float()` 一致） */
+  /** 浮点/任意数字字段（签名与链式 `.float()` 一致；非有限数字 `defaultVal` 回退 `0`） */
   static float(
     defaultVal = 0,
     options: MapperNumberOptions | boolean = false,
   ): Field<number> {
     return createField(
       numberCore("float", resolveNumberCoerce(options)),
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
     );
   }
 
@@ -103,16 +109,16 @@ export class Mapper {
   ): Field<number> {
     return createField(
       numberCore("float", resolveNumberCoerce(options)),
-      defaultVal,
+      normalizeNumberDefault(defaultVal),
     );
   }
 
-  /** 布尔字段（签名与链式 `.bool()` 一致） */
+  /** 布尔字段（签名与链式 `.bool()` 一致；非布尔 `defaultVal` 回退 `false`） */
   static bool(
     defaultVal = false,
     options: MapperBoolOptions = {},
   ): Field<boolean> {
-    return createField(boolCore(options), defaultVal);
+    return createField(boolCore(options), normalizeBooleanDefault(defaultVal));
   }
 
   /**
@@ -142,16 +148,16 @@ export class Mapper {
     >;
   }
 
-  /** 枚举字段：值必须命中白名单，默认值必须位于白名单内 */
+  /**
+   * 枚举字段：值必须命中白名单，默认值必须位于白名单内。
+   *
+   * @throws {TypeError} `allowed` 不是数组 / 含非法项，或 `defaultVal` 不在白名单内
+   */
   static oneOf<T extends string | number>(
     allowed: readonly T[],
     defaultVal: T,
   ): Field<T> {
-    if (!(allowed as readonly unknown[]).includes(defaultVal)) {
-      throw new TypeError(
-        "[mapper] oneOf() 的 defaultVal 必须位于 allowed 白名单内",
-      );
-    }
+    assertOneOfAllowed(allowed, defaultVal);
     return createField(oneOfCore(allowed), defaultVal);
   }
 

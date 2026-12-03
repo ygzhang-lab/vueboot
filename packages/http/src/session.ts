@@ -145,6 +145,48 @@ function normalizeVersion(value: unknown): number {
     : 0;
 }
 
+/** 毫秒配置：非负有限数字才采用（0 是合法值，表示关闭对应定时器 / 冷却） */
+function normalizeDuration(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : fallback;
+}
+
+/** 阈值允许负数（表示不提前判定），接受任意有限数字 */
+function normalizeThreshold(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/** 时间戳参数：非有限数字回落到当前时间，避免 NaN 比较静默失效 */
+function normalizeNow(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : Date.now();
+}
+
+function toReason(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function normalizeRefreshReason(value: unknown): RefreshReason {
+  return value === "bootstrap" || value === "unauthorized"
+    ? value
+    : "proactive";
+}
+
+function isStorageAdapter(value: unknown): value is SessionStorage {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const adapter = value as Partial<SessionStorage>;
+  return (
+    typeof adapter.read === "function" &&
+    typeof adapter.write === "function" &&
+    (adapter.subscribe === undefined ||
+      typeof adapter.subscribe === "function")
+  );
+}
+
 function normalizeSnapshot(raw: unknown): TokenSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const snapshot = raw as Partial<TokenSnapshot>;
@@ -203,15 +245,34 @@ export class Session {
   readonly cookieMode: boolean;
 
   constructor(options: SessionOptions = {}) {
-    this.storage = options.storage ?? null;
+    // 独立实例化时同样要防御 JS 调用方传 null / 非对象
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("[session] options 必须是对象");
+    }
+    const storage = options.storage ?? null;
+    if (storage !== null && !isStorageAdapter(storage)) {
+      throw new TypeError("[session] storage 必须实现 read / write");
+    }
+    if (
+      options.refresh !== undefined &&
+      typeof options.refresh !== "function"
+    ) {
+      throw new TypeError("[session] refresh 必须是函数");
+    }
+    this.storage = storage;
     this.refreshImpl = options.refresh;
     this.cookieMode = options.cookieMode ?? false;
-    this.refreshTimeoutMs = options.refreshTimeoutMs ?? 10_000;
-    this.refreshCooldownMs =
-      options.refreshCooldownMs ?? DEFAULT_REFRESH_COOLDOWN_MS;
-    this.proactiveCooldownMs =
-      options.proactiveCooldownMs ?? DEFAULT_PROACTIVE_COOLDOWN_MS;
-    this.expiringThresholdMs = options.expiringThresholdMs ?? 60_000;
+    this.refreshTimeoutMs = normalizeDuration(options.refreshTimeoutMs, 10_000);
+    this.refreshCooldownMs = normalizeDuration(
+      options.refreshCooldownMs,
+      DEFAULT_REFRESH_COOLDOWN_MS,
+    );
+    this.proactiveCooldownMs = normalizeDuration(
+      options.proactiveCooldownMs,
+      DEFAULT_PROACTIVE_COOLDOWN_MS,
+    );
+    this.expiringThresholdMs =
+      normalizeThreshold(options.expiringThresholdMs) ?? 60_000;
   }
 
   // ───────────────────────── 启动恢复 ─────────────────────────
@@ -246,10 +307,13 @@ export class Session {
     }
     this.installSideEffects();
 
+    // restore 承诺不抛错：options 传 null / 非对象时按默认值处理
+    const cookieProbe = options?.cookieProbe === true;
+
     const tokenStatus = this.getStatus();
     if (tokenStatus === "anonymous") {
       // 非 cookie 模式没有可探测的凭据；cookieProbe 才值得尝试刷新
-      if (!options.cookieProbe || !this.cookieMode) {
+      if (!cookieProbe || !this.cookieMode) {
         return {
           status: "anonymous",
           tokenStatus,
@@ -418,7 +482,7 @@ export class Session {
 
   /** 本地登出；是否调用退出接口由业务决定 */
   logout(reason = "logout"): void {
-    this.clear(reason);
+    this.clear(toReason(reason) ?? "logout");
   }
 
   setTokens(
@@ -468,15 +532,24 @@ export class Session {
       refreshExpiresAt = undefined;
     }
 
+    // options 传 null / 非对象时按默认事件类型处理
+    const requestedEvent = options?.event;
     const type: SessionEventType =
-      options.event ?? (previous.accessToken ? "refresh" : "login");
+      requestedEvent === "login" || requestedEvent === "refresh"
+        ? requestedEvent
+        : previous.accessToken
+          ? "refresh"
+          : "login";
     this.state = {
       accessToken: tokens.accessToken,
-      // 显式传入空字符串表示「移除 refreshToken」，缺省则沿用旧值
+      // 显式传入空字符串表示「移除 refreshToken」，缺省则沿用旧值；
+      // 非字符串脏值按未提供处理，避免快照里出现非字符串 token
       refreshToken:
         tokens.refreshToken === undefined
           ? this.state.refreshToken
-          : tokens.refreshToken || undefined,
+          : typeof tokens.refreshToken === "string" && tokens.refreshToken
+            ? tokens.refreshToken
+            : undefined,
       tokenType:
         (typeof tokens.tokenType === "string" && tokens.tokenType) ||
         this.state.tokenType ||
@@ -496,7 +569,7 @@ export class Session {
     if (type === "login") this.resetCooldown();
     this.persist();
     this.scheduleExpiration();
-    this.emit(type, previous, options.reason);
+    this.emit(type, previous, toReason(options?.reason));
     return this.getSnapshot();
   }
 
@@ -504,30 +577,50 @@ export class Session {
     if (!this.state.accessToken) {
       throw new Error("[session] updateTokens requires existing token");
     }
+    if (!partial || typeof partial !== "object" || Array.isArray(partial)) {
+      throw new TypeError("[session] updateTokens 需要对象参数");
+    }
+    if (
+      partial.accessToken !== undefined &&
+      typeof partial.accessToken !== "string"
+    ) {
+      throw new TypeError("[session] updateTokens accessToken 必须是字符串");
+    }
     const previous = this.state;
     const accessToken = partial.accessToken ?? previous.accessToken;
     if (!accessToken) {
       throw new Error("[session] updateTokens requires existing token");
     }
-    const expiresAt =
-      partial.expiresAt ??
-      (partial.expiresIn === undefined ? previous.expiresAt : undefined);
+    // 只有合法的有限数字才算「显式给出了过期信息」；类型错误的值按未提供处理，
+    // 避免脏值把已有的 expiresAt 静默清空。
+    const hasExpiresAt = normalizeThreshold(partial.expiresAt) !== undefined;
+    const hasExpiresIn = normalizeThreshold(partial.expiresIn) !== undefined;
+    const expiresAt = hasExpiresAt
+      ? partial.expiresAt
+      : hasExpiresIn
+        ? undefined
+        : previous.expiresAt;
     return this.setTokens(
       {
         accessToken,
-        // 只在显式传入时覆盖 refreshToken / 过期信息，避免局部更新把它清掉
-        refreshToken: partial.refreshToken,
-        refreshExpiresIn: partial.refreshExpiresIn,
-        refreshExpiresAt: partial.refreshExpiresAt,
+        // 只在显式传入时覆盖 refreshToken / 过期信息，避免局部更新把它清掉；
+        // 非字符串 refreshToken 视为未提供。
+        refreshToken:
+          typeof partial.refreshToken === "string"
+            ? partial.refreshToken
+            : undefined,
+        refreshExpiresIn: normalizeThreshold(partial.refreshExpiresIn),
+        refreshExpiresAt: normalizeThreshold(partial.refreshExpiresAt),
         tokenType: partial.tokenType ?? previous.tokenType,
-        expiresIn: partial.expiresIn,
+        expiresIn: hasExpiresIn ? partial.expiresIn : undefined,
         expiresAt,
       },
-      { event: "refresh", reason },
+      { event: "refresh", reason: toReason(reason) },
     );
   }
 
   clear(reason = "logout"): void {
+    const resolvedReason = toReason(reason) ?? "logout";
     const previous = this.getSnapshot();
     this.state = {
       tokenType: this.state.tokenType ?? "Bearer",
@@ -537,17 +630,17 @@ export class Session {
     // 写 null 而非空快照：存储层删除 key，其他 tab 才能感知登出
     this.persist(null);
     this.cancelExpiration();
-    this.emit("clear", previous, reason);
+    this.emit("clear", previous, resolvedReason);
   }
 
   markInvalid(reason = "invalid"): void {
-    this.emit("invalid", this.getSnapshot(), reason);
+    this.emit("invalid", this.getSnapshot(), toReason(reason) ?? "invalid");
   }
 
   markExpired(reason = "expired"): void {
     if (this.expiredEmitted) return;
     this.expiredEmitted = true;
-    this.emit("expire", this.getSnapshot(), reason);
+    this.emit("expire", this.getSnapshot(), toReason(reason) ?? "expired");
   }
 
   // ───────────────────────── 刷新 ─────────────────────────
@@ -557,16 +650,21 @@ export class Session {
    * 与调试面板共用。并发调用共享同一个 inflight。
    */
   async refresh(reason: RefreshReason = "proactive"): Promise<TokenSnapshot> {
+    // 非文档化原因值统一按 proactive 处理，避免冷却 / 事件 reason 出现脏值
+    const resolvedReason = normalizeRefreshReason(reason);
     if (this.disposed) {
       throw refreshError("unknown", "[session] disposed");
     }
     if (this.inflight) {
       // 加入已有刷新：记录参与原因，失败时一并进入冷却
-      this.inflightReasons?.add(reason);
+      this.inflightReasons?.add(resolvedReason);
       return this.inflight;
     }
 
-    if (reason !== "bootstrap" && this.isCoolingDown(reason)) {
+    if (
+      resolvedReason !== "bootstrap" &&
+      this.isCoolingDown(resolvedReason)
+    ) {
       throw refreshError("unknown", "登录已过期，请稍后重试");
     }
 
@@ -579,7 +677,7 @@ export class Session {
       ? undefined
       : this.state.refreshToken;
     const versionBefore = this.state.version;
-    const reasons = new Set<RefreshReason>([reason]);
+    const reasons = new Set<RefreshReason>([resolvedReason]);
     this.inflightReasons = reasons;
 
     const core = (async () => {
@@ -595,7 +693,7 @@ export class Session {
           throw refreshError("unknown", "登录状态已失效，请重新登录");
         }
         const tokens = await this.withTimeout((signal) =>
-          refreshImpl(refreshToken, signal, reason),
+          refreshImpl(refreshToken, signal, resolvedReason),
         );
         // 刷新返回时会话已变化（登出 / 重新登录 / 跨 tab 同步）→ 丢弃结果
         if (this.state.version !== versionBefore) {
@@ -645,10 +743,15 @@ export class Session {
   }
 
   isCoolingDown(reason: RefreshReason = "proactive"): boolean {
+    const resolvedReason = normalizeRefreshReason(reason);
     const failedAt =
-      reason === "proactive" ? this.lastProactiveFailedAt : this.lastAuthFailedAt;
+      resolvedReason === "proactive"
+        ? this.lastProactiveFailedAt
+        : this.lastAuthFailedAt;
     const cooldownMs =
-      reason === "proactive" ? this.proactiveCooldownMs : this.refreshCooldownMs;
+      resolvedReason === "proactive"
+        ? this.proactiveCooldownMs
+        : this.refreshCooldownMs;
     return Date.now() - failedAt < cooldownMs;
   }
 
@@ -768,9 +871,11 @@ export class Session {
     const { refreshToken, refreshExpiresAt } = this.state;
     if (!refreshToken) return "missing";
     if (refreshExpiresAt === undefined) return "unknown";
-    const remain = refreshExpiresAt * 1000 - now;
+    const threshold =
+      normalizeThreshold(thresholdMs) ?? this.expiringThresholdMs;
+    const remain = refreshExpiresAt * 1000 - normalizeNow(now);
     if (remain <= 0) return "expired";
-    if (remain <= (thresholdMs ?? this.expiringThresholdMs)) return "expiring";
+    if (remain <= threshold) return "expiring";
     return "valid";
   }
 
@@ -786,8 +891,10 @@ export class Session {
     if (this.state.expiresAt === undefined || !this.state.accessToken) {
       return false;
     }
+    const threshold =
+      normalizeThreshold(thresholdMs) ?? this.expiringThresholdMs;
     const remain = this.state.expiresAt * 1000 - Date.now();
-    return remain > 0 && remain <= (thresholdMs ?? this.expiringThresholdMs);
+    return remain > 0 && remain <= threshold;
   }
 
   /** 路由守卫用；unknown 视为已登录（交给 401 兜底） */
@@ -802,15 +909,20 @@ export class Session {
       return snapshot.refreshToken ? "expired" : "anonymous";
     }
     if (snapshot.expiresAt === undefined) return "unknown";
+    const threshold =
+      normalizeThreshold(thresholdMs) ?? this.expiringThresholdMs;
     const remain = snapshot.expiresAt * 1000 - Date.now();
     if (remain <= 0) return "expired";
-    if (remain <= (thresholdMs ?? this.expiringThresholdMs)) return "expiring";
+    if (remain <= threshold) return "expiring";
     return "valid";
   }
 
   // ───────────────────────── 事件 ─────────────────────────
 
   on(type: SessionEventType, listener: Listener): () => void {
+    if (typeof listener !== "function") {
+      throw new TypeError("[session] listener 必须是函数");
+    }
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();

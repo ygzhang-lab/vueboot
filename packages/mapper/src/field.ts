@@ -16,6 +16,8 @@ import {
 import {
   INVALID,
   normalizeKeys,
+  optionObject,
+  resolveStringList,
   toBoolLoose,
   toFiniteNumber,
   type PathSegments,
@@ -55,6 +57,9 @@ export interface Field<T> {
   /**
    * 追加候选键：`string` 为一级键，`string[]` 为多级路径。
    * 未调用时使用字段名本身作为唯一候选；调用后**不再**包含字段名。
+   *
+   * @throws {Error} 没有候选项，或某个候选是空数组（文档化契约）
+   * @throws {TypeError} 候选或路径段类型非法
    */
   keys(...keys: KeysInput[]): Field<T>;
 
@@ -67,7 +72,11 @@ export interface Field<T> {
   /** 设置缺失时的兜底值（等价于构造器的 `defaultVal` 参数） */
   default(value: T): Field<T>;
 
-  /** 对解析结果做转换，返回新类型的字段 */
+  /**
+   * 对解析结果做转换，返回新类型的字段。
+   *
+   * @throws {TypeError} `fn` 不是函数
+   */
   map<U>(fn: (value: T) => U): Field<U>;
 }
 
@@ -109,6 +118,9 @@ export class FieldImpl<T> implements Field<T> {
   }
 
   map<U>(fn: (value: T) => U): Field<U> {
+    if (typeof fn !== "function") {
+      throw new TypeError("[mapper] map() 需要一个转换函数");
+    }
     const transforms = [
       ...this.config.transforms,
       fn as (value: unknown) => unknown,
@@ -124,6 +136,11 @@ export class FieldImpl<T> implements Field<T> {
   }
 }
 
+/** 运行时判断一个值是否是本包创建的字段描述符 */
+export function isField(value: unknown): value is Field<unknown> {
+  return value instanceof FieldImpl;
+}
+
 /** 用核心与默认值创建字段 */
 export function createField<T>(core: FieldCore<T>, defaultVal: T): Field<T> {
   return new FieldImpl<T>(core, {
@@ -137,11 +154,12 @@ export function createField<T>(core: FieldCore<T>, defaultVal: T): Field<T> {
 /* ---------- 基础类型字段的核心 ---------- */
 
 export function stringCore(options: MapperStringOptions): FieldCore<string> {
-  const trim = options.trim ?? true;
+  const opts = optionObject<MapperStringOptions>(options);
+  const trim = opts.trim ?? true;
   return {
     parse(raw) {
       if (typeof raw !== "string") return INVALID;
-      if (options.emptyAsInvalid && raw.trim() === "") return INVALID;
+      if (opts.emptyAsInvalid && raw.trim() === "") return INVALID;
       return trim ? raw.trim() : raw;
     },
   };
@@ -170,8 +188,15 @@ export function numberCore(
 }
 
 export function boolCore(options: MapperBoolOptions): FieldCore<boolean> {
-  const trueStrings = options.trueStrings ?? DEFAULT_TRUE_STRINGS;
-  const falseStrings = options.falseStrings ?? DEFAULT_FALSE_STRINGS;
+  const opts = optionObject<MapperBoolOptions>(options);
+  const trueStrings = resolveStringList(
+    opts.trueStrings,
+    DEFAULT_TRUE_STRINGS,
+  );
+  const falseStrings = resolveStringList(
+    opts.falseStrings,
+    DEFAULT_FALSE_STRINGS,
+  );
   return {
     parse(raw) {
       const parsed = toBoolLoose(raw, trueStrings, falseStrings);
@@ -183,6 +208,9 @@ export function boolCore(options: MapperBoolOptions): FieldCore<boolean> {
 export function oneOfCore<T extends string | number>(
   allowed: readonly T[],
 ): FieldCore<T> {
+  if (!Array.isArray(allowed)) {
+    throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
+  }
   return {
     parse(raw) {
       return (allowed as readonly unknown[]).includes(raw)
@@ -200,9 +228,13 @@ export function rawCore<T>(): FieldCore<T> {
   };
 }
 
-/** 数字选项归一化：兼容链式的 `boolean` 简写 */
+/**
+ * 数字选项归一化：兼容链式的 `boolean` 简写。
+ * `null` / `undefined` / 非对象一律按严格模式处理；`coerce` 按真值判断。
+ */
 export function resolveNumberCoerce(
   options: MapperNumberOptions | boolean,
 ): boolean {
-  return typeof options === "boolean" ? options : options.coerce ?? false;
+  if (typeof options === "boolean") return options;
+  return Boolean(optionObject<MapperNumberOptions>(options).coerce);
 }

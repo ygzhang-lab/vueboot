@@ -214,6 +214,18 @@ interface EventLogger {
 - `onError` 自身抛错时退回 `logger.error`，仍失败则 `console.error`；整个兜底链路（含事件名格式化）包在 `try` 中，任何环节抛错都不会冒泡到 `emit`。
 - 生产构建可能删除 `console.*`，错误上报应显式接入 `logger` 或 `onError`。
 
+### 入参兜底
+
+自 `0.5.0` 起，公开入口对非法入参做静默兜底，不因类型错误中断调用：
+
+- `createEventManager(options)`：`options` 为 `null` / 非对象按空选项处理；`onError` / `logger` 类型不符回落默认上报链路。
+- `setLogger(logger)`：`undefined` 恢复默认；非法值保持原配置，不覆盖已有 logger。
+- `on` / `once` / `off`：handler 非函数时不注册（`on` / `once` 返回幂等空卸载函数，`off` 忽略），不会在派发时反复触发错误上报。
+- `useEvent` / `useEventOnce`：非法 handler 不注册；`manager` 为 `null` / `undefined` 用默认，非法对象回退活跃 manager 并告警。
+- `useEventManager`：`inject` 返回非法 manager 时回退活跃实例；`setActiveEventManager` 忽略非法值。
+- `EventPlugin.install`：`options` 为 `null` / 非对象按空对象处理；非 app 形态跳过安装并告警；非法 `manager` 回退活跃实例；`isolate` 仅严格 `true` 生效。
+- 事件名仍允许任意运行时 key（`Map` 语义）；`emit` 的 payload 按契约原样透传，不做类型校验。
+
 ### EffectScope 与生命周期
 
 - `useEvent` / `useEventOnce` 在当前 EffectScope 内注册时通过 `onScopeDispose` 自动 `off`；组件卸载会停止其 scope。

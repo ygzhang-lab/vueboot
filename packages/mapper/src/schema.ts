@@ -7,11 +7,13 @@ import { MapperError, type MapperIssue } from "./types";
 import {
   describePaths,
   isPlainRecord,
+  optionObject,
   resolvePath,
   INVALID,
   type PathSegments,
 } from "./internal";
 import {
+  isField,
   type Field,
   type FieldCore,
   type FieldImpl,
@@ -51,7 +53,11 @@ export interface ParseOptions {
 export class Schema<S extends FieldMap> {
   private readonly fields: S;
 
+  /**
+   * @throws {TypeError} `fields` 不是普通对象，或含非字段描述符的条目
+   */
   constructor(fields: S) {
+    assertFieldMap(fields, "字段表");
     this.fields = fields;
   }
 
@@ -59,13 +65,36 @@ export class Schema<S extends FieldMap> {
    * 解析数据源。单次遍历，收集全部字段错误后一次性抛 {@link MapperError}。
    *
    * @param source 待解析的原始数据（通常是接口返回的对象）
-   * @param options 见 {@link ParseOptions}
+   * @param options 见 {@link ParseOptions}；`null` / 非对象按空选项处理
    */
   parse(source: unknown, options: ParseOptions = {}): ShapeOutput<S> {
+    const opts = optionObject<ParseOptions>(options);
+    const api = typeof opts.api === "string" ? opts.api : undefined;
     const issues: MapperIssue[] = [];
     const result = parseShape(this.fields, source, "", issues);
-    if (issues.length > 0) throw new MapperError(options.api, issues);
+    if (issues.length > 0) throw new MapperError(api, issues);
     return result;
+  }
+}
+
+/**
+ * 校验字段表：必须是普通对象，且每个条目都是字段描述符。
+ *
+ * @throws {TypeError} 校验失败
+ */
+function assertFieldMap(
+  value: unknown,
+  name: string,
+): asserts value is FieldMap {
+  if (!isPlainRecord(value)) {
+    throw new TypeError(`[mapper] ${name} 必须是普通对象字段表`);
+  }
+  for (const key of Object.keys(value)) {
+    if (!isField(value[key])) {
+      throw new TypeError(
+        `[mapper] ${name} 的字段 "${key}" 必须由 Mapper 字段构造器创建`,
+      );
+    }
   }
 }
 
@@ -177,7 +206,15 @@ function parseShape<S extends FieldMap>(
 
 /* ---------- 数组 / 对象字段的核心 ---------- */
 
+/**
+ * 数组字段核心。
+ *
+ * @throws {TypeError} `item` 既不是省略也不是字段描述符
+ */
 export function arrayCore(item?: Field<unknown>): FieldCore<unknown[]> {
+  if (item !== undefined && item !== null && !isField(item)) {
+    throw new TypeError("[mapper] array() 的元素必须是 Mapper 字段");
+  }
   return {
     parse(raw, ctx) {
       if (!Array.isArray(raw)) return INVALID;
@@ -192,7 +229,15 @@ export function arrayCore(item?: Field<unknown>): FieldCore<unknown[]> {
   };
 }
 
+/**
+ * 对象字段核心。
+ *
+ * @throws {TypeError} `fields` 既不是省略也不是合法字段表
+ */
 export function recordCore(fields?: FieldMap): FieldCore<Record<string, unknown>> {
+  if (fields !== undefined && fields !== null) {
+    assertFieldMap(fields, "record()");
+  }
   return {
     parse(raw, ctx) {
       if (!isPlainRecord(raw)) return INVALID;

@@ -17,7 +17,7 @@ export interface OrientationResult {
   source: OrientationSource;
 }
 
-function fromScreenType(type?: string): Orientation | undefined {
+function fromScreenType(type: unknown): Orientation | undefined {
   if (
     type === "portrait-primary" ||
     type === "portrait-secondary" ||
@@ -35,14 +35,18 @@ function fromScreenType(type?: string): Orientation | undefined {
   return undefined;
 }
 
-function fromLegacy(value?: number): Orientation | undefined {
+function fromLegacy(value: unknown): Orientation | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   return Math.abs(value) === 90 || Math.abs(value) === 270
     ? "landscape"
     : "portrait";
 }
 
-function fromViewport(width: number, height: number): Orientation | undefined {
+function fromViewport(width: unknown, height: unknown): Orientation | undefined {
+  // 只认有限数字：错误类型 / NaN / Infinity 视为「视口不可用」，
+  // 否则 `height >= width` 的隐式比较会把 undefined / NaN 误判成横屏。
+  if (typeof width !== "number" || typeof height !== "number") return undefined;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined;
   if (width <= 0 || height <= 0) return undefined;
   return height >= width ? "portrait" : "landscape";
 }
@@ -55,11 +59,16 @@ function fromViewport(width: number, height: number): Orientation | undefined {
  * 原因：iOS / 微信 H5 和部分 WebView 会出现 screen.orientation.type 长期停留在
  * landscape-primary，但实际 window.innerWidth/innerHeight 是正确的竖屏尺寸。
  * 因此不能无条件信任 orientation API。
+ *
+ * 入参来自 JS 调用方：`input` 为 null / 非对象，或 `width` / `height`
+ * 不是有限数字时，该读数按「不可用」处理，最终回落到 `fallback`，不抛 TypeError。
  */
 export function resolveOrientation(input: OrientationInput): OrientationResult {
-  const screenValue = fromScreenType(input.screenType);
-  const legacyValue = fromLegacy(input.legacyWindowOrientation);
-  const viewportValue = fromViewport(input.width, input.height);
+  const source: Partial<OrientationInput> =
+    input !== null && typeof input === "object" ? input : {};
+  const screenValue = fromScreenType(source.screenType);
+  const legacyValue = fromLegacy(source.legacyWindowOrientation);
+  const viewportValue = fromViewport(source.width, source.height);
 
   if (viewportValue) {
     if (screenValue === viewportValue) {

@@ -1,0 +1,270 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { useColorMode } from "../useColorMode";
+import { useEnvironment } from "../useEnvironment";
+import { useEventListener } from "../useEventListener";
+import { resolveOrientation } from "../orientation";
+import {
+  compareVersion,
+  detectDeviceCapabilities,
+  isVersionAtLeast,
+  isVersionKnown,
+  parseUserAgent,
+} from "../user-agent";
+import type { ThemeMode } from "../useEnvironment";
+import type { UseColorModeOptions } from "../useColorMode";
+import type { UserAgentInput } from "../user-agent";
+
+const ANDROID_TABLET =
+  "Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36";
+
+/**
+ * 入参校验回归：公共导出在 JS 调用方传 null / 错误类型时
+ * 不得抛意外 TypeError，按文档化兜底值处理。
+ */
+describe("parseUserAgent 入参校验", () => {
+  it("input 为 null / undefined 时返回空快照而不是抛错", () => {
+    const fromNull = parseUserAgent(null as unknown as UserAgentInput);
+    const fromUndefined = parseUserAgent(undefined as unknown as UserAgentInput);
+
+    for (const snapshot of [fromNull, fromUndefined]) {
+      expect(snapshot.rawUserAgent).toBe("");
+      expect(snapshot.osName).toBeNull();
+      expect(snapshot.isMobile).toBe(false);
+      expect(snapshot.isTablet).toBe(false);
+      expect(snapshot.isDesktop).toBe(false);
+      expect(snapshot.isTouch).toBe(false);
+      expect(snapshot.isWeChat).toBe(false);
+    }
+  });
+
+  it("userAgent 不是字符串时按空 UA 处理", () => {
+    expect(
+      parseUserAgent({ userAgent: 123 as unknown as string }).rawUserAgent,
+    ).toBe("");
+    // 空 UA 下能力探查仍然有效
+    expect(
+      parseUserAgent({
+        userAgent: null as unknown as string,
+        hasWeixinBridge: true,
+      }).isWeChat,
+    ).toBe(true);
+  });
+
+  it("touch 只接受布尔值，错误类型回落 maxTouchPoints 推断", () => {
+    const snapshot = parseUserAgent({
+      userAgent: "",
+      maxTouchPoints: 0,
+      touch: "true" as unknown as boolean,
+    });
+
+    expect(snapshot.isTouch).toBe(false);
+    expect(typeof snapshot.isTouch).toBe("boolean");
+  });
+
+  it("maxTouchPoints / screenShortSide 非数字时按 0 处理", () => {
+    const touch = parseUserAgent({
+      userAgent: "",
+      maxTouchPoints: "5" as unknown as number,
+    });
+    expect(touch.isTouch).toBe(false);
+
+    // 短边字符串不能被当成窄屏：Android 平板 UA 缺 Mobile 段，仍应判为平板
+    const tablet = parseUserAgent({
+      userAgent: ANDROID_TABLET,
+      screenShortSide: "300" as unknown as number,
+    });
+    expect(tablet.isTablet).toBe(true);
+    expect(tablet.isMobile).toBe(false);
+  });
+
+  it("clientHints 字段类型错误时忽略提示，不抛 TypeError", () => {
+    const snapshot = parseUserAgent({
+      userAgent: ANDROID_TABLET,
+      clientHints: {
+        platform: "Android",
+        platformVersion: 14 as unknown as string,
+      },
+    });
+
+    // 拿不到合法 platformVersion 时回落到 UA 里的系统版本
+    expect(snapshot.osVersion).toBe("13");
+
+    expect(() =>
+      parseUserAgent({
+        userAgent: ANDROID_TABLET,
+        clientHints: "Android" as unknown as UserAgentInput["clientHints"],
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("resolveOrientation 入参校验", () => {
+  it("input 为 null / undefined 时走 fallback", () => {
+    expect(
+      resolveOrientation(null as unknown as Parameters<typeof resolveOrientation>[0]),
+    ).toEqual({ value: "portrait", source: "fallback" });
+    expect(
+      resolveOrientation(
+        undefined as unknown as Parameters<typeof resolveOrientation>[0],
+      ),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
+  it("NaN / Infinity 尺寸视为视口不可用，回退 orientation API", () => {
+    expect(
+      resolveOrientation({
+        screenType: "landscape-primary",
+        width: Number.NaN,
+        height: 800,
+      }),
+    ).toEqual({ value: "landscape", source: "screen" });
+
+    expect(
+      resolveOrientation({
+        screenType: "landscape-primary",
+        width: 800,
+        height: Number.POSITIVE_INFINITY,
+      }),
+    ).toEqual({ value: "landscape", source: "screen" });
+  });
+
+  it("尺寸类型不是数字时不参与比较，最终回退 fallback", () => {
+    expect(
+      resolveOrientation({
+        width: "390" as unknown as number,
+        height: "844" as unknown as number,
+      }),
+    ).toEqual({ value: "portrait", source: "fallback" });
+    expect(
+      resolveOrientation({
+        width: undefined as unknown as number,
+        height: undefined as unknown as number,
+      }),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
+  it("合法数字尺寸的既有语义不变", () => {
+    expect(resolveOrientation({ width: 390, height: 844 })).toEqual({
+      value: "portrait",
+      source: "viewport",
+    });
+    expect(resolveOrientation({ width: 844, height: 390 })).toEqual({
+      value: "landscape",
+      source: "viewport",
+    });
+  });
+});
+
+describe("版本工具入参校验", () => {
+  it("null / undefined / 空串按 0 处理（既有契约）", () => {
+    expect(compareVersion(null, undefined)).toBe(0);
+    expect(compareVersion("", null)).toBe(0);
+    expect(isVersionKnown(null)).toBe(false);
+    expect(isVersionKnown("")).toBe(false);
+  });
+
+  it("错误类型不会让 String() 抛 TypeError，按未知版本处理", () => {
+    const noPrototype = Object.create(null) as unknown as string;
+    const symbol = Symbol("version") as unknown as string;
+
+    expect(() => compareVersion(noPrototype, "1")).not.toThrow();
+    expect(compareVersion(noPrototype, "1")).toBe(-1);
+    expect(isVersionKnown(noPrototype)).toBe(false);
+
+    expect(() => compareVersion(symbol, "1")).not.toThrow();
+    expect(isVersionKnown(symbol)).toBe(false);
+    expect(isVersionAtLeast(symbol, null)).toBe(true);
+  });
+
+  it("合法字符串 / 数字的比较结果不变", () => {
+    expect(compareVersion("16.5", "16.4")).toBe(1);
+    expect(compareVersion("13", "13.0.0")).toBe(0);
+    expect(compareVersion(14, "13.9")).toBe(1);
+    expect(isVersionKnown("16.5")).toBe(true);
+  });
+});
+
+describe("useColorMode 入参校验（SSR / 无 DOM）", () => {
+  it("options 为 null / 非对象时按默认配置启动，不抛错", () => {
+    expect(() =>
+      useColorMode(null as unknown as UseColorModeOptions),
+    ).not.toThrow();
+    expect(() =>
+      useColorMode("bad" as unknown as UseColorModeOptions),
+    ).not.toThrow();
+
+    const mode = useColorMode(null as unknown as UseColorModeOptions);
+    // 无 DOM 时系统偏好恒 false，默认非 emitAuto 返回解析后的 light
+    expect(mode.value).toBe("light");
+  });
+
+  it("自定义 storage 后端不可用时按 initialValue 启动，不抛错", () => {
+    const mode = useColorMode({
+      storageKey: "invalid-storage",
+      initialValue: "light",
+      storage: {} as unknown as Storage,
+    });
+
+    expect(mode.value).toBe("light");
+  });
+
+  it("非法写入被忽略（既有契约）", () => {
+    const mode = useColorMode({
+      storageKey: "invalid-write",
+      initialValue: "dark",
+    });
+
+    expect(() => {
+      mode.value = "purple" as unknown as "dark";
+    }).not.toThrow();
+    expect(mode.value).toBe("dark");
+  });
+});
+
+describe("setThemeMode 值校验", () => {
+  it("非法值被忽略，保持当前主题", () => {
+    const env = useEnvironment();
+    try {
+      env.setThemeMode("dark");
+      expect(env.colorMode).toBe("dark");
+
+      env.setThemeMode("purple" as unknown as ThemeMode);
+      expect(env.colorMode).toBe("dark");
+
+      env.setThemeMode(undefined as unknown as ThemeMode);
+      expect(env.colorMode).toBe("dark");
+    } finally {
+      // 模块级单例必须还原，避免污染同进程内的其他调用方
+      env.setThemeMode("auto");
+    }
+  });
+});
+
+describe("useEventListener 入参校验", () => {
+  it("listener 不是函数时降级为 noop，不抛错", () => {
+    // 模拟 DOM 对非法 listener 抛 TypeError 的行为
+    const target = {
+      addEventListener: () => {
+        throw new TypeError("listener must be a function");
+      },
+      removeEventListener: () => undefined,
+    } as unknown as EventTarget;
+    let stop: (() => void) | undefined;
+
+    expect(() => {
+      stop = useEventListener(target, "test", null as unknown as () => void);
+    }).not.toThrow();
+
+    expect(typeof stop).toBe("function");
+    expect(() => stop?.()).not.toThrow();
+  });
+});
+
+describe("detectDeviceCapabilities 入参校验", () => {
+  it("navigator.maxTouchPoints 非数字时回落 0", () => {
+    vi.stubGlobal("navigator", { maxTouchPoints: "5" });
+
+    expect(detectDeviceCapabilities().maxTouchPoints).toBe(0);
+  });
+});

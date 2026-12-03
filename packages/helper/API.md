@@ -97,7 +97,8 @@ assertNumber("1"); // 抛 TypeError
 自 `0.4.0` 起提供。
 
 **行为**：`min` / `max` 为 `NaN` 或 `min > max` 时抛 `RangeError`，消息形如
-`[helper] fn: min 不能大于 max`。`min === max` 合法。
+`[helper] fn: min 不能大于 max`。`min === max` 合法。自 `0.5.0` 起，`min` / `max`
+不是数字类型时抛 `TypeError`，不再静默通过或在校验中抛原生错误。
 
 ```ts
 assertRangeNumber(1, 2); // 通过
@@ -303,6 +304,8 @@ isChinaUSCC("91350100m000100y43"); // false —— 小写
 自 `0.4.0` 起提供。
 
 **返回**：首字符转大写、其余字符原样保留；空串原样返回。
+自 `0.5.0` 起，非字符串输入返回 `""`；同一兜底规则适用于 `camelCase` / `pascalCase` /
+`kebabCase` / `snakeCase`。
 
 ```ts
 capitalize("abc"); // "Abc"
@@ -453,7 +456,8 @@ maskSensitive(13812345678); // "138****5678"
 
 - `min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
 - `value` 为 `NaN` 时返回 `NaN`；`±Infinity` 按区间正常截断。
-- 不做取整、不做类型转换。
+- 不做取整、不做类型转换；自 `0.5.0` 起 `value` 不是 `number` 时返回 `NaN`，
+  `inRange` 对应返回 `false`，不会因 `Symbol` 等类型抛原生 `TypeError`。
 
 ```ts
 rangeClamp(5, 1, 10); // 5
@@ -545,6 +549,8 @@ inRange(1, 3, 1); // 抛 RangeError
 - 数字字符串会先转换再 `toFixed`。
 - `NaN` → `"NaN"`，`Infinity` → `"Infinity"`，`"abc"` → `"abc"`。
 - 舍入遵循 `Number.prototype.toFixed`。
+- 自 `0.5.0` 起，无法安全转成字符串的极端值（如无 `toString` / `valueOf` 的对象）返回 `""`，
+  不再抛原生 `TypeError`。
 
 ```ts
 toFixed(1.2, 2); // "1.20"
@@ -563,6 +569,7 @@ toFixed(1, 101); // 抛 RangeError
 自 `0.4.0` 起提供。
 
 **返回**：`prefix + 千分位整数 + "." + 两位小数 + suffix`。
+自 `0.5.0` 起，`prefix` / `suffix` 非字符串时按 `""` 处理，避免 `Symbol` 等类型在模板拼接时抛错。
 
 **行为与边界**：
 
@@ -838,6 +845,7 @@ const result = deepMerge(JSON.parse('{"__proto__":{"polluted":true},"a":1}'));
 
 - 最后一次调用后延迟 `delay` 毫秒执行；期间再次调用会重新计时。
 - `delay` 非有限值（`NaN` / `±Infinity`）时回退到默认值 `150`，负数按 `0` 处理。
+- 自 `0.5.0` 起，`fn` 不是函数时在创建阶段抛 `TypeError`（不再延迟到首次调用）。
 - 返回值保留调用时的 `this` 与参数。
 - 没有 `cancel` / `flush` 方法；需要提前取消请在业务层封装。
 
@@ -855,6 +863,7 @@ save(2); // 300ms 后只提交 2
 
 - 首次调用立即执行；周期内的后续调用被推迟到周期末尾，只执行最后一次。
 - `delay` 非有限值回退到默认值 `500`，负数按 `0` 处理。
+- 自 `0.5.0` 起，`fn` 不是函数时在创建阶段抛 `TypeError`（不再延迟到首次调用）。
 - 返回值保留调用时的 `this` 与参数。
 - 没有 `cancel` 方法。
 
@@ -995,14 +1004,17 @@ import {
 
 ## 错误
 
-- 断言函数：类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`。
+- 断言函数：类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`；`assertRangeNumber`
+  的 `min` / `max` 非数字时抛 `TypeError`（`0.5.0`）。
 - `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
 - `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` / `assertPrecision`：`precision` 非法时抛 `RangeError`。
+- `debounce` / `throttle`：`fn` 不是函数时抛 `TypeError`（`0.5.0`，创建阶段）。
 - `randomString`：`length` 非正整数或 `chars` 少于 2 个字符抛 `RangeError`；`chars` 非字符串抛 `TypeError`。
 - `randomInteger`：`length` 不是 `1..15` 的整数抛 `RangeError`。
 - `randomInt`：边界不是安全整数、`min > max` 或区间过大抛 `RangeError`。
 - `randomFloat`：边界不是有限数字、`min > max`、区间过大或精度非法抛 `RangeError`。
-- 其余函数不抛错。
+- 其余函数不抛错：非字符串 / 非数字 / `null` 等非法入参按空串、`NaN`、`false`、`""`
+  或原值兜底，具体见各函数小节（`0.5.0` 起补强）。
 
 所有错误消息以 `[helper]` 开头，不含业务标识与本地化文案。
 

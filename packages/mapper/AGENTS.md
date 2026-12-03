@@ -14,6 +14,9 @@
 ## 不可破坏的契约
 
 - **纯函数 / 零依赖**：不得 import Vue、axios、业务代码或 `@/` 别名；同一输入永远同一输出。
+- **入参兜底**：公开入口对非法 keys / options / defaultVal / map / oneOf / 字段表必须显式校验；
+  非法输入抛文档化 `TypeError` 或回退零值，不得延迟到 `parse` 才因原生 `TypeError` 崩溃。
+  新增校验不得改变已文档化的候选语义、required 聚合与原型安全。
 - **不可变**：`.keys()` / `.required()` / `.optional()` / `.default()` / `.map()` 都返回新实例，
   不得原地修改；链式对象可安全缓存复用。
 - **候选语义**：`string` 是一级键名，`string[]` 是多级路径；按声明顺序尝试，
@@ -69,6 +72,7 @@
 | `mapper-define.test.ts` | 字段表、required 聚合、默认值/optional/map、嵌套、`__proto__` 字段名 |
 | `mapper-index.test.ts` | `Mapper` 构造器（float/number/int 的 coerce 简写、oneOf 默认值校验）、raw、string 选项、array 元素的 required/optional/default |
 | `mapper-query-required-map.test.ts` | 链式 required 抛错与 issue 形状、终结器 map 选项 |
+| `mapper-validation.test.ts` | keys / options / defaultVal / map / oneOf / 字段表 / Schema 选项 / MapperError 的入参兜底 |
 
 新增能力至少覆盖：正常值、缺失、类型不符、候选回退、默认值、错误路径。
 

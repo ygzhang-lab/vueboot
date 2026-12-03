@@ -21,17 +21,19 @@ function splitWords(value: string): string[] {
 }
 
 /**
- * 首字符转大写，其余字符保持不变；空字符串原样返回。
+ * 首字符转大写，其余字符保持不变；空字符串与非字符串返回 `""`。
  */
 export function capitalize(value: string): string {
-  if (value.length === 0) return value;
+  if (typeof value !== "string" || value.length === 0) return "";
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 /**
  * 转为小驼峰：`"foo-bar_baz"` → `"fooBarBaz"`，`"XMLParser"` → `"xmlParser"`。
+ * 非字符串返回 `""`。
  */
 export function camelCase(value: string): string {
+  if (typeof value !== "string") return "";
   let result = "";
   splitWords(value).forEach((word, index) => {
     result += index === 0 ? word : capitalize(word);
@@ -41,22 +43,28 @@ export function camelCase(value: string): string {
 
 /**
  * 转为大驼峰命名：`"hello_world"` → `"HelloWorld"`，`"XMLParser"` → `"XmlParser"`。
+ * 非字符串返回 `""`。
  */
 export function pascalCase(value: string): string {
+  if (typeof value !== "string") return "";
   return splitWords(value).map(capitalize).join("");
 }
 
 /**
  * 转为短横线命名：`"FooBar"` → `"foo-bar"`，`"XMLParser"` → `"xml-parser"`。
+ * 非字符串返回 `""`。
  */
 export function kebabCase(value: string): string {
+  if (typeof value !== "string") return "";
   return splitWords(value).join("-");
 }
 
 /**
  * 转为下划线命名：`"FooBar"` → `"foo_bar"`，`"XMLParser"` → `"xml_parser"`。
+ * 非字符串返回 `""`。
  */
 export function snakeCase(value: string): string {
+  if (typeof value !== "string") return "";
   return splitWords(value).join("_");
 }
 
@@ -66,18 +74,23 @@ export function snakeCase(value: string): string {
  * - `maxLength` 向下取整，`<= 0` 返回空串；
  * - 原文长度不超过 `maxLength` 时原样返回；
  * - `suffix.length >= maxLength` 时只截断、不追加后缀；
- * - 返回值长度始终不超过 `maxLength`。
+ * - 返回值长度始终不超过 `maxLength`；
+ * - 非字符串 `value`、非数字 / `NaN` 的 `maxLength` 返回空串，
+ *   非字符串 `suffix` 按空后缀处理，不抛错。
  */
 export function cutString(
   value: string,
   maxLength: number,
   suffix = "...",
 ): string {
+  if (typeof value !== "string") return "";
+  if (typeof maxLength !== "number" || Number.isNaN(maxLength)) return "";
+  const safeSuffix = typeof suffix === "string" ? suffix : "";
   const limit = Math.floor(maxLength);
   if (limit <= 0) return "";
   if (value.length <= limit) return value;
-  if (suffix.length >= limit) return value.slice(0, limit);
-  return value.slice(0, limit - suffix.length) + suffix;
+  if (safeSuffix.length >= limit) return value.slice(0, limit);
+  return value.slice(0, limit - safeSuffix.length) + safeSuffix;
 }
 
 /**

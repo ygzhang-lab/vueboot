@@ -113,6 +113,8 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 - 多次 `.keys()` 累积（先调用的先尝试）；`.keys()` 不传参数或传入空数组会抛 `Error`。
 - 未调用 `.keys()` 时没有候选路径：普通终结方法直接返回 `defaultVal`；标记 `required()` 后
   因无候选而抛 `MapperError`（声明式则用**字段名**作为唯一候选）。
+- 自 `0.5.0` 起，候选不是 `string` / `string[]`（如 `null`、数字、对象），或路径段不是
+  `string` / 非负整数时抛显式 `TypeError`；空参数 / 空数组仍抛原有 `Error`。
 
 ### 链式 required
 
@@ -171,10 +173,17 @@ MapperQuery(api)
 - `abs` 先取绝对值再执行 `map`；兜底值不取绝对值，但仍过 `map`。
 - 返回类型仍由终结器决定，转换函数必须保持同类型。
 - 数字终结器的 `boolean` 简写（`int(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
+- 自 `0.5.0` 起，`map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`；
+  `null` 视为不转换，空数组原样返回。
 
 ## Mapper 字段构造器
 
 签名与链式终结器一致：`Mapper.xxx(defaultVal?, options?)`。
+
+自 `0.5.0` 起，`options` 为 `null` / 非对象按省略处理；`defaultVal` 类型不符时回退零值
+（`string` → `""`、`int` / `float` → 有限数字或 `0`、`bool` → `false`、
+`array` → `[]`、`record` → `{}`），合法值与引用保持不变。`oneOf` 的 `allowed`
+必须是数组且元素只能是 `string` / `number`，否则抛 `TypeError`。
 
 ```ts
 class Mapper {
@@ -316,8 +325,15 @@ const entity = card.parse(raw, { api: "card/list" });
 - `required` 失败文案：`字段缺失（尝试 a / b）` 或 `类型不符（尝试 ...）`；嵌套数组元素为 `字段缺失` / `类型不符`。
 - `optional` 缺失的结果键**存在**，值为 `undefined`。
 - 输出对象用 `Object.defineProperty` 写入字段，字段名是 `__proto__` 时仍作为普通自有属性保存。
+- 自 `0.5.0` 起：`Mapper.define(fields)` / `new Schema(fields)` 要求字段表是普通对象且每项
+  是字段描述符，`Mapper.array(item)` / `Mapper.record(fields)` 的非法元素字段 / 字段表在
+  构造阶段抛 `TypeError`（`null` / `undefined` 按未传处理）；`parse(source, null)` 按空选项
+  处理，`api` 非字符串忽略。
 
 ## 错误
+
+`new MapperError(api, issues)` 自 `0.5.0` 起对脏入参归一：`issues` 非数组按 `[]`、
+`api` 非字符串按 `undefined`；条目含 `null` 时也能安全格式化。
 
 ```ts
 class MapperError extends Error {

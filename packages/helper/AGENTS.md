@@ -20,9 +20,13 @@
 ## 不可破坏的契约
 
 - **零依赖**：不得 import Vue、axios、其它 `@vueboot/*` 包、业务代码或 `@/` 别名，也不得 import Node 内置模块。不访问 `window` / `document` / `navigator` / `localStorage` 等平台 API。
+- **入参兜底**：公开导出函数在实现前校验入参类型与关键取值，不得因 `null` / `undefined` /
+  错误类型 / `Symbol` / 已撤销 Proxy 等输入抛原生 `TypeError`。非法输入按各函数小节
+  返回空串、`NaN`、`false`、`""` 或文档化 `TypeError` / `RangeError`；新增导出函数必须
+  同时提供兜底路径测试。
 - **无模块级可变状态、无求值副作用**：只允许正则、权重数组、字符集与 MIME 映射等不可变常量；不得有全局注册、缓存、`console` 输出、求值即执行的平台访问 —— 否则 `sideEffects: false` 的 tree-shaking 承诺不成立。
 - **纯函数例外**：`debounce` / `throttle` 返回的闭包内部持有计时器状态，随机函数的同一输入不保证同一输出；这是有意设计。模块本身仍无求值副作用，不新增其它有状态 / 非确定性函数。
-- **错误**：断言类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`；消息前缀固定 `[helper]`，不定义业务错误类型、不做本地化。
+- **错误**：断言类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`；`assertRangeNumber` 的 `min` / `max` 非数字抛 `TypeError`；消息前缀固定 `[helper]`，不定义业务错误类型、不做本地化。
 - **`isEmpty` 的空值定义**：`null` / `undefined`、空字符串（长度 0，不 trim）、空数组、空 `Map` / `Set`、原型为 `Object.prototype` / `null` 且无自有可枚举字符串键的对象为空；空白字符串、`0`、`NaN`、`false`、`Date`、函数、class 实例、非普通对象都不为空。不得为了「顺手」加上 trim 或真假值判断。
 - **`isNumeric`**：只接受有限 `number` 与可完整转换为有限数字的 `string`（先 trim）；布尔、数组、`null`、`BigInt` 一律 `false`。
 - **`isPlainObject`**：原型必须是 `Object.prototype` 或 `null`；class 实例不是普通对象。
@@ -36,7 +40,7 @@
 - **`cleanString` 默认行为**：去首尾空白并删除 `\r` / `\n`；两个开关可分别关闭；非字符串返回空串。
 - **`stripHtml`**：纯正则，不依赖 `DOMParser`；只去注释、脚本、样式与标签，不解码 HTML 实体。
 - **`maskSensitive` 识别顺序**：手机号 → 邮箱 → 身份证 → 固定电话 → 车牌号 → 姓名兜底；识别前移除空格、`-`、`()`。改动顺序会改变结果，必须同步测试与文档。
-- **`rangeClamp` / `inRange`**：`min > max` 或 `min` / `max` 为 `NaN` 必须抛 `RangeError`；不得改成静默交换或返回默认值；`value` 为 `NaN` 时 `rangeClamp` 传播 `NaN`、`inRange` 恒 `false`。
+- **`rangeClamp` / `inRange`**：`min > max` 或 `min` / `max` 为 `NaN` 必须抛 `RangeError`；不得改成静默交换或返回默认值；`value` 为 `NaN` 时 `rangeClamp` 传播 `NaN`、`inRange` 恒 `false`。`value` 不是 `number` 时分别返回 `NaN` / `false`，不得做隐式类型转换。
 - **`toRound` / `toFloor` / `toCeil`**：接受 `number | string`；`precision` 必须是 `0..100` 的整数（否则 `RangeError`）；非有限数字（`NaN` / `±Infinity` / 非数字字符串）返回 `0`；舍入分别走 `Math.round` / `Math.floor` / `Math.ceil` 的 `factor` 方案，`.5` 向正无穷。
 - **`toFixed`**：精度规则相同；非数字输入返回 `String(value)`，不得改成抛错。
 - **`formatMoney`**：固定 2 位小数（`toFixed`）、千分位分组、负数保留负号；非数字按 `0` 输出 `prefix + "0.00" + suffix`。
@@ -45,7 +49,7 @@
 - **`formatKW`**：先 `Math.trunc`；< 1 返回 `"0"`，< 1000 原样，1000~9999 用 `K`，≥ 10000 用 `W`；向下舍入、默认 1 位小数；非数字返回 `"-"`；`precision` 走 `assertPrecision`。
 - **`deepClone`**：原始值与函数按引用返回；支持循环引用、`Date`、`RegExp`、`Map`、`Set`、包装对象、`Object.create(null)`；保留原型链。
 - **`deepMerge`**：返回新对象、不修改入参；仅两侧都是普通对象时递归，数组整体覆盖；跳过 `__proto__` 防止原型污染；`null` / 非对象入参忽略。
-- **`debounce` / `throttle`**：默认延迟分别为 `150` / `500`；非有限延迟回退默认值，负数按 `0`；保留调用时的 `this` 与参数；不新增 `cancel` / `flush` 等 API，除非同步文档与测试。
+- **`debounce` / `throttle`**：默认延迟分别为 `150` / `500`；非有限延迟回退默认值，负数按 `0`；`fn` 不是函数时在创建阶段抛 `TypeError`；保留调用时的 `this` 与参数；不新增 `cancel` / `flush` 等 API，除非同步文档与测试。
 - **`toBool`**：`falseStrings` 优先于 `trueStrings`；仅空白字符串返回 `true`；包装对象取 `valueOf()` 递归。
 - **`randomString`**：`length` 默认 16、必须是正整数（否则 `RangeError`）；`chars` 至少 2 个字符（否则 `RangeError`），非字符串抛 `TypeError`。首字符跳过 ASCII 数字，字符集全为数字时例外。
 - **`randomInteger`**：`length` 必须是 `1..15` 的整数（否则 `RangeError`）；首位 `1`~`9`、其余 `0`~`9`；上限 15 是为保证结果为安全整数，不得放宽到可能丢失精度的长度。

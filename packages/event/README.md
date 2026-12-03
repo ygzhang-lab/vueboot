@@ -117,6 +117,9 @@ app.use(EventPlugin, { manager: createEventManager(), isolate: true });
 
 ## FAQ
 
+**传入非法 handler / manager 会怎样？**
+自 `0.5.0` 起，`on` / `once` 对非函数 handler 不注册并返回空卸载函数；`useEvent` / `useEventOnce` 的非法 manager 回退活跃实例；`EventPlugin.install` 对 `null` options、非 app、非法 manager 只告警并跳过或回退，不会因类型错误中断调用。详见 [API.md](./API.md#入参兜底)。
+
 **为什么必须在 `app.mount()` 之前安装插件？**
 
 插件安装时才把 manager `provide` 给组件树，并把 `$event` 挂到 `globalProperties`。mount 之后再装，组件已经开始创建，先创建的组件监听会注册到旧的全局实例上，emit 时收不到；开发环境会额外打印一条警告，但不会自动修复。
@@ -164,7 +167,7 @@ createApp(App).use(EventPlugin, { manager }).mount("#app");
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.55% | 93.06% | 100% | 99.20% |
+| 98.93% | 96.87% | 100% | 99.39% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

@@ -111,10 +111,11 @@ export function createJwtRequestInterceptor(
   allowCrossOriginAuth = false,
 ): RequestFulfilled {
   return async (config) => {
-    if (config.skipAuth) return config;
+    if (config.skipAuth === true) return config;
     // 绝对 URL 会绕过 baseURL；跨域时既不注入 token，也不记录版本
-    // 请求级开关优先于实例级配置
-    const allowCrossOrigin = config.allowCrossOriginAuth ?? allowCrossOriginAuth;
+    // 请求级开关优先于实例级配置；只认严格 boolean，避免真值字符串误放行
+    const allowCrossOrigin =
+      (config.allowCrossOriginAuth ?? allowCrossOriginAuth) === true;
     if (!allowCrossOrigin && !isSameOriginRequest(config)) {
       // 只在实际会携带凭据时提示：匿名 / 公开请求被跳过是预期行为
       if (!isAbsoluteRequestUrl(config.baseURL) && session.getAccessToken()) {
@@ -165,13 +166,19 @@ export function createJwtResponseInterceptor(
   return async (rawError: unknown) => {
     const error = rawError as AxiosError & { config?: InternalAxiosRequestConfig };
     const config = error.config;
-    if (!config || config.skipAuth || config.skipRefresh || config._retry) {
+    if (
+      !config ||
+      config.skipAuth === true ||
+      config.skipRefresh === true ||
+      config._retry === true
+    ) {
       return Promise.reject(rawError);
     }
     // 跨域失败与本地会话无关：不刷新、不重放
     // 请求级开关优先于实例级配置
     if (
-      !(config.allowCrossOriginAuth ?? options.allowCrossOriginAuth ?? false) &&
+      (config.allowCrossOriginAuth ?? options.allowCrossOriginAuth ?? false) !==
+        true &&
       !isSameOriginRequest(config)
     ) {
       return Promise.reject(rawError);
@@ -186,7 +193,9 @@ export function createJwtResponseInterceptor(
     const context = toFailureContext(rawError, config);
     let shouldRefresh = false;
     try {
-      shouldRefresh = await refreshWhen(context);
+      // 契约是 boolean | Promise<boolean>：只认严格的 true，
+      // 避免回调返回真值字符串（如 "false"）时误触发刷新。
+      shouldRefresh = (await refreshWhen(context)) === true;
     } catch {
       // 判定回调异常不覆盖原始错误
       shouldRefresh = false;
@@ -198,7 +207,8 @@ export function createJwtResponseInterceptor(
     const method = (config.method ?? "get").toLowerCase();
     const canReplay =
       IDEMPOTENT_METHODS.has(method) ||
-      (config.retryUnauthorized ?? options.retryOnUnauthorized ?? false);
+      (config.retryUnauthorized ?? options.retryOnUnauthorized ?? false) ===
+        true;
     const bodyReplayable =
       isReplayableData(config.data) && !config.signal?.aborted;
     const sameSession = (): boolean => {

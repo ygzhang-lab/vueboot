@@ -1,0 +1,398 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRenderer, defineComponent, h } from "vue";
+import {
+  EVENT_MANAGER_KEY,
+  EventManager,
+  EventPlugin,
+  createEventManager,
+  eventBus,
+  getActiveEventManager,
+  setActiveEventManager,
+  useEvent,
+  useEventManager,
+  useEventOnce,
+} from "../index";
+import { resetDevWarnings, warnDev } from "../event-bus";
+
+/** 无 DOM 自定义渲染器，与 event-bus.test.ts 保持一致 */
+const testRenderer = createRenderer({
+  patchProp() {},
+  insert() {},
+  remove() {},
+  createElement: () => ({}),
+  createText: () => ({}),
+  createComment: () => ({}),
+  setText() {},
+  setElementText() {},
+  parentNode: () => null,
+  nextSibling: () => null,
+  querySelector: () => null,
+  setScopeId() {},
+});
+
+let warnSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  setActiveEventManager(createEventManager());
+  resetDevWarnings();
+  warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("构造选项兜底", () => {
+  it("createEventManager(null) 不抛 TypeError，按默认选项工作", () => {
+    const manager = createEventManager(null as any);
+    const handler = vi.fn();
+
+    manager.on("demo", handler);
+    manager.emit("demo", 1);
+
+    expect(manager).toBeInstanceOf(EventManager);
+    expect(handler).toHaveBeenCalledWith(1);
+  });
+
+  it("new EventManager(undefined) 与不传参数等价", () => {
+    const manager = new EventManager(undefined);
+    const handler = vi.fn();
+
+    manager.on("demo", handler);
+    manager.emit("demo");
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("onError 非函数时被忽略，回落到 console.error", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const manager = createEventManager({ onError: "not-a-function" as any });
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    expect(() => manager.emit("demo")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("logger 缺少 error 方法时被忽略，回落到 console.error", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const manager = createEventManager({ logger: { error: "nope" } as any });
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    expect(() => manager.emit("demo")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("setLogger 入参兜底", () => {
+  it("非法 logger 被忽略，保持已配置的合法 logger", () => {
+    const logger = { error: vi.fn() };
+    const manager = createEventManager({ logger });
+
+    manager.setLogger({} as any);
+    manager.setLogger(null as any);
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    manager.emit("demo");
+
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("非法 logger 不改变默认 console.error 行为", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const manager = createEventManager();
+
+    manager.setLogger({ error: 1 } as any);
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    manager.emit("demo");
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("on / once / off 的 handler 兜底", () => {
+  it.each([null, undefined, "handler", 42, {}])(
+    "on(%p) 返回幂等空卸载函数且不注册",
+    (invalid) => {
+      const manager = createEventManager();
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const off = manager.on("demo", invalid as any);
+      expect(off).toBeTypeOf("function");
+      expect(() => off()).not.toThrow();
+      expect(manager.listenerCount("demo")).toBe(0);
+
+      expect(() => manager.emit("demo")).not.toThrow();
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, "handler", 0])(
+    "once(%p) 返回幂等空卸载函数且不注册",
+    (invalid) => {
+      const manager = createEventManager();
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const off = manager.once("demo", invalid as any);
+      expect(() => off()).not.toThrow();
+      expect(manager.listenerCount("demo")).toBe(0);
+      expect(() => manager.emit("demo")).not.toThrow();
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("off(event, 非函数) 被忽略，不清空也不误删监听器", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+    manager.on("demo", handler);
+
+    manager.off("demo", null as any);
+    manager.off("demo", "handler" as any);
+    manager.off("demo", ({} as any));
+
+    expect(manager.listenerCount("demo")).toBe(1);
+    manager.emit("demo");
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("off(event, null) 不会按「不传 handler」清空事件", () => {
+    const manager = createEventManager();
+    manager.on("demo", () => {});
+
+    manager.off("demo", null as any);
+
+    expect(manager.listenerCount("demo")).toBe(1);
+  });
+
+  it("任意运行时事件名（含 null / undefined / 对象）不会抛错", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+    const objectKey = {};
+
+    manager.on(null as any, handler);
+    manager.on(undefined as any, handler);
+    manager.on(objectKey as any, handler);
+
+    expect(() => {
+      manager.emit(null as any);
+      manager.emit(undefined as any);
+      manager.emit(objectKey as any);
+      manager.listenerCount(null as any);
+      manager.hasListeners(objectKey as any);
+      manager.clear(null as any);
+    }).not.toThrow();
+    expect(handler).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("eventBus 与活跃 manager 兜底", () => {
+  it("门面传入非法 handler 时不注册也不抛错", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const off = eventBus.on("demo", null as any);
+    const offOnce = eventBus.once("demo", {} as any);
+
+    expect(() => off()).not.toThrow();
+    expect(() => offOnce()).not.toThrow();
+    expect(eventBus.listenerCount("demo")).toBe(0);
+    expect(() => eventBus.emit("demo")).not.toThrow();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([null, undefined, "manager", {}, { on() {}, off() {}, emit() {} }])(
+    "setActiveEventManager(%p) 被忽略，门面仍指向原实例",
+    (invalid) => {
+      const original = getActiveEventManager();
+      const handler = vi.fn();
+
+      setActiveEventManager(invalid as any);
+      expect(getActiveEventManager()).toBe(original);
+
+      expect(() => eventBus.on("demo", handler)).not.toThrow();
+      eventBus.emit("demo");
+      expect(handler).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe("useEvent / useEventOnce 入参兜底", () => {
+  it("非法 handler 不注册、不抛错，返回幂等卸载函数", () => {
+    const manager = createEventManager();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const off = useEvent("demo", null as any, manager);
+    const offOnce = useEventOnce("demo", "x" as any, manager);
+
+    expect(manager.listenerCount("demo")).toBe(0);
+    expect(() => off()).not.toThrow();
+    expect(() => offOnce()).not.toThrow();
+    manager.emit("demo");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("显式传入非法 manager 时回退到活跃实例并输出 dev 警告", () => {
+    const active = getActiveEventManager();
+    const handler = vi.fn();
+
+    useEvent("demo", handler, {} as any);
+
+    expect(active.listenerCount("demo")).toBe(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("manager 参数无效"),
+    );
+  });
+
+  it("useEventOnce 传入非法 manager 时同样回退", () => {
+    const active = getActiveEventManager();
+
+    useEventOnce("demo", () => {}, "nope" as any);
+
+    expect(active.listenerCount("demo")).toBe(1);
+  });
+
+  it("manager 传 null / undefined 时静默回退，不额外警告 manager 无效", () => {
+    const active = getActiveEventManager();
+
+    useEvent("a", () => {}, null as any);
+    useEvent("b", () => {}, undefined);
+
+    expect(active.listenerCount("a")).toBe(1);
+    expect(active.listenerCount("b")).toBe(1);
+    expect(warnSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("manager 参数无效"),
+    );
+  });
+
+  it("useEventManager 遇到无效的 provide 值时回退到活跃实例", () => {
+    const active = getActiveEventManager();
+    let result: EventManager<any> | undefined;
+
+    const app = testRenderer.createApp(
+      defineComponent({
+        setup() {
+          result = useEventManager();
+          return () => h("div");
+        },
+      }),
+    );
+    app.provide(EVENT_MANAGER_KEY, {} as any);
+    app.mount({});
+
+    expect(result).toBe(active);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("provide 值无效"),
+    );
+    app.unmount();
+  });
+});
+
+describe("EventPlugin.install 入参兜底", () => {
+  it("app 为 null / 残缺对象时不抛错", () => {
+    expect(() => EventPlugin.install(null as any)).not.toThrow();
+    expect(() => EventPlugin.install(undefined as any)).not.toThrow();
+    expect(() => EventPlugin.install({} as any)).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("app 参数无效"),
+    );
+  });
+
+  it("options 为 null 时按默认选项安装", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+
+    expect(() => app.use(EventPlugin, null as any)).not.toThrow();
+    expect(app._context.provides[EVENT_MANAGER_KEY]).toBe(
+      getActiveEventManager(),
+    );
+    app.mount({});
+    app.unmount();
+  });
+
+  it("manager 选项非法时回退到活跃实例并输出警告", () => {
+    const active = getActiveEventManager();
+    let injected: EventManager<any> | undefined;
+
+    const app = testRenderer.createApp(
+      defineComponent({
+        setup() {
+          injected = useEventManager();
+          return () => h("div");
+        },
+      }),
+    );
+    app.use(EventPlugin, { manager: {} as any, isolate: true });
+    app.mount({});
+
+    expect(injected).toBe(active);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("manager 选项无效"),
+    );
+    app.unmount();
+  });
+
+  it("logger 选项非法时不抛错且保留 console.error 兜底", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const manager = createEventManager();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(() =>
+      app.use(EventPlugin, { manager, logger: { error: 1 } as any }),
+    ).not.toThrow();
+    app.mount({});
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    expect(() => manager.emit("demo")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    app.unmount();
+  });
+
+  it("isolate 只有严格 true 才生效", () => {
+    const active = getActiveEventManager();
+    const custom = createEventManager();
+
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    app.use(EventPlugin, { manager: custom, isolate: "false" as any });
+    app.mount({});
+
+    // 非布尔真值不视为隔离，活跃指针同步为 custom
+    expect(getActiveEventManager()).toBe(custom);
+    expect(getActiveEventManager()).not.toBe(active);
+    app.unmount();
+  });
+});
+
+describe("warnDev 自身健壮性", () => {
+  it("非字符串消息（symbol / 抛错 toString）不会抛错", () => {
+    expect(() => warnDev(Symbol("hint") as any)).not.toThrow();
+    expect(() =>
+      warnDev({
+        toString() {
+          throw new Error("toString boom");
+        },
+      } as any),
+    ).not.toThrow();
+  });
+
+  it("console.warn 自身抛错不会冒泡", () => {
+    warnSpy.mockImplementation(() => {
+      throw new Error("warn down");
+    });
+
+    expect(() => warnDev("console 抛错时的提示")).not.toThrow();
+  });
+});

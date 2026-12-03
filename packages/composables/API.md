@@ -143,7 +143,7 @@ function useEnvironment(): EnvironmentState;
 | `orientationSupported` | `boolean`                   | `screen.orientation.type` 是否可读                                           | 0.3.0 |
 | `width`                | `number`                    | 视口宽（CSS 像素）；不可读时 `0`                                             | 0.3.0 |
 | `height`               | `number`                    | 视口高（CSS 像素）；不可读时 `0`                                             | 0.3.0 |
-| `setThemeMode`         | `(mode: ThemeMode) => void` | 唯一主题写入口                                                               | 0.3.0 |
+| `setThemeMode`         | `(mode: ThemeMode) => void` | 唯一主题写入口；非 `"auto"` / `"light"` / `"dark"` 的输入被忽略，保持当前主题（自 `0.5.0` 起） | 0.3.0 |
 
 视口尺寸只在 `window.innerWidth` / `documentElement.clientWidth` 之间回退，最后为
 `0`；**不会**用 `screen` 的物理尺寸代替视口。`0` 是合法状态。
@@ -316,6 +316,10 @@ function useEventListener<E extends Event = Event>(
 
 原因：iOS / 微信 WebView 的 `screen.orientation` 可能长期停在错误值，不能无条件信任。
 
+入参兜底（自 `0.5.0` 起）：`input` 为 `null` / 非对象时按空对象处理；`width` / `height`
+非有限数时视为 viewport 不可用，继续回退 orientation API 或 `fallback`，不会把
+`landscape` 误判成 `portrait`。
+
 ### SSR 降级
 
 `canUseDOM`（`window` + `document` 同时存在）在模块加载时确定。为 false 时不访问 DOM，
@@ -383,6 +387,10 @@ function useUserAgent(): UserAgentState;
   `parseUserAgent(input)` 不读运行时环境，同一份输入永远得到同一份结果；辅助输入可选
   `maxTouchPoints` / `touch` / `hasIOSStandalone` / `screenShortSide` / `hasWeixinBridge` /
   `clientHints`。
+
+  入参兜底（自 `0.5.0` 起）：`input` 为 `null` / 非对象时按空快照处理；`userAgent`
+  非字符串按空 UA；`touch` 仅接受布尔；`maxTouchPoints` / `screenShortSide` 非有限数
+  按不可用处理；`clientHints` 非对象或字段类型不符时视为拿不到版本。
 
 - 首屏不要依赖 `isMobile` 决定渲染分支，否则会出现 hydration 不一致。
 - 模块级状态在同一 Node 进程内共享，不是每请求隔离；需要请求级主题时不要依赖本模块。

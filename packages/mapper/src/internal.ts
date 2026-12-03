@@ -3,7 +3,11 @@
  *
  * 这些符号不对外暴露，不要从业务代码 import。
  */
-import type { KeysInput, Segment } from "./types";
+import type {
+  KeysInput,
+  MapperMapFn,
+  Segment,
+} from "./types";
 
 /** 一条完整路径的段序列 */
 export type PathSegments = readonly Segment[];
@@ -117,20 +121,135 @@ export function toBoolLoose(
 /**
  * 归一化候选键。两套入口共用，保证签名与校验完全一致。
  * `string` → 一级键；`string[]` → 多级路径。
+ *
+ * @throws {Error} 没有候选项，或某个候选是空数组（文档化契约）
+ * @throws {TypeError} 候选不是字符串 / 字符串数组，或路径段不是字符串 / 非负整数
  */
 export function normalizeKeys(
   candidates: readonly KeysInput[],
 ): PathSegments[] {
-  if (candidates.length === 0) {
+  if (!Array.isArray(candidates) || candidates.length === 0) {
     throw new Error("keys() 至少需要一个候选键或路径");
   }
   return candidates.map((candidate) => {
-    const segments = typeof candidate === "string" ? [candidate] : candidate;
-    if (segments.length === 0) {
+    if (typeof candidate === "string") return [candidate];
+    if (!Array.isArray(candidate)) {
+      throw new TypeError(
+        "[mapper] keys() 的候选必须是字符串或字符串数组",
+      );
+    }
+    if (candidate.length === 0) {
       throw new Error("keys() 不接受空数组候选");
     }
-    return [...segments];
+    for (const segment of candidate) {
+      if (typeof segment === "string") continue;
+      // 数组下标在公开签名里写成字符串，但内部允许直接用非负整数段。
+      if (
+        typeof segment === "number" &&
+        Number.isInteger(segment) &&
+        segment >= 0
+      ) {
+        continue;
+      }
+      throw new TypeError(
+        "[mapper] keys() 的路径段必须是字符串或非负整数",
+      );
+    }
+    return [...candidate];
   });
+}
+
+/**
+ * 把可能为 `null` / `undefined` / 错误类型的选项归一化为可安全读取的对象。
+ * 非对象（含原始值、函数）一律视为「未传选项」。
+ */
+export function optionObject<T extends object>(value: unknown): Partial<T> {
+  return value !== null && typeof value === "object"
+    ? (value as Partial<T>)
+    : {};
+}
+
+/** 字符串集合选项：非数组（含 `null` / `undefined`）时回退默认集合 */
+export function resolveStringList(
+  value: unknown,
+  fallback: readonly string[],
+): readonly string[] {
+  return Array.isArray(value) ? (value as readonly string[]) : fallback;
+}
+
+/**
+ * 归一化 `map` 选项：`undefined` / `null` 视为不转换；单个函数包成数组；
+ * 数组内每项都必须是函数。
+ *
+ * @throws {TypeError} `map` 既不是函数也不是函数数组，或数组含非函数项
+ */
+export function normalizeMap<T>(map: unknown): readonly MapperMapFn<T>[] {
+  if (map === undefined || map === null) return [];
+  if (typeof map === "function") return [map as MapperMapFn<T>];
+  if (Array.isArray(map)) {
+    for (const item of map) {
+      if (typeof item !== "function") {
+        throw new TypeError(
+          "[mapper] map 选项必须是转换函数或转换函数数组",
+        );
+      }
+    }
+    return map as readonly MapperMapFn<T>[];
+  }
+  throw new TypeError("[mapper] map 选项必须是转换函数或转换函数数组");
+}
+
+/** 字符串终结器 / 字段的兜底值：非字符串回退空串 */
+export function normalizeStringDefault(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** 数字终结器 / 字段的兜底值：非有限数字（含 `NaN` / `Infinity`）回退 0 */
+export function normalizeNumberDefault(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** 布尔终结器 / 字段的兜底值：非布尔回退 false */
+export function normalizeBooleanDefault(value: unknown): boolean {
+  return typeof value === "boolean" ? value : false;
+}
+
+/** 数组终结器的兜底值：非数组回退空数组（保留原数组引用） */
+export function normalizeArrayDefault<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/** 对象终结器 / 字段的兜底值：非普通对象回退空对象（保留原对象引用） */
+export function normalizeRecordDefault<T extends Record<string, unknown>>(
+  value: unknown,
+): T {
+  return isPlainRecord(value) ? (value as T) : ({} as T);
+}
+
+/**
+ * 校验 `oneOf` 白名单与默认值。
+ *
+ * @throws {TypeError} 白名单不是数组、包含非字符串 / 数字项，或默认值不在白名单内
+ */
+export function assertOneOfAllowed<T extends string | number>(
+  allowed: readonly T[],
+  defaultVal: T,
+): void {
+  if (!Array.isArray(allowed)) {
+    throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
+  }
+  for (const value of allowed) {
+    if (typeof value !== "string" && typeof value !== "number") {
+      throw new TypeError(
+        "[mapper] oneOf() 的 allowed 只能包含字符串或数字",
+      );
+    }
+  }
+  if (!(allowed as readonly unknown[]).includes(defaultVal)) {
+    throw new TypeError(
+      "[mapper] oneOf() 的 defaultVal 必须位于 allowed 白名单内",
+    );
+  }
 }
 
 /** 供错误信息展示的候选描述 */

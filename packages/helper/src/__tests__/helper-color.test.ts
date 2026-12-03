@@ -465,6 +465,22 @@ describe("入参类型兜底与 fallback", () => {
     expect(adjustRed("#ff0000", sym)).toBe("#ff0000");
   });
 
+  it("Object.create(null) / Symbol 等极端入参走兜底", () => {
+    const bare = Object.create(null) as Record<string, unknown>;
+    expect(parseColor(bare)).toBeNull();
+    expect(isValidColor(bare)).toBe(false);
+    expect(rgbToHex(bare as unknown as RGB)).toBe("#000000");
+    expect(rgbToOklch(bare as unknown as RGB)).toEqual({ l: 0, c: 0, h: 0 });
+    expect(oklchToRgb(bare as unknown as Oklch)).toEqual({ r: 0, g: 0, b: 0 });
+    expect(colorToRgb(Symbol("c") as unknown as string, "#00ff00")).toEqual({
+      r: 0,
+      g: 255,
+      b: 0,
+    });
+    expect(getContrastRatio(Symbol("a") as unknown as string, "#fff")).toBeNull();
+    expect(getDeltaE("#fff", Symbol("b") as unknown as string)).toBeNull();
+  });
+
   it("对比度与色差的 fallback 只接受有限数值", () => {
     expect(getContrastRatio("nope", "#ffffff", 1)).toBe(1);
     expect(getContrastRatio("nope", "#ffffff", 42)).toBe(42);

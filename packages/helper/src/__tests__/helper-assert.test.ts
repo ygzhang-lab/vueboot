@@ -58,3 +58,31 @@ describe("assertArray", () => {
     expect(() => assertArray({})).toThrow(TypeError);
   });
 });
+
+describe("入参兜底", () => {
+  it("assertRangeNumber 对非数字边界抛 TypeError", () => {
+    expect(() =>
+      assertRangeNumber(Symbol("min") as unknown as number, 1),
+    ).toThrow(TypeError);
+    expect(() =>
+      assertRangeNumber(1, null as unknown as number),
+    ).toThrow(TypeError);
+    expect(() =>
+      assertRangeNumber("1" as unknown as number, 2),
+    ).toThrow(TypeError);
+    expect(() =>
+      assertRangeNumber(Symbol("min") as unknown as number, 1),
+    ).toThrow("[helper] min 与 max 必须是数字");
+  });
+
+  it("断言函数接受 Symbol 作为调用位置信息时仍保持 TypeError 与 [helper] 前缀", () => {
+    for (const run of [
+      () => assertString(1, Symbol("fn") as unknown as string),
+      () => assertNumber("1", Symbol("fn") as unknown as string),
+      () => assertArray(null, Symbol("fn") as unknown as string),
+    ]) {
+      expect(run).toThrow(TypeError);
+      expect(run).toThrow(/^\[helper\]/);
+    }
+  });
+});

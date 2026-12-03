@@ -15,13 +15,22 @@ const DEFAULT_FALSE_STRINGS = ["false", "0", "f", "off", "no", "n"];
  *   `trueStrings` 为 `true`；都不命中（含仅空白字符串 `" "`）时为 `true`；
  * - 包装对象递归取 `valueOf()`；函数、Symbol、普通对象为 `true`。
  *
- * `falseStrings` 的优先级高于 `trueStrings`。
+ * `falseStrings` 的优先级高于 `trueStrings`。两个列表不是数组时回退到默认列表；
+ * `valueOf` 访问或调用抛错时按普通对象处理（`true`），不向外抛错。
  */
 export function toBool(
   value: unknown,
   trueStrings: readonly string[] = DEFAULT_TRUE_STRINGS,
   falseStrings: readonly string[] = DEFAULT_FALSE_STRINGS,
 ): boolean {
+  // 运行期可能收到非数组：回退默认列表，避免 `.includes` 抛 TypeError
+  const trueList: readonly string[] = Array.isArray(trueStrings)
+    ? trueStrings
+    : DEFAULT_TRUE_STRINGS;
+  const falseList: readonly string[] = Array.isArray(falseStrings)
+    ? falseStrings
+    : DEFAULT_FALSE_STRINGS;
+
   if (typeof value === "boolean") return value;
   if (!value) return false;
 
@@ -31,18 +40,28 @@ export function toBool(
 
   if (typeof value === "string") {
     const normalized = value.trim().toLowerCase();
-    if (falseStrings.includes(normalized)) return false;
-    if (trueStrings.includes(normalized)) return true;
+    if (falseList.includes(normalized)) return false;
+    if (trueList.includes(normalized)) return true;
     return true;
   }
 
   if (typeof value === "object" && value !== null) {
-    // Object.create(null) 没有 valueOf，需先判断再调用
-    const valueOf = (value as { valueOf?: unknown }).valueOf;
+    // Object.create(null) 没有 valueOf；getter 或调用本身也可能抛错
+    let valueOf: unknown;
+    try {
+      valueOf = (value as { valueOf?: unknown }).valueOf;
+    } catch {
+      return true;
+    }
     if (typeof valueOf === "function") {
-      const primitive = (valueOf as () => unknown).call(value);
+      let primitive: unknown;
+      try {
+        primitive = (valueOf as () => unknown).call(value);
+      } catch {
+        return true;
+      }
       if (typeof primitive !== "object" && primitive !== value) {
-        return toBool(primitive, trueStrings, falseStrings);
+        return toBool(primitive, trueList, falseList);
       }
     }
     return true;

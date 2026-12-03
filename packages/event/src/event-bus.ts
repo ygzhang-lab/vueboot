@@ -1,7 +1,11 @@
 import { getCurrentInstance, getCurrentScope, inject, onScopeDispose } from 'vue'
 import type { InjectionKey } from 'vue'
 import type { EventKey, EventMap } from './event-manager'
-import { createEventManager, EventManager } from './event-manager'
+import {
+  createEventManager,
+  EventManager,
+  isEventManagerLike,
+} from './event-manager'
 
 /**
  * 判断当前是否为生产构建。
@@ -39,10 +43,22 @@ export function resetDevWarnings(): void {
  */
 export function warnDev(message: string): void {
   if (isProductionEnv()) return
-  if (emittedWarnings.has(message)) return
-  emittedWarnings.add(message)
+  // 运行时调用方可能绕过类型传入 symbol / 带抛错 toString 的对象；
+  // 提示本身不能反过来打断业务流程（模板字符串插 symbol 会抛 TypeError）。
+  let text: string
+  try {
+    text = typeof message === 'string' ? message : String(message)
+  } catch {
+    return
+  }
+  if (emittedWarnings.has(text)) return
+  emittedWarnings.add(text)
   if (typeof console === 'undefined' || typeof console.warn !== 'function') return
-  console.warn(`[@vueboot/event] ${message}`)
+  try {
+    console.warn(`[@vueboot/event] ${text}`)
+  } catch {
+    // console.warn 被替换为抛错实现时同样不能冒泡
+  }
 }
 
 /** 供 provide/inject 使用的键，便于高级用户和多 app 场景 */
@@ -61,15 +77,21 @@ let activeManager: EventManager<any> | undefined
 
 /** 获取当前活跃 manager（懒初始化，未 install 也不会报错） */
 export function getActiveEventManager(): EventManager<any> {
-  if (!activeManager) {
+  // 正常路径下 activeManager 只由 setActiveEventManager 写入且已校验；
+  // 这里再兜底一次，防止运行时被外部意外污染后 eventBus 调用点抛 TypeError。
+  if (!isEventManagerLike(activeManager)) {
     activeManager = createEventManager()
   }
   return activeManager
 }
 
-/** 手动设置活跃 manager（测试 / 多 app 主实例场景） */
+/**
+ * 手动设置活跃 manager（测试 / 多 app 主实例场景）。
+ * 传入 null / 字符串 / 缺少 on、once、off、emit 的对象会被忽略，保持原活跃实例，
+ * 避免后续 eventBus 门面调用因方法缺失抛 TypeError。
+ */
 export function setActiveEventManager(manager: EventManager<any>): void {
-  activeManager = manager
+  if (isEventManagerLike(manager)) activeManager = manager
 }
 
 /**
@@ -99,12 +121,36 @@ export const eventBus = {
 export function useEventManager(): EventManager<any> {
   if (getCurrentInstance()) {
     const injected = inject(EVENT_MANAGER_KEY, null)
-    if (injected) return injected
-    warnDev(
-      'EventManager 未被 provide，已回退到全局实例；多 app / SSR 场景请在 mount 前 app.use(EventPlugin)。',
-    )
+    if (isEventManagerLike(injected)) return injected
+    if (injected) {
+      // provide 了但值残缺：直接返回会在调用点抛 TypeError，回退并提示
+      warnDev(
+        'EventManager provide 值无效（缺少 on / once / off / emit），已回退到全局实例；请检查 app.provide(EVENT_MANAGER_KEY, manager)。',
+      )
+    } else {
+      warnDev(
+        'EventManager 未被 provide，已回退到全局实例；多 app / SSR 场景请在 mount 前 app.use(EventPlugin)。',
+      )
+    }
   }
   return getActiveEventManager()
+}
+
+/**
+ * 解析显式传入的 manager：undefined / null 走默认 inject / 活跃实例；
+ * 非 null 但类型不合法时回退到活跃实例并输出 dev 警告。
+ */
+function resolveManager<T extends object>(
+  manager: EventManager<T> | undefined,
+): EventManager<T> {
+  if (manager === undefined || manager === null) {
+    return useEventManager() as EventManager<T>
+  }
+  if (isEventManagerLike(manager)) return manager
+  warnDev(
+    'useEvent / useEventOnce 的 manager 参数无效（缺少 on / once / off / emit），已回退到当前活跃实例。',
+  )
+  return useEventManager() as EventManager<T>
 }
 
 /**
@@ -115,7 +161,9 @@ export function useEventManager(): EventManager<any> {
  * 一方卸载不会带走另一方的监听（`manager.on` 按引用去重，直接传原函数会有这个坑）。
  * 代价是 `manager.off(event, 原 handler)` 无法卸载 useEvent 注册的监听，请使用返回值。
  *
- * @param manager 可选，显式指定（测试 / 局部覆盖）；传入类型化 manager 时 handler 参数自动推导
+ * @param manager 可选，显式指定（测试 / 局部覆盖）；传入类型化 manager 时 handler 参数自动推导。
+ *   `undefined` / `null` 走默认 inject / 活跃实例；其余非法值回退活跃实例并输出 dev 警告。
+ * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数。
  * @returns 卸载函数，支持手动提前卸载
  */
 export function useEvent<
@@ -126,7 +174,9 @@ export function useEvent<
   handler: (...args: T[K] & any[]) => void,
   manager?: EventManager<T>,
 ): () => void {
-  const m = (manager ?? useEventManager()) as EventManager<T>
+  // 非法 handler 无法在派发时安全调用；不注册并返回幂等空卸载函数
+  if (typeof handler !== 'function') return () => {}
+  const m = resolveManager(manager)
   // 独立包装：避免 Set 去重把多个使用方的注册合并成一份
   const wrapped = (...args: T[K] & any[]) => {
     handler(...args)
@@ -142,7 +192,10 @@ export function useEvent<
   return off
 }
 
-/** 同 useEvent，但只触发一次；同样是独立包装，多个使用方各自触发一次 */
+/**
+ * 同 useEvent，但只触发一次；同样是独立包装，多个使用方各自触发一次。
+ * handler / manager 的非法入参兜底与 useEvent 一致。
+ */
 export function useEventOnce<
   T extends object = EventMap,
   K extends keyof T & EventKey = keyof T & EventKey,
@@ -151,7 +204,8 @@ export function useEventOnce<
   handler: (...args: T[K] & any[]) => void,
   manager?: EventManager<T>,
 ): () => void {
-  const m = (manager ?? useEventManager()) as EventManager<T>
+  if (typeof handler !== 'function') return () => {}
+  const m = resolveManager(manager)
   const wrapped = (...args: T[K] & any[]) => {
     handler(...args)
   }

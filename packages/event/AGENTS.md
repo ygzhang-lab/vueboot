@@ -47,9 +47,13 @@
   兜底链路（含日志格式化 `describeEvent` 与 `console.error`）整体包在 `try` 中，
   任何环节抛错都不得冒泡到 `emit`。
 - **开发期警告**：`warnDev` 仅在非生产构建输出，且**同一条文案只输出一次**（去重表是模块级
-  状态，测试用 `resetDevWarnings()` 重置）；覆盖四类静默失败：`useEvent` / `useEventOnce`
-  无 EffectScope、组件内未 provide、mount 后安装插件、非浏览器环境未开启 `isolate`。
+  状态，测试用 `resetDevWarnings()` 重置）；覆盖：`useEvent` / `useEventOnce`
+  无 EffectScope、组件内未 provide、mount 后安装插件、非浏览器环境未开启 `isolate`、
+  非 app 形态安装插件、无效 manager（选项 / 参数）、无效 provide 值。
   警告不得改变运行时行为（不抛错、不自动清理）。
+- **入参兜底**：公开入口对非法 handler / manager / options / app 做静默兜底
+  （不注册、回退活跃实例或跳过安装），不得因未校验抛出原生 `TypeError`；
+  `isolate` 只认严格 `true`。改动边界时同步 `API.md` 的「入参兜底」。
 - **生产判断**：只用 `isProductionEnv()`。**禁止**写成
   `typeof process !== 'undefined' && process.env.NODE_ENV === 'production'`——打包器只替换
   `process.env.NODE_ENV` 字面量，不伪造 `process`，浏览器里整条表达式会退化成 false，
@@ -91,6 +95,7 @@
   `setActiveEventManager(createEventManager())`，否则用例互相串。
 - `event-manager.test.ts`：派发 / once / 卸载 / 错误隔离 / 边界 / 类型断言。
 - `event-bus.test.ts`：门面、EffectScope、组件卸载、多 app、isolate、插件 logger。
+- `input-validation.test.ts`：非法 options / handler / manager / app 的兜底与 dev 告警。
 - 新增 once/off/scope 相关逻辑时，必须同时覆盖「抛错」「提前 off」「重复注册」三种路径。
 
 ```bash

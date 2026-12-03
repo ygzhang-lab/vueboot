@@ -154,24 +154,183 @@ interface ResponseStep {
   spec: ResponseInterceptorSpec;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 只做布尔判断，不用类型谓词，避免把已声明类型的配置对象收窄成 Record */
+function isObjectLike(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 非负有限数；0 是合法值（例如 refreshTimeoutMs: 0 关闭超时定时器） */
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+
+/**
+ * 拦截器插槽支持：函数、函数数组、`{ onFulfilled, onRejected }` 对象。
+ * 非法条目必须在装配期以 TypeError 拒绝，不能等到请求 / 响应阶段才炸。
+ */
+function toSpecs<T extends RequestInterceptorSpec | ResponseInterceptorSpec>(
+  interceptor: unknown,
+  label: string,
+): T[] {
+  if (interceptor === undefined || interceptor === null) return [];
+  const list = Array.isArray(interceptor) ? interceptor : [interceptor];
+  return list.map((item, index) => {
+    if (typeof item === "function") {
+      return { onFulfilled: item } as T;
+    }
+    if (
+      isRecord(item) &&
+      (item.onFulfilled === undefined ||
+        typeof item.onFulfilled === "function") &&
+      (item.onRejected === undefined ||
+        typeof item.onRejected === "function")
+    ) {
+      return item as T;
+    }
+    throw new TypeError(
+      `[createHttp] ${label}[${index}] 必须是函数或 { onFulfilled, onRejected } 对象`,
+    );
+  });
+}
+
 function toRequestSpecs(
   interceptor: RequestInterceptor | RequestInterceptor[] | undefined,
+  label = "interceptors.request",
 ): RequestInterceptorSpec[] {
-  if (!interceptor) return [];
-  const list = Array.isArray(interceptor) ? interceptor : [interceptor];
-  return list.map((item) =>
-    typeof item === "function" ? { onFulfilled: item } : item,
-  );
+  return toSpecs<RequestInterceptorSpec>(interceptor, label);
 }
 
 function toResponseSpecs(
   interceptor: ResponseInterceptor | ResponseInterceptor[] | undefined,
+  label = "interceptors.response",
 ): ResponseInterceptorSpec[] {
-  if (!interceptor) return [];
-  const list = Array.isArray(interceptor) ? interceptor : [interceptor];
-  return list.map((item) =>
-    typeof item === "function" ? { onFulfilled: item } : item,
-  );
+  return toSpecs<ResponseInterceptorSpec>(interceptor, label);
+}
+
+function assertAxiosInstance(value: unknown, label: string): void {
+  const candidate = value as {
+    defaults?: unknown;
+    interceptors?: {
+      request?: { use?: unknown };
+      response?: { use?: unknown };
+    };
+  };
+  if (
+    (typeof value !== "function" && !isRecord(value)) ||
+    !isRecord(candidate.defaults) ||
+    typeof candidate.interceptors?.request?.use !== "function" ||
+    typeof candidate.interceptors?.response?.use !== "function"
+  ) {
+    throw new TypeError(
+      `[createHttp] ${label} 必须是 AxiosInstance（含 defaults 与 interceptors）`,
+    );
+  }
+}
+
+function assertStorageOptions(value: unknown): void {
+  const options = value as {
+    key?: unknown;
+    refreshKey?: unknown;
+    maxAgeMs?: unknown;
+    strategy?: unknown;
+    serializer?: unknown;
+  };
+  if (options.key !== undefined && typeof options.key !== "string") {
+    throw new TypeError("[createHttp] storage.key 必须是字符串");
+  }
+  if (
+    options.refreshKey !== undefined &&
+    typeof options.refreshKey !== "string"
+  ) {
+    throw new TypeError("[createHttp] storage.refreshKey 必须是字符串");
+  }
+  if (
+    options.maxAgeMs !== undefined &&
+    !isNonNegativeNumber(options.maxAgeMs)
+  ) {
+    throw new TypeError(
+      "[createHttp] storage.maxAgeMs 必须是非负有限数字",
+    );
+  }
+  if (
+    options.strategy !== undefined &&
+    options.strategy !== "same" &&
+    options.strategy !== "omit" &&
+    options.strategy !== "separate"
+  ) {
+    throw new TypeError(
+      '[createHttp] storage.strategy 只能是 "same" / "omit" / "separate"',
+    );
+  }
+  if (options.serializer !== undefined) {
+    const serializer = options.serializer as {
+      serialize?: unknown;
+      deserialize?: unknown;
+    };
+    if (
+      !isRecord(serializer) ||
+      typeof serializer.serialize !== "function" ||
+      typeof serializer.deserialize !== "function"
+    ) {
+      throw new TypeError(
+        "[createHttp] storage.serializer 必须实现 serialize / deserialize",
+      );
+    }
+  }
+}
+
+function assertApiKeyOptions(value: unknown): void {
+  const options = value as {
+    getApiKey?: unknown;
+    transport?: unknown;
+    headerName?: unknown;
+    authorizationScheme?: unknown;
+  };
+  if (!isRecord(value) || typeof options.getApiKey !== "function") {
+    throw new TypeError("[createHttp] apiKey.getApiKey 必须是函数");
+  }
+  if (
+    options.transport !== undefined &&
+    options.transport !== "header" &&
+    options.transport !== "authorization"
+  ) {
+    throw new TypeError(
+      '[createHttp] apiKey.transport 只能是 "header" 或 "authorization"',
+    );
+  }
+  if (
+    options.headerName !== undefined &&
+    (typeof options.headerName !== "string" || !options.headerName)
+  ) {
+    throw new TypeError("[createHttp] apiKey.headerName 必须是非空字符串");
+  }
+  if (
+    options.authorizationScheme !== undefined &&
+    typeof options.authorizationScheme !== "string"
+  ) {
+    throw new TypeError("[createHttp] apiKey.authorizationScheme 必须是字符串");
+  }
+}
+
+function assertLogger(value: unknown): void {
+  const logger = value as Record<string, unknown>;
+  if (
+    !isRecord(value) ||
+    typeof logger.debug !== "function" ||
+    typeof logger.info !== "function" ||
+    typeof logger.warn !== "function" ||
+    typeof logger.error !== "function" ||
+    (logger.child !== undefined && typeof logger.child !== "function")
+  ) {
+    throw new TypeError(
+      "[createHttp] logger 必须实现 debug / info / warn / error（child 可选且必须是函数）",
+    );
+  }
 }
 
 function childLogger(
@@ -185,6 +344,96 @@ function childLogger(
 export function createHttp(
   options: CreateHttpOptions,
 ): HttpClient {
+  // 公共入口在实现前校验入参：JS 调用方传 null / 非对象时给出明确 TypeError，
+  // 而不是在读取 options.storage 时抛出难以定位的原生 TypeError。
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("[createHttp] options 必须是对象");
+  }
+  if (options.baseURL !== undefined && typeof options.baseURL !== "string") {
+    throw new TypeError("[createHttp] baseURL 必须是字符串");
+  }
+  if (options.timeout !== undefined && !isNonNegativeNumber(options.timeout)) {
+    throw new TypeError("[createHttp] timeout 必须是非负有限数字");
+  }
+  for (const key of [
+    "refreshBeforeExpirationMs",
+    "refreshTimeoutMs",
+    "refreshCooldownMs",
+    "proactiveCooldownMs",
+  ] as const) {
+    if (options[key] !== undefined && !isNonNegativeNumber(options[key])) {
+      throw new TypeError(`[createHttp] ${key} 必须是非负有限数字`);
+    }
+  }
+  for (const key of [
+    "withCredentials",
+    "cookieMode",
+    "jwt",
+    "allowCrossOriginAuth",
+    "retryOnUnauthorized",
+  ] as const) {
+    if (options[key] !== undefined && typeof options[key] !== "boolean") {
+      throw new TypeError(`[createHttp] ${key} 必须是布尔值`);
+    }
+  }
+  if (options.headers !== undefined && !isObjectLike(options.headers)) {
+    throw new TypeError("[createHttp] headers 必须是对象");
+  }
+  if (options.instance !== undefined) {
+    assertAxiosInstance(options.instance, "instance");
+  }
+  if (options.refreshInstance !== undefined) {
+    assertAxiosInstance(options.refreshInstance, "refreshInstance");
+  }
+  if (options.adapter !== undefined && typeof options.adapter !== "function") {
+    throw new TypeError("[createHttp] adapter 必须是函数");
+  }
+  if (options.refresh !== undefined && typeof options.refresh !== "function") {
+    throw new TypeError("[createHttp] refresh 必须是函数");
+  }
+  if (
+    options.refreshWhen !== undefined &&
+    typeof options.refreshWhen !== "function"
+  ) {
+    throw new TypeError("[createHttp] refreshWhen 必须是函数");
+  }
+  if (options.apiKey !== undefined) assertApiKeyOptions(options.apiKey);
+  if (options.logger !== undefined) assertLogger(options.logger);
+  if (options.interceptors !== undefined) {
+    if (!isObjectLike(options.interceptors)) {
+      throw new TypeError("[createHttp] interceptors 必须是对象");
+    }
+    const { request, response } = options.interceptors;
+    if (request !== undefined && !isObjectLike(request)) {
+      throw new TypeError("[createHttp] interceptors.request 必须是对象");
+    }
+    if (response !== undefined && !isObjectLike(response)) {
+      throw new TypeError("[createHttp] interceptors.response 必须是对象");
+    }
+  }
+  if (options.refreshInterceptors !== undefined) {
+    if (!isObjectLike(options.refreshInterceptors)) {
+      throw new TypeError("[createHttp] refreshInterceptors 必须是对象");
+    }
+    const { response } = options.refreshInterceptors;
+    if (response !== undefined && !isObjectLike(response)) {
+      throw new TypeError(
+        "[createHttp] refreshInterceptors.response 必须是对象",
+      );
+    }
+  }
+  if (options.unwrap !== undefined && !isObjectLike(options.unwrap)) {
+    throw new TypeError("[createHttp] unwrap 必须是对象");
+  }
+  if (options.storage !== undefined && options.storage !== false) {
+    if (!isObjectLike(options.storage)) {
+      throw new TypeError(
+        "[createHttp] storage 必须是 false 或配置对象",
+      );
+    }
+    assertStorageOptions(options.storage);
+  }
+
   const storageOptions =
     options.storage === false ? null : (options.storage ?? {});
   const strategy = storageOptions?.strategy ?? "same";
@@ -258,12 +507,16 @@ export function createHttp(
     });
   }
 
-  for (const spec of toRequestSpecs(options.refreshInterceptors?.request)) {
+  for (const spec of toRequestSpecs(
+    options.refreshInterceptors?.request,
+    "refreshInterceptors.request",
+  )) {
     refreshRequestSteps.push({ name: "business:refreshRequest", spec });
   }
 
   for (const spec of toResponseSpecs(
     options.refreshInterceptors?.response?.beforeUnwrap,
+    "refreshInterceptors.response.beforeUnwrap",
   )) {
     refreshResponseSteps.push({ name: "business:beforeUnwrap", spec });
   }
@@ -285,6 +538,7 @@ export function createHttp(
 
   for (const spec of toResponseSpecs(
     options.refreshInterceptors?.response?.afterSettled,
+    "refreshInterceptors.response.afterSettled",
   )) {
     refreshResponseSteps.push({ name: "business:afterSettled", spec });
   }
@@ -356,6 +610,7 @@ export function createHttp(
 
   for (const spec of toRequestSpecs(
     options.interceptors?.request?.beforeAuth,
+    "interceptors.request.beforeAuth",
   )) {
     requestSteps.push({ name: "business:beforeAuth", spec });
   }
@@ -387,12 +642,14 @@ export function createHttp(
 
   for (const spec of toRequestSpecs(
     options.interceptors?.request?.afterAuth,
+    "interceptors.request.afterAuth",
   )) {
     requestSteps.push({ name: "business:afterAuth", spec });
   }
 
   for (const spec of toResponseSpecs(
     options.interceptors?.response?.beforeUnwrap,
+    "interceptors.response.beforeUnwrap",
   )) {
     responseSteps.push({ name: "business:beforeUnwrap", spec });
   }
@@ -426,6 +683,7 @@ export function createHttp(
 
   for (const spec of toResponseSpecs(
     options.interceptors?.response?.afterSettled,
+    "interceptors.response.afterSettled",
   )) {
     responseSteps.push({ name: "business:afterSettled", spec });
   }

@@ -21,4 +21,12 @@ describe("fileExtToMime", () => {
     expect(fileExtToMime(".")).toBe("");
     expect(fileExtToMime(null as unknown as string)).toBe("");
   });
+
+  it("非字符串（Symbol / 数字 / 对象）返回空串，不抛错", () => {
+    const values: unknown[] = [Symbol("ext"), 123, {}, [], Object.create(null)];
+    for (const value of values) {
+      expect(() => fileExtToMime(value as string)).not.toThrow();
+      expect(fileExtToMime(value as string)).toBe("");
+    }
+  });
 });

@@ -57,4 +57,36 @@ describe("toBool", () => {
   it("无原型对象不会因为没有 valueOf 而抛错", () => {
     expect(toBool(Object.create(null))).toBe(true);
   });
+
+  it("valueOf 访问或调用抛错时按普通对象返回 true", () => {
+    const getterThrows = Object.defineProperty({}, "valueOf", {
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    const callThrows = {
+      valueOf() {
+        throw new Error("call boom");
+      },
+    };
+    expect(() => toBool(getterThrows)).not.toThrow();
+    expect(toBool(getterThrows)).toBe(true);
+    expect(() => toBool(callThrows)).not.toThrow();
+    expect(toBool(callThrows)).toBe(true);
+  });
+
+  it("trueStrings / falseStrings 非数组时回退默认列表", () => {
+    expect(toBool("no", null as unknown as string[])).toBe(false);
+    expect(toBool("yes", undefined, null as unknown as string[])).toBe(true);
+    expect(toBool("0", Symbol("list") as unknown as string[])).toBe(false);
+  });
+
+  it("valueOf 返回原始值时继续递归转换", () => {
+    expect(toBool({ valueOf: () => 0 })).toBe(false);
+    expect(toBool({ valueOf: () => "false" })).toBe(false);
+    expect(toBool({ valueOf: () => "yes" })).toBe(true);
+    // 返回对象（或自身）时不递归，按普通对象处理
+    const self = { valueOf: () => self };
+    expect(toBool(self)).toBe(true);
+  });
 });

@@ -157,6 +157,31 @@ describe("isChinaIdCard", () => {
   });
 });
 
+describe("极端对象入参", () => {
+  function revokedProxy(): object {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    return proxy;
+  }
+
+  it("isEmpty / isPlainObject 对已撤销的 Proxy 返回 false，不抛错", () => {
+    const proxy = revokedProxy();
+    expect(() => isEmpty(proxy)).not.toThrow();
+    expect(isEmpty(proxy)).toBe(false);
+    expect(() => isPlainObject(proxy)).not.toThrow();
+    expect(isPlainObject(proxy)).toBe(false);
+  });
+
+  it("其余判断函数对 Symbol 等 unknown 入参只返回 false", () => {
+    expect(isNumeric(Symbol("n"))).toBe(false);
+    expect(isEmail(Symbol("e"))).toBe(false);
+    expect(isHttpUrl(Symbol("u"))).toBe(false);
+    expect(isChinaMobile(Symbol("m"))).toBe(false);
+    expect(isChinaIdCard(Symbol("i"))).toBe(false);
+    expect(isChinaUSCC(Symbol("c"))).toBe(false);
+  });
+});
+
 describe("isChinaUSCC", () => {
   it("接受校验码正确的 18 位统一社会信用代码", () => {
     expect(isChinaUSCC("91350100M000100Y43")).toBe(true);

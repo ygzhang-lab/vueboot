@@ -1,5 +1,12 @@
 # @vueboot/http
 
+## 0.4.2
+
+### Patch Changes
+
+- 新增请求级 `allowCrossOriginAuth`：可对单个请求放行跨域绝对 URL 的 JWT / API Key 注入与 401 刷新；
+  请求级优先于实例级 `allowCrossOriginAuth`，显式 `false` 可收紧实例级放行。
+
 ## 0.4.1
 
 No changes in this release.

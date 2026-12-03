@@ -1,7 +1,7 @@
 {
   "name": "@vueboot/helper",
   "version": "0.4.2",
-  "description": "零依赖工具包：验证 / 字符串 / 数字 / 对象 / 函数 / 转换 / 文件工具，支持 Tree-shaking",
+  "description": "零依赖工具包：验证 / 字符串 / 数字 / 对象 / 函数 / 转换 / 文件 / 颜色工具，支持 Tree-shaking",
   "keywords": [
     "typescript",
     "helper",
@@ -14,6 +14,8 @@
     "object",
     "deep-clone",
     "debounce",
+    "color",
+    "oklch",
     "tree-shaking",
     "zero-dependency"
   ],

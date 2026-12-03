@@ -1,6 +1,6 @@
 # AGENTS.md — @vueboot/helper
 
-零依赖工具包：验证 / 字符串 / 数字 / 格式化 / 随机 / 对象 / 函数 / 转换 / 文件。先读 [`README.md`](README.md)；本文件列不变量与扩展规则。
+零依赖工具包：验证 / 字符串 / 数字 / 格式化 / 随机 / 对象 / 函数 / 转换 / 文件 / 颜色。先读 [`README.md`](README.md)；本文件列不变量与扩展规则。
 
 ## 文件职责
 
@@ -14,6 +14,7 @@
 - `function.ts`：`debounce` / `throttle`；`normalizeDelay` 为内部函数。
 - `convert.ts`：`toBool`。
 - `file.ts`：`fileExtToMime` 与内部 MIME 映射表。
+- `color.ts`：颜色解析、OKLCH 转换、亮度 / 饱和度 / 通道调整、WCAG 对比度与 CIEDE2000 色差；`isRGB` / `isOklch` / `clampOklchToSrgb` 为内部函数。
 - `index.ts`：**唯一公共入口**，用 `export *` 汇总全部模块；包入口就是 `@vueboot/helper`，没有子路径导出。
 
 ## 不可破坏的契约
@@ -52,12 +53,17 @@
 - **`randomFloat`**：边界必须是有限数字，`min > max` 抛错，`max - min` 不得溢出；按 `precision` 四舍五入后必须 clamp 回 `[min, max]`，保证不越界。
 - **随机源**：统一走 `createRandomSource`：优先 `globalThis.crypto.getRandomValues` + 拒绝采样（区间 > 2^32 时组合两个 uint32 得 53 位随机值），不可用时退回 `Math.random`（非密码学安全）。不得改成可复现的伪随机或去掉拒绝采样。
 - **`fileExtToMime`**：扩展名 trim、小写、去掉一个前导点；未收录返回空串；不读取文件内容。
+- **颜色工具（`color.ts`）**：纯函数、零依赖；所有导出函数对非法入参做运行时兜底，
+  不抛错（字符串入口用 `fallback`，对象转换用同类型 `fallback`，评估函数用 `fallback` 或 `null`）。
+  输入只支持 HEX 与 `rgb()` / `rgba()`；alpha 一律忽略，输出 6 位小写 HEX。
+  调整后超出 sRGB 时必须按 CSS Color 4 local MINDE（ΔEOK ≤ 0.02）保持 L/H 收缩 C，
+  不得退回逐通道硬钳制；`getLightness` 返回 OKLab L，不是 WCAG 相对亮度。
 
 以上语义已在 `API.md` 与测试中固化，改动即破坏契约，必须同步三份文档。
 
 ## 扩展指引
 
-- 新函数放进对应模块（断言 / 验证 / 字符串 / 数字 / 格式化 / 随机 / 对象 / 函数 / 转换 / 文件），在 `index.ts` 保持 `export *` 即可自动导出；不新增子路径入口。
+- 新函数放进对应模块（断言 / 验证 / 字符串 / 数字 / 格式化 / 随机 / 对象 / 函数 / 转换 / 文件 / 颜色），在 `index.ts` 保持 `export *` 即可自动导出；不新增子路径入口。
 - 同步文档：`API.md` 概览表与逐函数小节（签名、参数、返回值、边界、示例，并标注引入版本 —— 新增接口标**当前发布的版本**），`README.md` 的分类列表 / 快速开始 / FAQ 示例，必要时更新本文件。
 - 文档必须与 `src` 的 JSDoc 和实际行为一致；描述「一句话规则 + 指向 `API.md`」，不要在 README 堆实现细节表格。
 - 不得为了「方便」新增第三方依赖、跨包 import 或平台判断；新增可选参数要能说清边界并补测试。
@@ -77,6 +83,7 @@
 | `helper-function.test.ts`   | `debounce` 重新计时与延迟边界、`throttle` 首调立即 / 尾调合并、`this` 与参数透传（fake timers）                  |
 | `helper-convert.test.ts`    | `toBool` 的原始值、字符串列表优先序、自定义列表与包装对象                                                        |
 | `helper-file.test.ts`       | MIME 映射、大小写 / 空白 / 前导点归一化、未收录扩展名                                                            |
+| `helper-color.test.ts`      | HEX / rgb 解析边界、OKLCH 参考值与往返、调整语义、local MINDE、WCAG 对比度、CIEDE2000、入参兜底与入口导出         |
 
 新增函数至少覆盖：正常值、边界值（空串 / 0 / 区间端点 / 超长）、非法输入（类型不符、非法参数抛错）。
 

@@ -13,6 +13,7 @@
  * - `function.ts` 防抖与节流
  * - `convert.ts` 布尔转换
  * - `file.ts` 扩展名到 MIME 类型
+ * - `color.ts` 颜色解析、OKLCH 转换、调整、对比度与色差
  */
 export * from "./assert";
 export * from "./validation";
@@ -24,3 +25,4 @@ export * from "./random";
 export * from "./function";
 export * from "./convert";
 export * from "./file";
+export * from "./color";

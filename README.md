@@ -15,7 +15,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
   - [@vueboot/event — Vue3 类型安全的事件总线](packages/event/README.md)
   - [@vueboot/composables — Vue3 主题 / 方向 / User-Agent 解析响应式状态](packages/composables/README.md)
   - [@vueboot/mapper — JSON/纯粹对象数据 Mapper 取值与实体映射工具](packages/mapper/README.md)
-  - [@vueboot/helper — 验证 / 字符串 / 数字 / 对象等通用工具函数](packages/helper/README.md)
+  - [@vueboot/helper — 验证 / 字符串 / 数字 / 对象 / 颜色等通用工具函数](packages/helper/README.md)
 - [示例项目](#示例项目)
 - [设计原则](#设计原则)
 - [开发](#开发)
@@ -45,7 +45,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 | `@vueboot/composables/environment`                       | 主题 / 横竖屏 / 视口状态的窄入口                                      | `vue`     | 从子路径导入          | 支持         |
 | `@vueboot/composables/use-user-agent`                    | UA 响应式状态的窄入口                                                 | `vue`     | 从子路径导入          | 支持         |
 | [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无        | 可独立用于 Node / SSR | 支持         |
-| [`@vueboot/helper`](packages/helper/README.md)           | 零依赖验证 / 字符串 / 数字 / 对象等工具函数                           | 无        | 可独立用于 Node / SSR | 支持         |
+| [`@vueboot/helper`](packages/helper/README.md)           | 零依赖验证 / 字符串 / 数字 / 对象 / 颜色等工具函数                    | 无        | 可独立用于 Node / SSR | 支持         |
 
 五个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
 
@@ -174,7 +174,7 @@ rangeClamp(120, 0, 100); // 100
 | `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/API.md)             |
 | `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器，并附无 Vue 依赖的纯函数入口。                                                                          | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
 | `@vueboot/mapper`      | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                                     | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md)           |
-| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换与 MIME 映射。 | [用法](packages/helper/README.md) · [API](packages/helper/API.md)           |
+| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/API.md)           |
 
 ## 示例项目
 
@@ -215,9 +215,9 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
 | [`@vueboot/composables`](packages/composables/README.md) | 96.90% | 93.44% | 98.45% | 97.91% |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 98.85% | 96.67% | 98.73% | 99.56% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 98.85% | 96.66% | 98.73% | 99.56% |
 | [`@vueboot/event`](packages/event/README.md) | 98.55% | 93.06% | 100% | 99.20% |
-| [`@vueboot/helper`](packages/helper/README.md) | 97.52% | 95.18% | 100% | 98.83% |
+| [`@vueboot/helper`](packages/helper/README.md) | 97.88% | 95.66% | 100% | 99.3% |
 | [`@vueboot/http`](packages/http/README.md) | 96.89% | 91.92% | 97.95% | 97.88% |
 | **全部** | **97.32%** | **93.49%** | **98.68%** | **98.32%** |
 

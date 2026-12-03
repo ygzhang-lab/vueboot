@@ -59,6 +59,7 @@ const search = debounce((keyword: string) => fetch(`/api?q=${keyword}`), 300);
 | 函数   | `debounce` / `throttle`                                                                                                             |
 | 转换   | `toBool`                                                                                                                            |
 | 文件   | `fileExtToMime`                                                                                                                     |
+| 颜色   | `parseColor` / `isValidColor` / `colorToRgb` / `colorToHex` / `rgbToHex` / `rgbToOklch` / `oklchToRgb` / `adjustLightness` / `adjustSaturation` / `adjustRed` / `adjustGreen` / `adjustBlue` / `getLightness` / `invertColor` / `getContrastRatio` / `getDeltaE` |
 
 完整签名、边界与错误形状见 [API.md](./API.md)。
 
@@ -219,6 +220,31 @@ fileExtToMime(".PNG"); // "image/png"
 
 `debounce` / `throttle` 返回带内部状态的闭包，但模块求值本身没有副作用；`toBool` 可用第二、第三个参数自定义 true / false 字符串列表。
 
+### 颜色解析与调整
+
+自 `0.5.0` 起新增一组零依赖颜色工具，跨包独立可用：
+
+```ts
+import {
+  colorToHex,
+  adjustLightness,
+  getContrastRatio,
+  getDeltaE,
+} from "@vueboot/helper";
+
+colorToHex("rgb(255, 0, 0)"); // "#ff0000"
+adjustLightness("#ff0000", 50); // "#ffa191"
+getContrastRatio("#777777", "#ffffff"); // ≈ 4.478
+getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
+```
+
+- 支持 HEX（3/4/6/8 位）与 `rgb()` / `rgba()`，不支持命名色与 `hsl()`；
+- alpha 一律忽略，输出 6 位小写 HEX；
+- 所有函数对非法入参静默兜底，不抛错：可传 `fallback`，例如 `adjustLightness("oops", 20, "#123456")`；
+- 亮度 / 饱和度在 OKLCH 中调整，超出 sRGB 色域时按 CSS Color 4 的 local MINDE 收缩色度。
+
+完整签名与边界见 [API.md](./API.md#颜色函数050-新增)。
+
 ## FAQ
 
 **`isEmpty` 为什么把空白字符串 / `0` / `false` 当非空？**
@@ -242,6 +268,12 @@ fileExtToMime(".PNG"); // "image/png"
 **tree-shaking 如何生效？**
 `package.json` 声明 `"sideEffects": false`，源码全部具名导出且模块求值无副作用。按名字导入（如 `import { isEmpty } from "@vueboot/helper"`）即可只保留用到的函数；`import * as helper` 会削弱这一点。
 
+**颜色工具支持 `hsl()` 或命名色吗？alpha 去哪了？**
+不支持，只认 HEX 与 `rgb()` / `rgba()`；alpha 会被忽略，所有调整与格式化都输出 6 位 HEX。需要 alpha 或其它格式时，请在应用层先转换。
+
+**`getLightness` 为什么 `#808080` 是 60 而不是 50？**
+它返回 OKLab 的感知亮度（L × 100），不是 HSL 的 L，也不是 WCAG 相对亮度。`#808080` 的 OKLab L 约为 0.60；做对比度合规请用 `getContrastRatio`。
+
 ## 与业务层的边界
 
 本包只做通用的判断、转换与组合，不提供本地化文案、表单框架集成、请求封装、日志或状态管理，也不导出 Vue 组件 / composable。
@@ -254,7 +286,7 @@ fileExtToMime(".PNG"); // "image/png"
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 97.52% | 95.18% | 100% | 98.83% |
+| 97.88% | 95.66% | 100% | 99.3% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

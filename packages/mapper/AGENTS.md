@@ -9,7 +9,7 @@
 - `field.ts`：字段描述符与基础类型 core（内部实现）。
 - `schema.ts`：字段表解析、错误聚合、`Schema`。
 - `types.ts`：公共类型、选项常量、`MapperError`。
-- `index.ts`：`Mapper` 入口与公共导出；包入口是 `@vueboot/mapper`（`src/mapper/index.ts`）。
+- `index.ts`：`Mapper` 入口与公共导出；包入口是 `@vueboot/mapper`。
 
 ## 不可破坏的契约
 

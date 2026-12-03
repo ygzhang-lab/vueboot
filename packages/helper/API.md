@@ -8,9 +8,9 @@
 
 ## 版本约定
 
-本文件中的全部接口都自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本，其后只有补丁级变更，接口签名不变。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
-表格的「版本」列即接口引入版本；本文件所有函数的版本均为 `0.4.0`。
+表格的「版本」列即接口引入版本。
 
 ## 概览
 
@@ -58,8 +58,9 @@
 | `throttle`          | `throttle(fn, delay?): (...args) => void`                      | `function` | 节流                                 | 0.4.0 |
 | `toBool`            | `toBool(value, trueStrings?, falseStrings?): boolean`          | `boolean`  | 任意值转布尔                         | 0.4.0 |
 | `fileExtToMime`     | `fileExtToMime(ext: string): string`                           | `string`   | 扩展名转 MIME                        | 0.4.0 |
+| 颜色函数            | 见[颜色函数](#颜色函数050-新增)章节（16 个）                   | —          | 解析、转换、调整、对比度与色差       | 0.5.0 |
 
-全部函数都是命名导出，来自 `src/assert.ts` / `src/validation.ts` / `src/string.ts` / `src/number.ts` / `src/format.ts` / `src/random.ts` / `src/object.ts` / `src/function.ts` / `src/convert.ts` / `src/file.ts`，由 `src/index.ts` 汇总。
+全部函数都是命名导出，来自 `src/assert.ts` / `src/validation.ts` / `src/string.ts` / `src/number.ts` / `src/format.ts` / `src/random.ts` / `src/object.ts` / `src/function.ts` / `src/convert.ts` / `src/file.ts` / `src/color.ts`，由 `src/index.ts` 汇总。
 
 ## 断言函数
 
@@ -908,6 +909,89 @@ fileExtToMime(".PNG"); // "image/png"
 fileExtToMime("unknown"); // ""
 fileExtToMime(""); // ""
 ```
+
+## 颜色函数（0.5.0 新增）
+
+零依赖纯函数，来自 `src/color.ts`。所有函数对非法入参做运行时兜底，不抛错。
+
+```ts
+import {
+  parseColor,
+  isValidColor,
+  colorToRgb,
+  colorToHex,
+  rgbToHex,
+  rgbToOklch,
+  oklchToRgb,
+  adjustLightness,
+  adjustSaturation,
+  adjustRed,
+  adjustGreen,
+  adjustBlue,
+  getLightness,
+  invertColor,
+  getContrastRatio,
+  getDeltaE,
+  type RGB,
+  type Oklch,
+  type ColorFallback,
+} from "@vueboot/helper";
+```
+
+### 通用约定
+
+| 项目       | 规则                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| 输入格式   | HEX（3/4/6/8 位，可省略 `#`）、`rgb()` / `rgba()`（0-255 或百分比，逗号/空格/斜杠分隔；通道须为完整 CSS 数字，支持小数与指数） |
+| 不支持     | 命名色、`hsl()`、`transparent`、`color()`；`12px` / `0x10` 等带单位或十六进制写法也视为非法        |
+| alpha      | 全部忽略，输出不保留 alpha                                                                       |
+| RGB 对象   | `{ r, g, b }`，公开接口通道 0-255                                                                |
+| OKLCH 对象 | `{ l, c, h }`，L/C 为 0-1 量级，H 0-360                                                          |
+| 非法入参   | 不抛错：字符串入口使用 `fallback`，对象转换使用同类型 `fallback`，评估函数使用 `fallback` 或 `null` |
+| fallback   | 自身非法时回退到该函数的默认值（黑色 / `#000000` / `null`）                                       |
+
+### 解析与格式化
+
+| 函数           | 签名                                                  | 说明                                   | 版本  |
+| -------------- | ----------------------------------------------------- | -------------------------------------- | ----- |
+| `parseColor`   | `(input: unknown) => RGB \| null`                     | 解析为内部 0-1 RGB；失败返回 `null`    | 0.5.0 |
+| `isValidColor` | `(color: unknown) => boolean`                         | 等价 `parseColor(color) !== null`      | 0.5.0 |
+| `colorToRgb`   | `(color: string, fallback?: ColorFallback) => RGB`    | 颜色字符串 → 0-255 RGB；默认黑色       | 0.5.0 |
+| `colorToHex`   | `(color: string, fallback?: ColorFallback) => string` | 颜色字符串 → `#rrggbb`；默认 `#000000` | 0.5.0 |
+| `rgbToHex`     | `(rgb: RGB, fallback?: ColorFallback) => string`      | RGB 对象 → `#rrggbb`；默认 `#000000`   | 0.5.0 |
+
+`ColorFallback = RGB | string`，对象按 0-255 解释。
+
+### 色彩空间转换
+
+| 函数         | 签名                                              | 说明                                          | 版本  |
+| ------------ | ------------------------------------------------- | --------------------------------------------- | ----- |
+| `rgbToOklch` | `(rgb: RGB, fallback?: Oklch) => Oklch`           | sRGB → OKLCH；默认黑色 `{ l: 0, c: 0, h: 0 }` | 0.5.0 |
+| `oklchToRgb` | `(oklch: Oklch, fallback?: ColorFallback) => RGB` | OKLCH → sRGB，输出钳制到 [0,1]；默认黑色      | 0.5.0 |
+
+### 调整
+
+| 函数                                       | 签名                                   | 说明                                              | 版本  |
+| ------------------------------------------ | -------------------------------------- | ------------------------------------------------- | ----- |
+| `adjustLightness`                          | `(color, amount, fallback?) => string` | OKLCH L；`amount` -100~100，向纯黑/纯白推进的比例 | 0.5.0 |
+| `adjustSaturation`                         | `(color, amount, fallback?) => string` | OKLCH C；增色向 0.4 剩余空间逼近，减色线性归零    | 0.5.0 |
+| `adjustRed` / `adjustGreen` / `adjustBlue` | `(color, amount, fallback?) => string` | 单通道；`+100` → 255，`-100` → 0                  | 0.5.0 |
+
+- `amount` 超出范围按 ±100 处理；`NaN` / `Infinity` 视为 0（保持原色）。
+- 灰色（C < 1e-3）增饱和返回原色，不凭空着色。
+- 调整后超出 sRGB 色域时按 CSS Color 4 local MINDE（ΔEOK ≤ 0.02）收缩 C，保持 L/H。
+- 返回 6 位小写 HEX，alpha 丢弃。
+
+### 读取与评估
+
+| 函数               | 签名                                                  | 说明                                                         | 版本  |
+| ------------------ | ----------------------------------------------------- | ------------------------------------------------------------ | ----- |
+| `getLightness`     | `(color: string, fallback?: number) => number`        | OKLab L × 100；`#808080` 约 60，不是 WCAG 相对亮度           | 0.5.0 |
+| `invertColor`      | `(color: string, fallback?: ColorFallback) => string` | 逐通道取补；不支持部分反色权重                               | 0.5.0 |
+| `getContrastRatio` | `(a, b, fallback?: number \| null) => number \| null` | WCAG 2.x 对比度 1~21；非法输入返回 `fallback`（默认 `null`） | 0.5.0 |
+| `getDeltaE`        | `(a, b, fallback?: number \| null) => number \| null` | CIEDE2000 ΔE00；非法输入返回 `fallback`（默认 `null`）       | 0.5.0 |
+
+`fallback` 传 `NaN` / `Infinity` 时，`getContrastRatio` / `getDeltaE` 仍返回 `null`。
 
 ## 错误
 

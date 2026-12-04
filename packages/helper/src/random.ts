@@ -7,7 +7,6 @@
  */
 
 import { assertPrecision } from "./assert";
-import { toRound } from "./number";
 
 /** 2^32，单个 uint32 的取值个数。 */
 const UINT32_RANGE = 0x100000000;
@@ -73,9 +72,9 @@ function createRandomSource(): RandomSource {
  * `chars` 中等概率抽取。字符集默认包含大小写字母与数字。
  *
  * @param length 生成长度，必须是正整数，默认 16
- * @param chars 可选字符集，至少 2 个字符
+ * @param chars 可选字符集，至少 2 个 Unicode 字符（按码点计）
  * @returns 随机字符串
- * @throws {RangeError} `length` 不是正整数，或 `chars` 少于 2 个字符
+ * @throws {RangeError} `length` 不是正整数，或 `chars` 少于 2 个码点
  * @throws {TypeError} `chars` 不是字符串
  *
  * @example
@@ -92,17 +91,20 @@ export function randomString(
   if (typeof chars !== "string") {
     throw new TypeError("[helper] randomString: chars 必须是字符串");
   }
-  if (chars.length < 2) {
+  // 按 Unicode 码点切分，避免从代理对中间取到半个字符
+  const charsArray = Array.from(chars);
+  if (charsArray.length < 2) {
     throw new RangeError("[helper] randomString: chars 至少需要 2 个字符");
   }
 
   const source = createRandomSource();
   // 首字符跳过 ASCII 数字；字符集全是数字时保持原字符集
-  const firstChars = chars.replace(/[0-9]/g, "") || chars;
+  const firstChars = charsArray.filter((char) => !/[0-9]/.test(char));
+  const firstPool = firstChars.length > 0 ? firstChars : charsArray;
 
-  let result = firstChars[source.index(firstChars.length)]!;
+  let result = firstPool[source.index(firstPool.length)]!;
   for (let index = 1; index < length; index += 1) {
-    result += chars[source.index(chars.length)];
+    result += charsArray[source.index(charsArray.length)];
   }
   return result;
 }
@@ -174,7 +176,8 @@ export function randomInt(min: number, max: number): number {
  * @param max 上界（包含，舍入后可能取到）
  * @param precision 小数位数，必须是 `0..100` 的整数，默认 2
  * @returns `[min, max]` 内的随机浮点数
- * @throws {RangeError} 边界不是有限数字、`min > max`、区间过大或精度非法
+ * @throws {RangeError} 边界不是有限数字、`min > max`、区间过大，或 `precision` 不在 `0..100`
+ * @throws {TypeError} `precision` 不是数字
  *
  * @example
  * randomFloat(0, 1); // 例如 0.42
@@ -196,6 +199,10 @@ export function randomFloat(min: number, max: number, precision = 2): number {
   }
 
   const value = min + createRandomSource().fraction() * span;
+  // 不使用 toRound：它的安全整数钳制会把大范围内的值截成 MAX_SAFE_INTEGER，
+  // 导致结果被 clamp 回边界、失去随机性。这里只做展示所需的精度舍入。
+  const factor = 10 ** precision;
+  const rounded = Math.round(value * factor) / factor;
   // 四舍五入后可能越过边界，限制回闭区间
-  return Math.min(Math.max(toRound(value, precision), min), max);
+  return Math.min(Math.max(rounded, min), max);
 }

@@ -50,9 +50,9 @@ const search = debounce((keyword: string) => fetch(`/api?q=${keyword}`), 300);
 | 分类   | 函数                                                                                                                                |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | 断言   | `assertString` / `assertNumber` / `assertRangeNumber` / `assertPrecision` / `assertArray` / `assertRecord` / `assertRecordArray`     |
-| 验证   | `isEmpty` / `isNumeric` / `isPlainObject` / `isEmail` / `isHttpUrl` / `isChinaMobile` / `isChinaIdCard` / `isChinaUSCC`             |
+| 验证   | `isEmpty` / `isNumeric` / `isHex` / `isPlainObject` / `isEmail` / `isHttpUrl` / `isChinaMobile` / `isChinaIdCard` / `isChinaUSCC` |
 | 字符串 | `capitalize` / `camelCase` / `pascalCase` / `kebabCase` / `snakeCase` / `cutString` / `cleanString` / `stripHtml` / `maskSensitive` |
-| 数字   | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed` / `toInteger`                                                |
+| 数字   | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed` / `toInteger` / `parseInteger`                               |
 | 格式化 | `formatMoney` / `formatMoneyUpper` / `formatBytes` / `formatKW`                                                                     |
 | 随机   | `randomString` / `randomInteger` / `randomInt` / `randomFloat`                                                                      |
 | 对象   | `deepClone` / `deepMerge`                                                                                                           |
@@ -156,6 +156,7 @@ import {
   toCeil,
   toFixed,
   toInteger,
+  parseInteger,
 } from "@vueboot/helper";
 
 rangeClamp(120, 0, 100); // 100
@@ -166,6 +167,8 @@ toCeil(1.231, 2); // 1.24
 toFixed(1.2, 2); // "1.20"
 toInteger(1.9); // 1 —— 默认向零截断
 toInteger(1.5, "round"); // 2
+parseInteger("0x1A", 16); // 26 —— 解析十六进制整数
+parseInteger("1.9"); // 0 —— 只解析整数形式
 ```
 
 `rangeClamp` / `inRange` 的 `min > max` 会抛 `RangeError`；`toRound` / `toFloor` / `toCeil` 接受数字或数字字符串，非法值统一返回 `0`，结果超出安全整数时按方向返回最大 / 最小值；精度必须是 `0..100` 的整数。`toInteger` 接受数字或数字字符串，非数字 / `NaN` / `±Infinity` 返回 `0`，超出安全整数时按方向返回最大 / 最小值，不抛错。
@@ -308,7 +311,7 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.44% | 97.2% | 100% | 99.5% |
+| 98.34% | 97.06% | 100% | 99.45% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

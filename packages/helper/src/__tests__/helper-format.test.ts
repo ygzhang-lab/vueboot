@@ -24,6 +24,12 @@ describe("formatMoney", () => {
     expect(formatMoney("abc")).toBe("￥0.00元");
     expect(formatMoney(Number.NaN)).toBe("￥0.00元");
   });
+
+  it("舍入到 0 的负数不带负号", () => {
+    expect(formatMoney(-0.004)).toBe("￥0.00元");
+    expect(formatMoney(-0.001, "", "")).toBe("0.00");
+    expect(formatMoney(-0.005)).toBe("￥-0.01元");
+  });
 });
 
 describe("非法入参兜底", () => {
@@ -84,6 +90,9 @@ describe("formatMoneyUpper", () => {
     expect(formatMoneyUpper(Number.NaN)).toBe("");
     expect(formatMoneyUpper(Number.POSITIVE_INFINITY)).toBe("");
     expect(formatMoneyUpper(1e12)).toBe("");
+    // 极大金额不能让 String(cents) 变成指数形式而输出乱码
+    expect(formatMoneyUpper(1e21)).toBe("");
+    expect(formatMoneyUpper(-1e21)).toBe("");
   });
 });
 
@@ -115,6 +124,12 @@ describe("formatBytes", () => {
     expect(() => formatBytes(1024, 101)).toThrow(RangeError);
     expect(() => formatBytes("abc", 1.5)).toThrow(RangeError);
   });
+
+  it("超大数值不被安全整数钳制", () => {
+    const result = formatBytes(1e300);
+    expect(result).toContain(" PB");
+    expect(result).not.toContain(String(Number.MAX_SAFE_INTEGER));
+  });
 });
 
 describe("formatKW", () => {
@@ -144,5 +159,11 @@ describe("formatKW", () => {
   it("非法精度抛 RangeError", () => {
     expect(() => formatKW(1000, -1)).toThrow(RangeError);
     expect(() => formatKW("abc", 2.5)).toThrow(RangeError);
+  });
+
+  it("超大数值不被安全整数钳制", () => {
+    const result = formatKW(1e300);
+    expect(result.endsWith("W")).toBe(true);
+    expect(result).not.toContain(String(Number.MAX_SAFE_INTEGER));
   });
 });

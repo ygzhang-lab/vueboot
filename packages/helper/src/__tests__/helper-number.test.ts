@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   inRange,
+  parseInteger,
   rangeClamp,
   toCeil,
   toFixed,
@@ -8,6 +9,7 @@ import {
   toInteger,
   toRound,
 } from "../index";
+import type { Radix } from "../index";
 
 describe("rangeClamp", () => {
   it("限制在闭区间内", () => {
@@ -45,11 +47,13 @@ describe("toRound", () => {
     expect(toRound("", 2)).toBe(0);
   });
 
-  it("非法精度抛 RangeError", () => {
+  it("非法精度抛 RangeError，非数字精度抛 TypeError", () => {
     expect(() => toRound(1, -1)).toThrow(RangeError);
     expect(() => toRound(1, 1.5)).toThrow(RangeError);
     expect(() => toRound(1, 101)).toThrow(RangeError);
     expect(() => toRound("abc", 2.5)).toThrow(RangeError);
+    expect(() => toRound(1, "2" as unknown as number)).toThrow(TypeError);
+    expect(() => toRound(1, null as unknown as number)).toThrow(TypeError);
   });
 });
 
@@ -66,8 +70,9 @@ describe("toFloor", () => {
     expect(toFloor("abc", 2)).toBe(0);
   });
 
-  it("非法精度抛 RangeError", () => {
+  it("非法精度抛 RangeError，非数字精度抛 TypeError", () => {
     expect(() => toFloor(1, 101)).toThrow(RangeError);
+    expect(() => toFloor(1, "2" as unknown as number)).toThrow(TypeError);
   });
 });
 
@@ -84,8 +89,9 @@ describe("toCeil", () => {
     expect(toCeil("abc", 2)).toBe(0);
   });
 
-  it("非法精度抛 RangeError", () => {
+  it("非法精度抛 RangeError，非数字精度抛 TypeError", () => {
     expect(() => toCeil(1, -1)).toThrow(RangeError);
+    expect(() => toCeil(1, "2" as unknown as number)).toThrow(TypeError);
   });
 });
 
@@ -153,9 +159,18 @@ describe("toFixed", () => {
     expect(toFixed(Number.POSITIVE_INFINITY)).toBe("Infinity");
   });
 
-  it("非法精度抛 RangeError", () => {
+  it("非法精度抛 RangeError，非数字精度抛 TypeError", () => {
     expect(() => toFixed(1, 1.5)).toThrow(RangeError);
     expect(() => toFixed(1, 101)).toThrow(RangeError);
+    expect(() => toFixed(1, "2" as unknown as number)).toThrow(TypeError);
+  });
+
+  it("绝对值为 1e21 及以上时返回指数形式", () => {
+    expect(toFixed(1e21, 2)).toBe("1e+21");
+    expect(toFixed(-1e21, 2)).toBe("-1e+21");
+    expect(toFixed(Number.MAX_VALUE, 2)).toBe("1.7976931348623157e+308");
+    // 1e20 仍按固定小数位输出
+    expect(toFixed(1e20, 2)).toBe("100000000000000000000.00");
   });
 });
 
@@ -237,6 +252,78 @@ describe("toRound / toFloor / toCeil 安全整数钳制", () => {
       expect(toRound(value)).toBe(0);
       expect(toFloor(value)).toBe(0);
       expect(toCeil(value)).toBe(0);
+    }
+  });
+});
+
+describe("parseInteger", () => {
+  it("解析十进制整数", () => {
+    expect(parseInteger("42")).toBe(42);
+    expect(parseInteger("-42")).toBe(-42);
+    expect(parseInteger("+42")).toBe(42);
+    expect(parseInteger(" 42 ")).toBe(42);
+  });
+
+  it("解析十六进制整数", () => {
+    expect(parseInteger("1A", 16)).toBe(26);
+    expect(parseInteger("0x1A", 16)).toBe(26);
+    expect(parseInteger("0XFF", 16)).toBe(255);
+    expect(parseInteger("-0x1A", 16)).toBe(-26);
+    expect(parseInteger("+1A", 16)).toBe(26);
+    expect(parseInteger("+0x1A", 16)).toBe(26);
+    expect(parseInteger(" -0x1A ", 16)).toBe(-26);
+    expect(parseInteger("0x0", 16)).toBe(0);
+  });
+
+  it("默认按十进制，不自动识别 0x 前缀", () => {
+    expect(parseInteger("0x1A")).toBe(0);
+  });
+
+  it("拒绝小数、指数、非法字符、空串与未知进制", () => {
+    expect(parseInteger("1.9")).toBe(0);
+    expect(parseInteger("1e3")).toBe(0);
+    expect(parseInteger("abc")).toBe(0);
+    expect(parseInteger("")).toBe(0);
+    expect(parseInteger("   ")).toBe(0);
+    expect(parseInteger("0x", 16)).toBe(0);
+    expect(parseInteger("1A", 8 as unknown as Radix)).toBe(0);
+  });
+
+  it("number 入参按 trunc 取整，非法值返回 0", () => {
+    expect(parseInteger(42)).toBe(42);
+    expect(parseInteger(1.9)).toBe(1);
+    expect(parseInteger(-1.9)).toBe(-1);
+    expect(parseInteger(Number.NaN)).toBe(0);
+    expect(parseInteger(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(parseInteger(null)).toBe(0);
+    expect(parseInteger(Symbol("x"))).toBe(0);
+    expect(parseInteger(1n)).toBe(0);
+  });
+
+  it("超出安全整数时按方向钳制", () => {
+    expect(parseInteger("FFFFFFFFFFFFFFFF", 16)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseInteger("-FFFFFFFFFFFFFFFF", 16)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(parseInteger("99999999999999999999")).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseInteger("-99999999999999999999")).toBe(Number.MIN_SAFE_INTEGER);
+    // 超长到 parseInt 溢出为 Infinity 时同样按方向钳制
+    expect(parseInteger("9".repeat(400))).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseInteger(`-${"9".repeat(400)}`)).toBe(Number.MIN_SAFE_INTEGER);
+  });
+
+  it("-0 归一为 0", () => {
+    expect(Object.is(parseInteger("-0"), 0)).toBe(true);
+    expect(Object.is(parseInteger(-0), 0)).toBe(true);
+  });
+});
+
+describe("toRound / toFloor / toCeil 安全整数快速路径", () => {
+  it("安全整数原样返回，不受精度因子溢出影响", () => {
+    for (const fn of [toRound, toFloor, toCeil]) {
+      expect(fn(Number.MAX_SAFE_INTEGER, 2)).toBe(Number.MAX_SAFE_INTEGER);
+      expect(fn(Number.MIN_SAFE_INTEGER, 2)).toBe(Number.MIN_SAFE_INTEGER);
+      expect(fn(123, 100)).toBe(123);
+      expect(fn("123", 50)).toBe(123);
+      expect(fn(-123, 2)).toBe(-123);
     }
   });
 });

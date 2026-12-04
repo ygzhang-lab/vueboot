@@ -83,6 +83,13 @@ describe("cutString", () => {
     expect(cutString("hello", -3)).toBe("");
     expect(cutString("hello", 3.9)).toBe("hel");
   });
+
+  it("按 Unicode 码点截断，不产生半个代理对", () => {
+    expect(cutString("a😀", 2, "...")).toBe("a😀");
+    expect(cutString("😀😀😀", 2, "")).toBe("😀😀");
+    expect(cutString("12345😀", 6, "")).toBe("12345😀");
+    expect(cutString("123456😀", 6, "")).toBe("123456");
+  });
 });
 
 describe("cleanString", () => {
@@ -167,7 +174,10 @@ describe("maskSensitive", () => {
 
   it("固定电话与车牌号按位数保留首尾", () => {
     expect(maskSensitive("01012345678")).toBe("010****5678");
+    expect(maskSensitive("0101234567")).toBe("010***4567");
     expect(maskSensitive("8888888")).toBe("888**88");
+    // 8 位本地号码：前 3 后 2，中间 3 个星号，结果长度保持不变
+    expect(maskSensitive("12345678")).toBe("123***78");
     expect(maskSensitive("京A12345")).toBe("京A***45");
   });
 

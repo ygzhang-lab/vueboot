@@ -113,6 +113,42 @@ describe("throttle", () => {
     expect(fn).toHaveBeenLastCalledWith(3);
   });
 
+  it("立即执行时清除 pending 尾调用，不会用旧参数重复执行", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const fn = vi.fn();
+    const run = throttle(fn, 100);
+
+    run(1); // t=1000 立即
+    vi.advanceTimersByTime(50);
+    run(2); // t=1050 设置尾调用
+    // 只调整时钟，不推进 fake timers，让尾调用仍处于 pending
+    vi.setSystemTime(1100);
+    run(3); // 周期末尾，立即执行并清除 pending 尾调用
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(fn).toHaveBeenLastCalledWith(3);
+
+    vi.advanceTimersByTime(100);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("尾调用在周期末尾执行，而不是最后一次调用后满一个 delay", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const fn = vi.fn();
+    const run = throttle(fn, 100);
+
+    run(1); // t=1000 立即
+    vi.advanceTimersByTime(80);
+    run(2); // t=1080，剩余 20ms
+    vi.advanceTimersByTime(19);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1); // t=1100 周期末尾
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(fn).toHaveBeenLastCalledWith(2);
+  });
+
   it("fn 不是函数时在创建阶段抛 TypeError", () => {
     for (const fn of [null, undefined, {}, 1, Symbol("fn")]) {
       expect(() => debounce(fn as unknown as (...args: unknown[]) => void)).toThrow(

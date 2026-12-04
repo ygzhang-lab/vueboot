@@ -71,6 +71,62 @@ describe("deepClone", () => {
     expect(clone.a).toBe(1);
   });
 
+  it("克隆 TypedArray、ArrayBuffer 与 DataView", () => {
+    const typed = new Uint8Array([1, 2, 3]);
+    const typedClone = deepClone(typed);
+    expect(typedClone).toBeInstanceOf(Uint8Array);
+    expect([...typedClone]).toEqual([1, 2, 3]);
+    expect(typedClone).not.toBe(typed);
+    expect(typedClone.buffer).not.toBe(typed.buffer);
+
+    const buffer = new ArrayBuffer(4);
+    new Uint8Array(buffer)[0] = 7;
+    const bufferClone = deepClone(buffer);
+    expect(bufferClone).not.toBe(buffer);
+    expect(new Uint8Array(bufferClone)[0]).toBe(7);
+
+    const dataView = new DataView(new ArrayBuffer(8), 2, 4);
+    const dataViewClone = deepClone(dataView);
+    expect(dataViewClone).toBeInstanceOf(DataView);
+    expect(dataViewClone.byteOffset).toBe(2);
+    expect(dataViewClone.byteLength).toBe(4);
+  });
+
+  it("共享同一 buffer 的多个视图在克隆后仍共享", () => {
+    const buffer = new ArrayBuffer(4);
+    const source = { a: new Uint8Array(buffer), b: new Uint16Array(buffer) };
+    const clone = deepClone(source);
+    expect(clone.a.buffer).toBe(clone.b.buffer);
+    expect(clone.a.buffer).not.toBe(buffer);
+  });
+
+  it("空稀疏数组保留 length", () => {
+    const clone = deepClone(new Array(5));
+    expect(clone.length).toBe(5);
+    expect(Object.keys(clone)).toEqual([]);
+  });
+
+  it("不可克隆的宿主对象按引用返回", () => {
+    const weakMap = new WeakMap();
+    const weakSet = new WeakSet();
+    const promise = Promise.resolve(1);
+    expect(deepClone(weakMap)).toBe(weakMap);
+    expect(deepClone(weakSet)).toBe(weakSet);
+    expect(deepClone(promise)).toBe(promise);
+  });
+
+  it("跨 realm 的 Date / Map 仍按内置类型克隆", () => {
+    const date = runInNewContext("new Date(0)") as Date;
+    const dateClone = deepClone(date);
+    expect(dateClone).toBeInstanceOf(Date);
+    expect(dateClone.getTime()).toBe(0);
+
+    const map = runInNewContext("new Map([[1, 2]])") as Map<number, number>;
+    const mapClone = deepClone(map);
+    expect(mapClone).toBeInstanceOf(Map);
+    expect(mapClone.get(1)).toBe(2);
+  });
+
   it("无法内省的极端值按引用返回，不抛错", () => {
     const { proxy, revoke } = Proxy.revocable({ a: 1 }, {});
     revoke();
@@ -150,6 +206,23 @@ describe("deepMerge", () => {
     expect(deepMerge<Record<string, unknown>>(source, { b: 2 })).toEqual({ b: 2 });
   });
 
+  it("顶层非普通对象入参被忽略", () => {
+    expect(
+      deepMerge([1, 2] as unknown as Record<string, unknown>, { a: 1 }),
+    ).toEqual({ a: 1 });
+    expect(
+      deepMerge(new Date() as unknown as Record<string, unknown>, { b: 2 }),
+    ).toEqual({ b: 2 });
+  });
+
+  it("双侧循环引用不会栈溢出", () => {
+    const first: Record<string, unknown> = { a: 1 };
+    first.self = first;
+    const second: Record<string, unknown> = { a: 2 };
+    second.self = second;
+    expect(() => deepMerge(first, second)).not.toThrow();
+  });
+
   it("跳过 __proto__ 键，避免原型污染", () => {
     const source = JSON.parse(
       '{"__proto__":{"polluted":true},"a":1}',
@@ -210,6 +283,9 @@ describe("isPlainObject", () => {
       return arguments;
     }
     expect(isPlainObject(getArguments(1))).toBe(false);
+
+    const crossArgs = runInNewContext("(function(){ return arguments; })(1, 2)");
+    expect(isPlainObject(crossArgs)).toBe(false);
 
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();

@@ -8,7 +8,7 @@
 
 ## 版本约定
 
-本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray`，`toInteger` 改为 `(value, mode)` 位置参数签名，并重构 `isPlainObject` 以支持跨 realm 普通对象。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
 表格的「版本」列即接口引入版本。
 
@@ -25,6 +25,7 @@
 | `assertRecordArray` | `assertRecordArray<T>(val, options?): asserts val is T[]` | `asserts val is T[]`   | 断言值是普通对象数组       | 0.6.0 |
 | `isEmpty`           | `isEmpty(value: unknown): boolean`                             | `boolean`  | 判断值是否为空                       | 0.4.0 |
 | `isNumeric`         | `isNumeric(value: unknown): boolean`                           | `boolean`  | 判断是否为数字或数字字符串           | 0.4.0 |
+| `isHex`             | `isHex(value: unknown): boolean`                               | `boolean`  | 判断是否为十六进制数字字符串         | 0.6.0 |
 | `isPlainObject`     | `isPlainObject(value: unknown): boolean`                       | `boolean`  | 判断是否为普通对象                   | 0.4.0 |
 | `isEmail`           | `isEmail(value: unknown): boolean`                             | `boolean`  | 轻量邮箱格式校验                     | 0.4.0 |
 | `isHttpUrl`         | `isHttpUrl(value: unknown): boolean`                           | `boolean`  | 判断是否为 `http` / `https` 绝对地址 | 0.4.0 |
@@ -47,6 +48,7 @@
 | `inRange`           | `inRange(value, min, max): boolean`                            | `boolean`  | 判断是否在 `[min, max]` 内           | 0.4.0 |
 | `toFixed`           | `toFixed(value: number \| string, precision?): string`         | `string`   | 固定小数位格式化                     | 0.4.0 |
 | `toInteger`         | `toInteger(value: number \| string, mode?): number`            | `number`   | 转为安全整数（可配置取整方式）       | 0.6.0 |
+| `parseInteger`      | `parseInteger(value: unknown, radix?): number`                 | `number`   | 解析十进制 / 十六进制整数            | 0.6.0 |
 | `formatMoney`       | `formatMoney(value, prefix?, suffix?): string`                 | `string`   | 金额千分位格式化                     | 0.4.0 |
 | `formatMoneyUpper`  | `formatMoneyUpper(value: number \| string): string`            | `string`   | 金额转大写人民币                     | 0.4.0 |
 | `formatBytes`       | `formatBytes(value: number \| string, precision?): string`     | `string`   | 字节数格式化                         | 0.4.0 |
@@ -196,9 +198,9 @@ assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 - `null` / `undefined` → `true`。
 - 空字符串（`length === 0`，**不 trim**）→ `true`；空白字符串 `" "` / `"\t"` → `false`。
 - 空数组 `[]` → `true`；非空数组 → `false`。
-- 空 `Map` / `Set`（`size === 0`）→ `true`；有元素 → `false`。
-- 原型为 `Object.prototype` 或 `null` 且没有自有可枚举字符串键的对象 → `true`；`{ a: undefined }` → `false`。
-- 原型不是 `Object.prototype` / `null` 的对象一律 `false`：`Date`、class 实例、包装对象。
+- 空 `Map` / `Set`（`size === 0`）→ `true`；有元素 → `false`；跨 realm 的 `Map` / `Set` 同样按标签识别（自 `0.6.0`）。
+- 普通对象（含跨 realm 普通对象与 `Object.create(null)`）没有自有可枚举字符串键 → `true`；`{ a: undefined }` → `false`（自 `0.6.0` 支持跨 realm）。
+- 原型不是 `Object.prototype` / `null` 的对象一律 `false`：`Date`、class 实例、包装对象；`arguments` 也不是普通对象，判 `false`。
 - `0`、`NaN`、`false`、函数、Symbol → `false`。
 - 不做深比较、不 trim、不调用 `valueOf()`。
 
@@ -223,9 +225,10 @@ isEmpty(() => undefined); // false
 **行为与边界**：
 
 - `number`：仅有限值；`NaN`、`±Infinity` → `false`。
-- `string`：先 `trim`，空串 → `false`；`Number(trimmed)` 必须是有限值。
+- `string`：先 `trim`，空串 → `false`；只接受十进制数字（可带符号、小数、科学计数法），
+  `0x` / `0b` / `0o` 前缀 → `false`（自 `0.6.0`）；转换后必须是有限值。
 - 其它类型（布尔、数组、`null`、对象、`BigInt` 等）→ `false`。
-- 接受科学计数法（`"1e3"`）与前后空白；不接受 `"NaN"` / `"Infinity"` / 十六进制以外的隐式转换对象。
+- 接受科学计数法（`"1e3"`）与前后空白；不接受 `"NaN"` / `"Infinity"` / `"1e999"`。
 
 ```ts
 isNumeric(0); // true
@@ -236,6 +239,26 @@ isNumeric("NaN"); // false
 isNumeric(Number.NaN); // false
 isNumeric(true); // false
 isNumeric([]); // false
+```
+
+### `isHex(value: unknown): boolean`
+
+自 `0.6.0` 起提供。
+
+**行为与边界**：
+
+- 接受裸十六进制（`"1A"`、`"ff"`）与 `0x` / `0X` 前缀，可带正负号，首尾空白会被忽略。
+- 只校验字符集：`"bad"` / `"dead"` 这类纯字母串同样为 `true`。
+- 不接受空串、单独前缀（`"0x"`）、小数、`"#RRGGBB"` 颜色写法与非字符串；颜色请用 `isValidColor` / `parseColor`。
+
+```ts
+isHex("1A"); // true
+isHex("0x1A"); // true
+isHex("0XFF"); // true
+isHex("-FF"); // true
+isHex("0x"); // false
+isHex("1.5"); // false
+isHex("#FF0000"); // false
 ```
 
 ### `isPlainObject(value: unknown): boolean`
@@ -268,7 +291,8 @@ isPlainObject(Object.create({})); // false
 
 - 匹配 `^\w+((-\w+)|(\.\w+))*@[A-Za-z0-9]+((\.|-)[A-Za-z0-9]+)*\.[A-Za-z0-9]+$`。
 - 不接受 `+` 标签（`user+tag@example.com` → `false`），不接受空白、前导 / 尾随空格、连续点、以下划线拼域名。
-- 不实现 RFC 5322：不认引号、注释、IP 字面量、多字节域名、长度上限。
+- 长度上限遵循 RFC 5321：总长 254、local 64、domain 253（自 `0.6.0`）。
+- 不实现 RFC 5322：不认引号、注释、IP 字面量、多字节域名。
 - 只做格式提示，不代表地址真实存在。
 
 ```ts
@@ -424,18 +448,18 @@ snakeCase("XMLParser"); // "xml_parser"
 
 | 参数        | 类型     | 默认值  | 说明                       |
 | ----------- | -------- | ------- | -------------------------- |
-| `value`     | `string` | —       | 原文，按 UTF-16 长度计算   |
+| `value`     | `string` | —       | 原文，按 Unicode 码点计算长度 |
 | `maxLength` | `number` | —       | 最大长度，向下取整后使用   |
 | `suffix`    | `string` | `"..."` | 截断后追加的后缀，参与预算 |
 
 **行为与边界**：
 
 1. `limit = Math.floor(maxLength)`；`limit <= 0` 返回 `""`。
-2. 原文长度不超过 `limit` 时原样返回。
-3. `suffix.length >= limit` 时只截断、不追加后缀。
-4. 否则返回 `value.slice(0, limit - suffix.length) + suffix`。
+2. 原文码点数不超过 `limit` 时原样返回。
+3. `suffix` 的码点数 `>= limit` 时只截断、不追加后缀。
+4. 否则返回前 `limit - suffix 码点数` 个码点 + `suffix`。
 
-返回值长度始终不超过有限的 `maxLength`；长度按 UTF-16 码元计。
+返回值长度始终不超过有限的 `maxLength`；长度按 Unicode 码点计，emoji 等代理对不会被切成半个字符（自 `0.6.0`）。
 
 ```ts
 cutString("hello world", 8); // "hello..."
@@ -487,7 +511,7 @@ stripHtml("<span>a &amp; b</span>"); // "a &amp; b"
 1. 手机号（`1[3-9]` 开头 11 位）：保留前 3 后 4，中间 `****`。
 2. 邮箱（`@` 前至少 1 位、域名至少 4 位）：`local` 不超过 3 位时保留首字符，否则保留前 3 位，后接 `***`，域名保留。
 3. 身份证（15 位，或 17 位数字 + 数字 / `X`）：保留前 6 后 4，中间 `*`。
-4. 固定电话（7~8 位，或 `0` 开头 10~12 位）：长度 ≥ 8 保留前 3 后 4；7 位保留前 3 后 2。
+4. 固定电话（7~8 位，或 `0` 开头 10~12 位）：7~8 位保留前 3 后 2；10~12 位保留前 3 后 4；星号数由长度推导，结果长度不变（自 `0.6.0`）。
 5. 车牌号（省份简称 + 字母 + 5~6 位字母数字）：保留前 2 后 2。
 6. 未命中以上格式时按姓名处理：1 字 → `*`；2 字 → 姓 + `*`；3 字 → 姓 + `*` + 末字；4 字 → 姓 + `**` + 末字；更长按长度保留首尾字符。
 
@@ -538,6 +562,7 @@ rangeClamp(1, 2, 1); // 抛 RangeError
 - 实现为 `factor = 10 ** precision`，`Math.round(Number(value) * factor) / factor`。
 - `.5` 按 `Math.round` 语义向正无穷舍入：`toRound(2.5)` → `3`，`toRound(-2.5)` → `-2`。
 - `NaN`、`±Infinity`、`"abc"`、空串等返回 `0`。
+- 安全整数输入直接原样返回，不经过精度缩放（自 `0.6.0`）。
 - 结果超出安全整数范围时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`（自 `0.6.0`）。
 - 舍入结果为 `-0` 时归一为 `0`（自 `0.6.0`）。
 - 受 IEEE-754 表示影响，`toRound(1.005, 2)` → `1`。
@@ -610,6 +635,7 @@ inRange(1, 3, 1); // 抛 RangeError
 - 数字字符串会先转换再 `toFixed`。
 - `NaN` → `"NaN"`，`Infinity` → `"Infinity"`，`"abc"` → `"abc"`。
 - 舍入遵循 `Number.prototype.toFixed`；舍入到负零时输出 `"0"` / `"0.0"`，不带负号。
+- 绝对值为 `1e21` 及以上时按 JS 规范返回指数形式（如 `1e21` → `"1e+21"`），不补足小数位。
 - 自 `0.5.0` 起，无法安全转成字符串的极端值（如无 `toString` / `valueOf` 的对象）返回 `""`，
   不再抛原生 `TypeError`。
 
@@ -652,6 +678,36 @@ toInteger(Number.POSITIVE_INFINITY); // 0
 toInteger("abc"); // 0
 ```
 
+### `parseInteger(value: unknown, radix: 10 | 16 = 10): number`
+
+自 `0.6.0` 起提供。
+
+**参数**：
+
+| 参数    | 类型        | 默认值 | 说明                                              |
+| ------- | ----------- | ------ | ------------------------------------------------- |
+| `value` | `unknown`   | —      | 字符串或 `number`；其它类型返回 `0`               |
+| `radix` | `10 \| 16`  | `10`   | 解析进制；未知值返回 `0`                          |
+
+**行为与边界**：
+
+- 字符串先 `trim`；只接受整数形式，小数、科学计数法、空串与非法字符返回 `0`。
+- 十六进制接受裸写法（`"1A"`）与 `0x` / `0X` 前缀，可带正负号；默认十进制不自动识别 `0x`。
+- 传入 `number` 时按 `Math.trunc` 取整，`NaN` / `±Infinity` 返回 `0`，`radix` 被忽略。
+- 超出安全整数范围时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`；`-0` 归一为 `0`。
+- 不抛错。需要按 `floor` / `ceil` / `round` 取整时用 `toInteger`。
+
+```ts
+parseInteger("42"); // 42
+parseInteger(" -42 "); // -42
+parseInteger("1.9"); // 0
+parseInteger("1A", 16); // 26
+parseInteger("0x1A", 16); // 26
+parseInteger("-0x1A", 16); // -26
+parseInteger("0x1A"); // 0（默认十进制）
+parseInteger("FFFFFFFFFFFFFFFF", 16); // Number.MAX_SAFE_INTEGER
+```
+
 ## 格式化函数
 
 `src/format.ts`：金额、大写人民币、字节数与 K / W 展示。
@@ -666,7 +722,8 @@ toInteger("abc"); // 0
 **行为与边界**：
 
 - 固定保留 2 位小数，按 `toFixed(2)` 四舍五入。
-- 负数保留负号，位于前缀之后、整数之前。
+- 负数保留负号，位于前缀之后、整数之前；舍入到 `0.00` 时不再带负号（自 `0.6.0`）。
+- 绝对值 `>= 1e21` 时小数部分按 `Number#toFixed` 规范可能输出指数形式，金额场景通常不会触及。
 - 非数字（含 `NaN`、`Infinity`、非数字字符串）按 `0` 处理，返回 `prefix + "0.00" + suffix`。
 - 数字字符串会先转换。
 - 不做货币本地化、不处理汇率，只做展示格式化。
@@ -715,7 +772,7 @@ formatMoneyUpper("abc"); // ""
 **行为与边界**：
 
 - 单位按 1024 进位：`B` / `KB` / `MB` / `GB` / `TB` / `PB`；超过 `PB` 继续以 `PB` 表示。
-- 使用向上舍入（`toCeil`）保留 `precision` 位小数，默认 2 位。
+- 使用 `Math.ceil` 语义向上舍入保留 `precision` 位小数，默认 2 位；超大数值不会被安全整数范围钳制（自 `0.6.0`）。
 - `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 小于 1024 时直接输出字节数；负数原样输出（如 `-5` → `"-5 B"`）。
 - 非数字返回 `"0 B"`。
@@ -742,7 +799,7 @@ formatBytes(1024, 101); // 抛 RangeError
 - 先 `Math.trunc` 取整；小于 1（含负数、`0`）返回 `"0"`。
 - 小于 1000 原样输出数字字符串。
 - 1000~9999 除以 1000 并加 `K`；10000 及以上除以 10000 并加 `W`。
-- 使用向下舍入（`toFloor`）保留 `precision` 位小数，默认 1 位。
+- 使用 `Math.floor` 语义向下保留 `precision` 位小数，默认 1 位；超大数值不会被安全整数范围钳制（自 `0.6.0`）。
 - `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 非数字（含 `NaN`、`±Infinity`）返回 `"-"`。
 
@@ -773,7 +830,7 @@ formatKW(1000, -1); // 抛 RangeError
 | 参数     | 类型     | 默认值                  | 说明                      |
 | -------- | -------- | ----------------------- | ------------------------- |
 | `length` | `number` | `16`                    | 生成长度，必须是正整数    |
-| `chars`  | `string` | 大小写字母 + 数字字符集 | 可选字符集，至少 2 个字符 |
+| `chars`  | `string` | 大小写字母 + 数字字符集 | 可选字符集，至少 2 个 Unicode 字符（按码点计） |
 
 **返回**：长度为 `length` 的随机字符串。
 
@@ -783,9 +840,10 @@ formatKW(1000, -1); // 抛 RangeError
 - 运行环境不提供 Web Crypto 时退回 `Math.random`；该路径**不是密码学安全的**。
 - 首字符不会取 ASCII 数字（`0`-`9`）；若 `chars` 全部是数字则允许数字开头。
 - 其余字符从 `chars` 中等概率抽取（字符集本身重复的字符会按出现次数加权）。
+- 字符集按 Unicode 码点切分，emoji 等代理对不会被拆成半个字符；字符集长度也按码点判断（自 `0.6.0`）。
 - 默认字符集按源码原样使用：`abacdefghjklmnopqrstuvwxyzABCDEFGHJKLMNOPQRSTUVWXYZ0123456789`（其中 `a` 重复，未使用 `i` / `I`）。
 - `length` 不是正整数（含 `0`、负数、小数、`NaN`）抛 `RangeError`。
-- `chars` 不是字符串抛 `TypeError`；`chars` 少于 2 个字符抛 `RangeError`。
+- `chars` 不是字符串抛 `TypeError`；`chars` 少于 2 个码点抛 `RangeError`（单个 emoji 只有 1 个码点，会抛错）。
 - 每次调用结果不同，不保证可复现。
 
 ```ts
@@ -863,6 +921,7 @@ randomInt(1.5, 3); // 抛 RangeError
 
 - 用 53 位随机分数生成 `[min, max)` 内的值，再按 `precision` 四舍五入。
 - 舍入后可能越过边界，结果会被限制回 `[min, max]` 闭区间。
+- 大数值区间（如 `1e15` 附近）同样保持随机分布，不会被安全整数范围钳制到边界（自 `0.6.0`）。
 - `min === max` 直接返回该值。
 - `min` / `max` 不是有限数字、`min > max`、`max - min` 溢出（如 `-MAX_VALUE..MAX_VALUE`）时抛 `RangeError`；
   `precision` 非数字抛 `TypeError`，不在 `0..100` 抛 `RangeError`。
@@ -887,10 +946,16 @@ randomFloat(0, 1, 1.5); // 抛 RangeError
 
 - 原始值与函数按原样返回（函数不克隆函数体）。
 - 支持普通对象、数组、`Date`、`RegExp`（含 `lastIndex`）、`Map`、`Set`、包装对象与 `Object.create(null)`。
-- 通过 `WeakMap` 记录已拷贝引用，支持循环引用。
-- 保留原型链（`Object.create(getPrototypeOf(value))`），class 实例拷贝后仍 `instanceof` 原类。
-- 类型化数组、`ArrayBuffer` 等未特殊处理，按普通对象处理，不保证可用。
-- 遍历自有键（含 Symbol 键），数组跳过 `length`。
+- 支持 `TypedArray`、`ArrayBuffer` / `SharedArrayBuffer`、`DataView`：克隆底层 buffer，
+  共享同一 buffer 的多个视图在拷贝后仍共享（自 `0.6.0`）。
+- 通过 `WeakMap` 记录已拷贝引用，支持循环引用；跨 realm 的 `Date` / `RegExp` / `Map` / `Set` 同样按内置类型克隆（自 `0.6.0`）。
+- 保留原型链（`Object.create(getPrototypeOf(value))`），class 实例拷贝后仍 `instanceof` 原类；
+  只复制自有属性，不复制私有字段与内部槽。
+- `WeakMap` / `WeakSet` / `WeakRef` / `Promise` / `FinalizationRegistry` 没有可复制的自有数据，
+  按引用返回，不生成不可用的伪实例（自 `0.6.0`）。
+- 稀疏数组保留原 `length`（如 `new Array(5)`，自 `0.6.0`）。
+- 遍历自有键（含 Symbol 键），数组跳过 `length`；属性统一复制为可写、可枚举、可配置的数据属性，
+  不保留原描述符与访问器。
 
 ```ts
 const source = { nested: { count: 1 } };
@@ -912,9 +977,9 @@ deepClone(circular).self; // 指向拷贝后的对象本身
 - 后传入的属性覆盖先传入的；只有**两侧都是普通对象**时才递归合并。
 - 数组、`Date`、`Map`、`Set` 等值整体覆盖（并深拷贝）。
 - 没有参数时返回 `{}`。
-- `null` / 非对象入参被忽略。
+- `null` / 非普通对象的入参被忽略（含顶层数组、`Date` 等，自 `0.6.0`）。
 - 跳过 `__proto__` 键，防止原型污染。
-- 类型上只约束为对象；顶层传入数组等非普通对象不属于支持范围。
+- source 与 target 双侧循环引用不会栈溢出（自 `0.6.0`）。
 
 ```ts
 deepMerge({ a: 1, nested: { x: 1 } }, { nested: { y: 2 } });
@@ -954,7 +1019,8 @@ save(2); // 300ms 后只提交 2
 
 **行为与边界**：
 
-- 首次调用立即执行；周期内的后续调用被推迟到周期末尾，只执行最后一次。
+- 首次调用立即执行；周期内的后续调用被推迟到周期末尾（`start + delay`），只执行最后一次。
+- 到达周期末尾立即执行时会先清除 pending 的尾调用，不会用旧参数重复执行（自 `0.6.0`）。
 - `delay` 非有限值回退到默认值 `500`，负数按 `0` 处理。
 - 自 `0.5.0` 起，`fn` 不是函数时在创建阶段抛 `TypeError`（不再延迟到首次调用）。
 - 返回值保留调用时的 `this` 与参数。
@@ -981,8 +1047,8 @@ onScroll(); // 100ms 后执行最后一次
 - falsy 原始值 `null` / `undefined` / `""` / `0` / `-0` / `NaN` / `0n` → `false`。
 - 其它数字 → `true`；函数、Symbol → `true`。
 - 字符串先 `trim` 再转小写：命中 `falseStrings` → `false`，命中 `trueStrings` → `true`；都未命中（包括仅空白字符串）→ `true`。
-- `falseStrings` 优先于 `trueStrings`。
-- 包装对象递归取 `valueOf()`；普通对象、数组 → `true`。
+- `falseStrings` 优先于 `trueStrings`；自定义列表项同样按 `trim` + 小写比较，`["NO"]` 与 `"no"` 等价（自 `0.6.0`）。
+- 有 `valueOf` 的对象（含 `Date`）按返回值递归转换，例如 `new Date(0)` → `false`；普通对象、数组 → `true`。
 
 ```ts
 toBool("yes"); // true
@@ -1111,8 +1177,8 @@ import {
 - `randomInteger`：`length` 不是 `1..15` 的整数抛 `RangeError`。
 - `randomInt`：边界不是安全整数、`min > max` 或区间过大抛 `RangeError`。
 - `randomFloat`：边界不是有限数字、`min > max`、区间过大或精度非法抛 `RangeError`。
-- 其余函数不抛错：非字符串 / 非数字 / `null` 等非法入参按空串、`NaN`、`false`、`""`
-  或原值兜底，具体见各函数小节（`0.5.0` 起补强）。
+- 其余函数不抛错：非字符串 / 非数字 / `null` 等非法入参按空串、`NaN`、`false`、`""`、`0`
+  或原值兜底，具体见各函数小节（`0.5.0` 起补强）；`isHex` / `parseInteger` 返回 `false` / `0`（`0.6.0`）。
 
 所有错误消息以 `[helper]` 开头，不含业务标识与本地化文案。
 

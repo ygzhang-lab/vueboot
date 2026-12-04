@@ -71,6 +71,7 @@ export function snakeCase(value: string): string {
 /**
  * 截断字符串到指定长度；放不下后缀时退化为纯截断。
  *
+ * - 长度按 Unicode 码点计，不会把 emoji 等代理对切成半个字符；
  * - `maxLength` 向下取整，`<= 0` 返回空串；
  * - 原文长度不超过 `maxLength` 时原样返回；
  * - `suffix.length >= maxLength` 时只截断、不追加后缀；
@@ -88,9 +89,15 @@ export function cutString(
   const safeSuffix = typeof suffix === "string" ? suffix : "";
   const limit = Math.floor(maxLength);
   if (limit <= 0) return "";
-  if (value.length <= limit) return value;
-  if (safeSuffix.length >= limit) return value.slice(0, limit);
-  return value.slice(0, limit - safeSuffix.length) + safeSuffix;
+
+  const chars = Array.from(value);
+  if (chars.length <= limit) return value;
+
+  const suffixChars = Array.from(safeSuffix);
+  if (suffixChars.length >= limit) return chars.slice(0, limit).join("");
+  return (
+    chars.slice(0, limit - suffixChars.length).join("") + safeSuffix
+  );
 }
 
 /**
@@ -141,7 +148,7 @@ const MASK_PLATE_RE = /^[一-龥][A-Za-z][A-Za-z0-9]{5,6}$/;
  * - 手机号（`1[3-9]` 开头 11 位）：保留前 3 后 4，中间 `****`；
  * - 邮箱：`@` 前保留最多 3 位，其余用 `***` 替代，域名保留；
  * - 身份证（15 位或 17 位 + 数字 / `X`）：保留前 6 后 4，中间 `*`；
- * - 固定电话（7~8 位，或 `0` 开头 10~12 位）：保留前 3 后 4；
+ * - 固定电话（7~8 位，或 `0` 开头 10~12 位）：7~8 位保留前 3 后 2，10~12 位保留前 3 后 4；
  * - 车牌号（省份简称 + 字母 + 5~6 位字母数字）：保留前 2 后 2；
  * - 姓名：1 字 → `*`；2 字 → 姓 + `*`；3 字 → 姓 + `*` + 末字；
  *   更长的姓名按长度保留首尾字符。
@@ -179,13 +186,12 @@ export function maskSensitive(value: string | number): string {
     MASK_LANDLINE_RE.test(cleaned) ||
     MASK_LANDLINE_WITH_AREA_RE.test(cleaned)
   ) {
-    if (cleaned.length >= 8) {
-      return `${cleaned.slice(0, 3)}****${cleaned.slice(-4)}`;
+    // 7~8 位本地号码保留前 3 后 2；带区号的 10~12 位保留前 3 后 4。
+    // 星号数必须由长度推导，否则首尾切片重叠会把原号码拼回来。
+    if (cleaned.length <= 8) {
+      return `${cleaned.slice(0, 3)}${"*".repeat(cleaned.length - 5)}${cleaned.slice(-2)}`;
     }
-    if (cleaned.length === 7) {
-      return `${cleaned.slice(0, 3)}**${cleaned.slice(-2)}`;
-    }
-    return "*".repeat(cleaned.length);
+    return `${cleaned.slice(0, 3)}${"*".repeat(cleaned.length - 7)}${cleaned.slice(-4)}`;
   }
 
   if (MASK_PLATE_RE.test(cleaned)) {

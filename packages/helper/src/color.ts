@@ -396,19 +396,28 @@ export function rgbToHex(
  */
 function isRGB(input: unknown): input is RGB {
   if (!input || typeof input !== "object") return false;
-  const { r, g, b } = input as Record<string, unknown>;
-  return [r, g, b].every(
-    (n) => typeof n === "number" && Number.isFinite(n),
-  );
+  try {
+    const { r, g, b } = input as Record<string, unknown>;
+    return [r, g, b].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    );
+  } catch {
+    // 已撤销的 Proxy、抛错的 getter 等无法内省的极端对象
+    return false;
+  }
 }
 
 /** 判断是否为合法 OKLCH 对象（l/c/h 均为有限数值） */
 function isOklch(input: unknown): input is Oklch {
   if (!input || typeof input !== "object") return false;
-  const { l, c, h } = input as Record<string, unknown>;
-  return [l, c, h].every(
-    (n) => typeof n === "number" && Number.isFinite(n),
-  );
+  try {
+    const { l, c, h } = input as Record<string, unknown>;
+    return [l, c, h].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** 内部 0-1 的 RGB → 公开的 0-255 整数 RGB */
@@ -427,11 +436,16 @@ function toPublicRgb(rgb: RGB): RGB {
  */
 function normalizeRGB(input: unknown): RGB | null {
   if (!isRGB(input)) return null;
-  return {
-    r: clamp(input.r / 255),
-    g: clamp(input.g / 255),
-    b: clamp(input.b / 255),
-  };
+  try {
+    return {
+      r: clamp(input.r / 255),
+      g: clamp(input.g / 255),
+      b: clamp(input.b / 255),
+    };
+  } catch {
+    // getter 在两次访问之间抛错的极端对象
+    return null;
+  }
 }
 
 /**

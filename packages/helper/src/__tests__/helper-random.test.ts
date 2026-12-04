@@ -137,6 +137,14 @@ describe("randomString", () => {
     expect(() => randomString(5, "a")).toThrow(RangeError);
     expect(() => randomString(5, null as unknown as string)).toThrow(TypeError);
   });
+
+  it("按 Unicode 码点抽样，不拆分代理对", () => {
+    const value = randomString(8, "😀😁");
+    expect(Array.from(value)).toHaveLength(8);
+    expect(/^[😀😁]+$/.test(value)).toBe(true);
+    // 码点数不足 2（code unit 是 2）同样拒绝
+    expect(() => randomString(1, "😀")).toThrow(RangeError);
+  });
 });
 
 describe("randomInteger", () => {
@@ -325,5 +333,19 @@ describe("randomFloat", () => {
     ).toThrow(RangeError);
     expect(() => randomFloat(0, 1, 1.5)).toThrow(RangeError);
     expect(() => randomFloat(0, 1, 101)).toThrow(RangeError);
+    expect(() => randomFloat(0, 1, "2" as unknown as number)).toThrow(TypeError);
+  });
+
+  it("大数值区间不会被安全整数钳制固定到边界", () => {
+    const min = 1e15;
+    const max = 1e15 + 1000;
+    const results = new Set<number>();
+    for (let index = 0; index < 100; index += 1) {
+      const value = randomFloat(min, max, 2);
+      expect(value).toBeGreaterThanOrEqual(min);
+      expect(value).toBeLessThanOrEqual(max);
+      results.add(value);
+    }
+    expect(results.size).toBeGreaterThan(1);
   });
 });

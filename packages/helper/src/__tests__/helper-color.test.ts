@@ -481,6 +481,30 @@ describe("入参类型兜底与 fallback", () => {
     expect(getDeltaE("#fff", Symbol("b") as unknown as string)).toBeNull();
   });
 
+  it("已撤销的 Proxy 与抛错 getter 不会抛原生错误", () => {
+    const { proxy, revoke } = Proxy.revocable({ r: 1, g: 2, b: 3 }, {});
+    revoke();
+
+    expect(() => rgbToOklch(proxy as unknown as RGB)).not.toThrow();
+    expect(rgbToOklch(proxy as unknown as RGB)).toEqual({ l: 0, c: 0, h: 0 });
+    expect(() => oklchToRgb(proxy as unknown as Oklch)).not.toThrow();
+    expect(oklchToRgb(proxy as unknown as Oklch)).toEqual({ r: 0, g: 0, b: 0 });
+    expect(() => rgbToHex(proxy as unknown as RGB)).not.toThrow();
+    expect(rgbToHex(proxy as unknown as RGB)).toBe("#000000");
+
+    const getterThrows = Object.defineProperty({ g: 0, b: 0 }, "r", {
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    expect(() => rgbToOklch(getterThrows as unknown as RGB)).not.toThrow();
+    expect(rgbToOklch(getterThrows as unknown as RGB)).toEqual({
+      l: 0,
+      c: 0,
+      h: 0,
+    });
+  });
+
   it("对比度与色差的 fallback 只接受有限数值", () => {
     expect(getContrastRatio("nope", "#ffffff", 1)).toBe(1);
     expect(getContrastRatio("nope", "#ffffff", 42)).toBe(42);

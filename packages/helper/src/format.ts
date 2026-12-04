@@ -3,8 +3,26 @@
  */
 
 import { assertPrecision } from "./assert";
-import { toCeil, toFloor } from "./number";
 import { isNumeric } from "./validation";
+
+/**
+ * 按精度向上舍入，不钳制到安全整数范围。
+ *
+ * 展示用的大数（如 `1e300 B`）不应被 `toCeil` 的「安全整数」语义截断成
+ * `MAX_SAFE_INTEGER`；乘法溢出为 `Infinity` 时回退原值。
+ */
+function ceilByPrecision(value: number, precision: number): number {
+  const factor = 10 ** precision;
+  const result = Math.ceil(value * factor) / factor;
+  return Number.isFinite(result) ? result : value;
+}
+
+/** 按精度向下舍入，不钳制到安全整数范围；语义同 `ceilByPrecision`。 */
+function floorByPrecision(value: number, precision: number): number {
+  const factor = 10 ** precision;
+  const result = Math.floor(value * factor) / factor;
+  return Number.isFinite(result) ? result : value;
+}
 
 /** 给整数部分插入千分位逗号。 */
 function groupThousands(value: string): string {
@@ -40,7 +58,8 @@ export function formatMoney(
   const num = Number(value);
   const fixed = Math.abs(num).toFixed(2);
   const [integer = "0", decimal = "00"] = fixed.split(".");
-  const sign = num < 0 ? "-" : "";
+  // 舍入到 0 的负数不再带负号，避免输出 "-0.00"
+  const sign = num < 0 && Number(fixed) !== 0 ? "-" : "";
   return `${safePrefix}${sign}${groupThousands(integer)}.${decimal}${safeSuffix}`;
 }
 
@@ -66,6 +85,8 @@ export function formatMoneyUpper(value: number | string): string {
   if (!isNumeric(value)) return "";
 
   const num = Number(value);
+  // 先按「万亿」上限拦截：更大的金额会让 String(cents) 变成指数形式而解析出错
+  if (Math.abs(num) >= 1e12) return "";
   const negative = num < 0;
   const cents = Math.round(Math.abs(num) * 100);
   if (cents === 0) return "零元整";
@@ -97,8 +118,9 @@ const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 /**
  * 字节数格式化：自动选择 `B` / `KB` / `MB` / `GB` / `TB` / `PB` 单位。
  *
- * 每个单位按 1024 进位，使用向上舍入（`toCeil`）保留 `precision` 位小数，
+ * 每个单位按 1024 进位，使用 `Math.ceil` 语义向上舍入保留 `precision` 位小数，
  * 默认 2 位；小于 1024 时直接输出字节数（负数原样输出，如 `"-5 B"`）。
+ * 超大数值不会被安全整数范围钳制。
  * 非数字返回 `"0 B"`；超过 `PB` 的数值继续以 `PB` 表示。
  *
  * @example
@@ -118,15 +140,15 @@ export function formatBytes(value: number | string, precision = 2): string {
     unitIndex += 1;
   }
 
-  return `${toCeil(size, precision)} ${BYTE_UNITS[unitIndex]}`;
+  return `${ceilByPrecision(size, precision)} ${BYTE_UNITS[unitIndex]}`;
 }
 
 /**
  * 把数字格式化为千（`K`）或万（`W`）显示形式。
  *
  * 小于 1000 原样输出；1000~9999 用 `K`，10000 及以上用 `W`，
- * 均按 `toFloor` 保留 `precision` 位小数（默认 1 位）。
- * 小于 1（含负数、0）返回 `"0"`；非数字返回 `"-"`。
+ * 均按 `Math.floor` 语义向下保留 `precision` 位小数（默认 1 位）。
+ * 小于 1（含负数、0）返回 `"0"`；非数字返回 `"-"`；超大数值不会被安全整数范围钳制。
  *
  * @example
  * formatKW(5632); // "5.6K"
@@ -139,6 +161,6 @@ export function formatKW(value: number | string, precision = 1): string {
   const num = Math.trunc(Number(value));
   if (num < 1) return "0";
   if (num < 1000) return String(num);
-  if (num < 10000) return `${toFloor(num / 1000, precision)}K`;
-  return `${toFloor(num / 10000, precision)}W`;
+  if (num < 10000) return `${floorByPrecision(num / 1000, precision)}K`;
+  return `${floorByPrecision(num / 10000, precision)}W`;
 }

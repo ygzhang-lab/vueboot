@@ -5,6 +5,7 @@ import {
   toCeil,
   toFixed,
   toFloor,
+  toInteger,
   toRound,
 } from "../index";
 
@@ -155,5 +156,103 @@ describe("toFixed", () => {
   it("非法精度抛 RangeError", () => {
     expect(() => toFixed(1, 1.5)).toThrow(RangeError);
     expect(() => toFixed(1, 101)).toThrow(RangeError);
+  });
+});
+
+describe("toInteger", () => {
+  it("默认向零截断", () => {
+    expect(toInteger(1.9)).toBe(1);
+    expect(toInteger(-1.9)).toBe(-1);
+    expect(toInteger(0)).toBe(0);
+  });
+
+  it("接受数字字符串", () => {
+    expect(toInteger("1.9")).toBe(1);
+    expect(toInteger(" -1.9 ")).toBe(-1);
+    expect(toInteger("1.5", "round")).toBe(2);
+    expect(toInteger("-1.1", "floor")).toBe(-2);
+  });
+
+  it("按 mode 选择取整方式", () => {
+    expect(toInteger(1.5, "round")).toBe(2);
+    expect(toInteger(-1.5, "round")).toBe(-1);
+    expect(toInteger(1.9, "floor")).toBe(1);
+    expect(toInteger(-1.1, "floor")).toBe(-2);
+    expect(toInteger(1.1, "ceil")).toBe(2);
+    expect(toInteger(-1.9, "ceil")).toBe(-1);
+  });
+
+  it("非数字、NaN、Infinity 与未知 mode 返回 0，不抛错", () => {
+    expect(toInteger(Number.NaN)).toBe(0);
+    expect(toInteger(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(toInteger(Number.NEGATIVE_INFINITY)).toBe(0);
+    expect(toInteger("abc")).toBe(0);
+    expect(toInteger("")).toBe(0);
+    expect(toInteger("   ")).toBe(0);
+    expect(toInteger(null as unknown as number)).toBe(0);
+    expect(toInteger(Symbol("x") as unknown as number)).toBe(0);
+  });
+
+  it("超出安全整数时按方向钳制到最大 / 最小值", () => {
+    expect(toInteger(Number.MAX_SAFE_INTEGER + 1)).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(toInteger(-(Number.MAX_SAFE_INTEGER + 1))).toBe(
+      Number.MIN_SAFE_INTEGER,
+    );
+    expect(toInteger(Number.MAX_SAFE_INTEGER + 1, "floor")).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(toInteger(-(Number.MAX_SAFE_INTEGER + 1), "ceil")).toBe(
+      Number.MIN_SAFE_INTEGER,
+    );
+  });
+
+  it("未知 mode 返回 0", () => {
+    expect(toInteger(1, "unknown" as "trunc")).toBe(0);
+  });
+});
+
+describe("toRound / toFloor / toCeil 安全整数钳制", () => {
+  const overflow = Number.MAX_SAFE_INTEGER + 1;
+
+  it("结果超出安全整数时按方向返回最大 / 最小值", () => {
+    expect(toRound(overflow)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(toRound(-overflow)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(toFloor(overflow)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(toFloor(-overflow)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(toCeil(overflow)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(toCeil(-overflow)).toBe(Number.MIN_SAFE_INTEGER);
+  });
+
+  it("有限值在乘精度因子后溢出时同样钳制", () => {
+    expect(toRound(1e308, 10)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(toRound(-1e308, 10)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(toFloor(1e308, 10)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(toCeil(-1e308, 10)).toBe(Number.MIN_SAFE_INTEGER);
+  });
+
+  it("无效值仍返回 0", () => {
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, "abc", ""]) {
+      expect(toRound(value)).toBe(0);
+      expect(toFloor(value)).toBe(0);
+      expect(toCeil(value)).toBe(0);
+    }
+  });
+});
+
+describe("-0 归一", () => {
+  it("数值转换返回正零", () => {
+    expect(toRound(-0.1)).toBe(0);
+    expect(toCeil(-0.1)).toBe(0);
+    expect(toInteger(-0.1)).toBe(0);
+    expect(toFloor(-0)).toBe(0);
+    expect(Object.is(toRound(-0.1), 0)).toBe(true);
+    expect(Object.is(toInteger(-0.1), 0)).toBe(true);
+  });
+
+  it("toFixed 去掉负零符号", () => {
+    expect(toFixed(-0.04, 1)).toBe("0.0");
+    expect(toFixed(-0.1, 0)).toBe("0");
   });
 });

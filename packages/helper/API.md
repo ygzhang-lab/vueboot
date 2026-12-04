@@ -8,19 +8,21 @@
 
 ## 版本约定
 
-本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray`，`toInteger` 改为 `(value, mode)` 位置参数签名，并重构 `isPlainObject` 以支持跨 realm 普通对象。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
 表格的「版本」列即接口引入版本。
 
 ## 概览
 
-| 函数                | 签名                                                           | 返回       | 说明                                 | 版本  |
-| ------------------- | -------------------------------------------------------------- | ---------- | ------------------------------------ | ----- |
-| `assertString`      | `assertString(val, funcName?, valName?): void`                 | `void`     | 断言值是字符串                       | 0.4.0 |
-| `assertNumber`      | `assertNumber(val, funcName?, valName?): void`                 | `void`     | 断言值是 `number`                    | 0.4.0 |
-| `assertRangeNumber` | `assertRangeNumber(min, max, funcName?): void`                 | `void`     | 断言区间合法                         | 0.4.0 |
-| `assertPrecision`   | `assertPrecision(precision): void`                             | `void`     | 断言精度是 `0..100` 的整数           | 0.4.0 |
-| `assertArray`       | `assertArray(val, funcName?, valName?): void`                  | `void`     | 断言值是数组                         | 0.4.0 |
+| 函数                | 签名                                                     | 返回                    | 说明                       | 版本  |
+| ------------------- | -------------------------------------------------------- | ----------------------- | -------------------------- | ----- |
+| `assertString`      | `assertString(val, options?): asserts val is string`     | `asserts val is string` | 断言值是字符串             | 0.4.0 |
+| `assertNumber`      | `assertNumber(val, options?): asserts val is number`     | `asserts val is number` | 断言值是 `number`          | 0.4.0 |
+| `assertRangeNumber` | `assertRangeNumber(min, max, options?): void`            | `void`                  | 断言区间合法               | 0.4.0 |
+| `assertPrecision`   | `assertPrecision(precision, options?): void`             | `void`                  | 断言精度是 `0..100` 的整数 | 0.4.0 |
+| `assertArray`       | `assertArray(val, options?): asserts val is unknown[]`   | `asserts val is unknown[]` | 断言值是数组            | 0.4.0 |
+| `assertRecord`      | `assertRecord<T>(val, options?): asserts val is T`       | `asserts val is T`      | 断言值是普通对象           | 0.6.0 |
+| `assertRecordArray` | `assertRecordArray<T>(val, options?): asserts val is T[]` | `asserts val is T[]`   | 断言值是普通对象数组       | 0.6.0 |
 | `isEmpty`           | `isEmpty(value: unknown): boolean`                             | `boolean`  | 判断值是否为空                       | 0.4.0 |
 | `isNumeric`         | `isNumeric(value: unknown): boolean`                           | `boolean`  | 判断是否为数字或数字字符串           | 0.4.0 |
 | `isPlainObject`     | `isPlainObject(value: unknown): boolean`                       | `boolean`  | 判断是否为普通对象                   | 0.4.0 |
@@ -44,6 +46,7 @@
 | `toCeil`            | `toCeil(value: number \| string, precision?): number`          | `number`   | 按精度向上取整                       | 0.4.0 |
 | `inRange`           | `inRange(value, min, max): boolean`                            | `boolean`  | 判断是否在 `[min, max]` 内           | 0.4.0 |
 | `toFixed`           | `toFixed(value: number \| string, precision?): string`         | `string`   | 固定小数位格式化                     | 0.4.0 |
+| `toInteger`         | `toInteger(value: number \| string, mode?): number`            | `number`   | 转为安全整数（可配置取整方式）       | 0.6.0 |
 | `formatMoney`       | `formatMoney(value, prefix?, suffix?): string`                 | `string`   | 金额千分位格式化                     | 0.4.0 |
 | `formatMoneyUpper`  | `formatMoneyUpper(value: number \| string): string`            | `string`   | 金额转大写人民币                     | 0.4.0 |
 | `formatBytes`       | `formatBytes(value: number \| string, precision?): string`     | `string`   | 字节数格式化                         | 0.4.0 |
@@ -64,25 +67,39 @@
 
 ## 断言函数
 
-`src/assert.ts`：参数类型与范围的防御性检查。失败时抛 `TypeError`（类型不符）或 `RangeError`（范围不符）。
+`src/assert.ts`：参数类型与范围的防御性检查。失败时抛 `TypeError`（类型不符）或 `RangeError`（长度 / 范围不符）。
+除 `assertRangeNumber` / `assertPrecision` 外，断言函数声明为 `asserts val is T`，通过后 TypeScript 会收窄参数类型。
 
-`funcName` / `valName` 为可选的调用位置补充信息，会拼进错误消息；默认空串时不追加。
+所有断言接收可选的 `AssertOptions`；字符串 / 数组 / 对象断言额外接受 `AllowEmptyOptions`：
 
-### `assertString(val: unknown, funcName = "", valName = ""): void`
+| 选项         | 类型      | 默认值 | 说明                                                       |
+| ------------ | --------- | ------ | ---------------------------------------------------------- |
+| `from`       | `string`  | `""`   | 调用来源（如 `"createUser.payload"`），非空时拼进错误消息  |
+| `message`    | `string`  | —      | 消息正文覆盖，默认使用内置文案                             |
+| `allowEmpty` | `boolean` | `true` | 是否允许空字符串 / 空数组 / 空对象；`false` 时空值抛 `RangeError` |
 
-自 `0.4.0` 起提供。
+错误消息统一以 `[helper]` 开头；`from` 非空时形如 `[helper] createUser.payload: 必须是字符串`。
+`message` 只替换正文，`[helper]` 前缀与 `from` 保留。`options` 传入非对象或 `from` / `message` 不是字符串时
+忽略该字段，不会拼接出额外错误。`allowEmpty` 不是布尔值时按 `true` 处理。
 
-**行为**：`typeof val !== "string"` 时抛 `TypeError`，消息形如
-`[helper]fn: value:  必须是字符串类型`（`funcName` / `valName` 非空时才出现对应片段）。
+### `assertString(val: unknown, options?: AllowEmptyOptions): asserts val is string`
+
+自 `0.4.0` 起提供；`0.6.0` 起第二个参数改为选项对象（`from` / `message` / `allowEmpty`）。
+
+**行为**：`typeof val !== "string"` 时抛 `TypeError`。默认允许空字符串；`allowEmpty: false` 且
+`val.length === 0` 时抛 `RangeError`。空白字符串（长度大于 `0`）不算空。
 
 ```ts
 assertString("a"); // 通过
 assertString(1); // 抛 TypeError
+assertString("", { allowEmpty: false }); // 抛 RangeError
+assertString(1, { from: "createUser.name", message: "必须是名称字符串" });
+// TypeError: [helper] createUser.name: 必须是名称字符串
 ```
 
-### `assertNumber(val: unknown, funcName = "", valName = ""): void`
+### `assertNumber(val: unknown, options?: AssertOptions): asserts val is number`
 
-自 `0.4.0` 起提供。
+自 `0.4.0` 起提供；`0.6.0` 起第二个参数改为选项对象。
 
 **行为**：`typeof val !== "number"` 时抛 `TypeError`。只检查类型：`NaN`、`±Infinity` 均通过。
 
@@ -92,13 +109,13 @@ assertNumber(Number.NaN); // 通过
 assertNumber("1"); // 抛 TypeError
 ```
 
-### `assertRangeNumber(min: number, max: number, funcName = ""): void`
+### `assertRangeNumber(min: number, max: number, options?: AssertOptions): void`
 
-自 `0.4.0` 起提供。
+自 `0.4.0` 起提供；`0.6.0` 起第三个参数改为选项对象。
 
-**行为**：`min` / `max` 为 `NaN` 或 `min > max` 时抛 `RangeError`，消息形如
-`[helper] fn: min 不能大于 max`。`min === max` 合法。自 `0.5.0` 起，`min` / `max`
-不是数字类型时抛 `TypeError`，不再静默通过或在校验中抛原生错误。
+**行为**：`min` / `max` 不是数字类型时抛 `TypeError`；为 `NaN` 时抛 `RangeError`
+（`min 和 max 必须是有效数字`）；`min > max` 时抛 `RangeError`（`min 不能大于 max`）。
+`min === max` 合法。
 
 ```ts
 assertRangeNumber(1, 2); // 通过
@@ -106,12 +123,12 @@ assertRangeNumber(2, 1); // 抛 RangeError
 assertRangeNumber(Number.NaN, 1); // 抛 RangeError
 ```
 
-### `assertPrecision(precision: number): void`
+### `assertPrecision(precision: number, options?: AssertOptions): void`
 
-自 `0.4.0` 起提供。
+自 `0.4.0` 起提供；`0.6.0` 起支持第二个选项参数。
 
-**行为**：`precision` 不是 `0..100` 的整数时抛
-`RangeError("[helper] precision 必须是 0 到 100 之间的整数")`。
+**行为**：`precision` 不是数字类型时抛 `TypeError`；不是 `0..100` 的整数时抛 `RangeError`，
+消息为 `[helper] precision 必须是 0 到 100 之间的整数`（传入 `from` 时带调用位置）。
 
 ```ts
 assertPrecision(0); // 通过
@@ -119,20 +136,54 @@ assertPrecision(100); // 通过
 assertPrecision(1.5); // 抛 RangeError
 ```
 
-### `assertArray(val: unknown, funcName = "", valName = ""): void`
+### `assertArray(val: unknown, options?: AllowEmptyOptions): asserts val is unknown[]`
 
-自 `0.4.0` 起提供。
+自 `0.4.0` 起提供；`0.6.0` 起第二个参数改为选项对象（`from` / `message` / `allowEmpty`）。
 
-**行为**：`Array.isArray(val)` 为 `false` 时抛 `TypeError`。空数组 `[]` 通过。
+**行为**：`Array.isArray(val)` 为 `false` 时抛 `TypeError`。默认允许空数组；
+`allowEmpty: false` 且 `val.length === 0` 时抛 `RangeError`。稀疏数组按 `length` 判断。
 
 ```ts
 assertArray([]); // 通过
 assertArray({}); // 抛 TypeError
+assertArray([], { allowEmpty: false }); // 抛 RangeError
+```
+
+### `assertRecord<T = Record<string, unknown>>(val: unknown, options?: AllowEmptyOptions): asserts val is T`
+
+自 `0.6.0` 起提供。
+
+**行为**：`isPlainObject(val)` 为 `false` 时抛 `TypeError`。默认允许空对象；
+`allowEmpty: false` 且无自有可枚举字符串键时抛 `RangeError`。
+运行时只校验「普通对象」，不校验泛型 `T` 的具体字段；`T` 仅影响类型收窄。
+
+```ts
+assertRecord({ a: 1 }); // 通过
+assertRecord(Object.create(null)); // 通过
+assertRecord([]); // 抛 TypeError
+assertRecord({}, { allowEmpty: false }); // 抛 RangeError
+```
+
+### `assertRecordArray<T = Record<string, unknown>>(val: unknown, options?: AllowEmptyOptions): asserts val is T[]`
+
+自 `0.6.0` 起提供。
+
+**行为**：不是数组时抛 `TypeError`；任一元素不是普通对象时抛 `TypeError`。
+默认允许空数组；`allowEmpty: false` 且数组为空时抛 `RangeError`。
+`allowEmpty` 只约束数组本身，不作用于元素。传入 `from` 时，元素错误消息会带上下标；
+传入 `message` 时，数组级与元素级错误都使用该正文。
+
+```ts
+assertRecordArray([{ a: 1 }, { b: 2 }]); // 通过
+assertRecordArray([{ a: 1 }, 1], { from: "list" });
+// TypeError: [helper] list[1]: 必须是普通对象
+assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 ```
 
 ## 验证函数
 
 `src/validation.ts`：只做结构与格式判断，不做任何数据转换。非字符串输入一律返回 `false`。
+`isPlainObject` 实现位于 `src/object.ts`，按功能归类在此章节，从包入口同样可直接导入。
 
 ### `isEmpty(value: unknown): boolean`
 
@@ -191,7 +242,14 @@ isNumeric([]); // false
 
 自 `0.4.0` 起提供。
 
-**行为与边界**：原型为 `Object.prototype` 或 `null` 的对象为 `true`；数组、类实例、`Date`、`Map` / `Set`、函数、包装对象、`null` 均为 `false`。
+**行为与边界**：原型为当前 realm 的 `Object.prototype`、`null`，或跨 realm 的普通对象为 `true`；
+数组、类实例、`Date`、`Map` / `Set` / `WeakMap` / `WeakSet`、`RegExp`、`Error`、`Promise`、
+包装对象、`arguments`、`Object.create({})`、已撤销的 `Proxy`、函数、原始值均为 `false`。
+带自定义 `Symbol.toStringTag` 的普通对象仍为 `true`。
+
+判断顺序：排除原始值与 `null` → 原型为 `null` → 原型为当前 realm 的 `Object.prototype`
+→ 原型自有的 `constructor` 源码与原生 `Object` 一致（覆盖跨 realm 普通对象）。
+通过 `Object.setPrototypeOf` 伪造原型的极端对象无法内省，按非纯对象处理。
 
 ```ts
 isPlainObject({}); // true
@@ -199,6 +257,7 @@ isPlainObject(Object.create(null)); // true
 isPlainObject([]); // false
 isPlainObject(new Date()); // false
 isPlainObject(new (class A {})()); // false
+isPlainObject(Object.create({})); // false
 ```
 
 ### `isEmail(value: unknown): boolean`
@@ -475,10 +534,12 @@ rangeClamp(1, 2, 1); // 抛 RangeError
 
 **行为与边界**：
 
-- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 实现为 `factor = 10 ** precision`，`Math.round(Number(value) * factor) / factor`。
 - `.5` 按 `Math.round` 语义向正无穷舍入：`toRound(2.5)` → `3`，`toRound(-2.5)` → `-2`。
 - `NaN`、`±Infinity`、`"abc"`、空串等返回 `0`。
+- 结果超出安全整数范围时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`（自 `0.6.0`）。
+- 舍入结果为 `-0` 时归一为 `0`（自 `0.6.0`）。
 - 受 IEEE-754 表示影响，`toRound(1.005, 2)` → `1`。
 
 ```ts
@@ -496,7 +557,7 @@ toRound(1, -1); // 抛 RangeError
 
 自 `0.4.0` 起提供。
 
-**行为**：与 `toRound` 相同的精度校验与非数字兜底，舍入方式为 `Math.floor`。
+**行为**：与 `toRound` 相同的精度校验、非数字兜底与安全整数钳制，舍入方式为 `Math.floor`。
 
 ```ts
 toFloor(1.239, 2); // 1.23
@@ -509,7 +570,7 @@ toFloor("abc", 2); // 0
 
 自 `0.4.0` 起提供。
 
-**行为**：与 `toRound` 相同的精度校验与非数字兜底，舍入方式为 `Math.ceil`。
+**行为**：与 `toRound` 相同的精度校验、非数字兜底与安全整数钳制，舍入方式为 `Math.ceil`。
 
 ```ts
 toCeil(1.231, 2); // 1.24
@@ -545,10 +606,10 @@ inRange(1, 3, 1); // 抛 RangeError
 
 **行为与边界**：
 
-- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 数字字符串会先转换再 `toFixed`。
 - `NaN` → `"NaN"`，`Infinity` → `"Infinity"`，`"abc"` → `"abc"`。
-- 舍入遵循 `Number.prototype.toFixed`。
+- 舍入遵循 `Number.prototype.toFixed`；舍入到负零时输出 `"0"` / `"0.0"`，不带负号。
 - 自 `0.5.0` 起，无法安全转成字符串的极端值（如无 `toString` / `valueOf` 的对象）返回 `""`，
   不再抛原生 `TypeError`。
 
@@ -558,6 +619,37 @@ toFixed(1.235, 2); // "1.24"
 toFixed("1.2"); // "1.20"
 toFixed("abc"); // "abc"
 toFixed(1, 101); // 抛 RangeError
+```
+
+### `toInteger(value: number | string, mode: RoundMode = "trunc"): number`
+
+自 `0.6.0` 起提供。
+
+**参数**：
+
+| 参数    | 类型                                      | 默认值    | 说明                                       |
+| ------- | ----------------------------------------- | --------- | ------------------------------------------ |
+| `value` | `number \| string`                        | —         | 有限数字或可完整转换为有限数字的字符串     |
+| `mode`  | `"trunc" \| "floor" \| "ceil" \| "round"` | `"trunc"` | 取整方式，默认向零截断                     |
+
+**行为与边界**：
+
+- `value` 先经 `isNumeric` 校验；字符串会先 `trim`，只接受可完整转换为有限数字的值。
+- `NaN`、`±Infinity`、非数字字符串、空串与运行期传入的未知 `mode` 返回 `0`，不抛错。
+- 默认 `Math.trunc`，与 `toRound` / `toFloor` / `toCeil` 的精度舍入不同，这里只做整数取整。
+- 取整后超出安全整数范围时按方向钳制：正方向返回 `Number.MAX_SAFE_INTEGER`，
+  负方向返回 `Number.MIN_SAFE_INTEGER`。
+- 结果为 `-0` 时归一为 `0`。
+- 不修改入参，不做隐式类型转换。
+
+```ts
+toInteger(1.9); // 1
+toInteger(-1.9); // -1
+toInteger("1.9"); // 1
+toInteger("1.5", "round"); // 2
+toInteger(Number.NaN); // 0
+toInteger(Number.POSITIVE_INFINITY); // 0
+toInteger("abc"); // 0
 ```
 
 ## 格式化函数
@@ -624,7 +716,7 @@ formatMoneyUpper("abc"); // ""
 
 - 单位按 1024 进位：`B` / `KB` / `MB` / `GB` / `TB` / `PB`；超过 `PB` 继续以 `PB` 表示。
 - 使用向上舍入（`toCeil`）保留 `precision` 位小数，默认 2 位。
-- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 小于 1024 时直接输出字节数；负数原样输出（如 `-5` → `"-5 B"`）。
 - 非数字返回 `"0 B"`。
 
@@ -651,7 +743,7 @@ formatBytes(1024, 101); // 抛 RangeError
 - 小于 1000 原样输出数字字符串。
 - 1000~9999 除以 1000 并加 `K`；10000 及以上除以 10000 并加 `W`。
 - 使用向下舍入（`toFloor`）保留 `precision` 位小数，默认 1 位。
-- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`。
+- `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 非数字（含 `NaN`、`±Infinity`）返回 `"-"`。
 
 ```ts
@@ -772,7 +864,8 @@ randomInt(1.5, 3); // 抛 RangeError
 - 用 53 位随机分数生成 `[min, max)` 内的值，再按 `precision` 四舍五入。
 - 舍入后可能越过边界，结果会被限制回 `[min, max]` 闭区间。
 - `min === max` 直接返回该值。
-- `min` / `max` 不是有限数字、`min > max`、`max - min` 溢出（如 `-MAX_VALUE..MAX_VALUE`）或 `precision` 非法时抛 `RangeError`。
+- `min` / `max` 不是有限数字、`min > max`、`max - min` 溢出（如 `-MAX_VALUE..MAX_VALUE`）时抛 `RangeError`；
+  `precision` 非数字抛 `TypeError`，不在 `0..100` 抛 `RangeError`。
 
 ```ts
 randomFloat(0, 1); // 0~1，例如 0.42
@@ -1004,10 +1097,15 @@ import {
 
 ## 错误
 
-- 断言函数：类型不符抛 `TypeError`，范围 / 精度不符抛 `RangeError`；`assertRangeNumber`
-  的 `min` / `max` 非数字时抛 `TypeError`（`0.5.0`）。
+- 断言函数：类型不符抛 `TypeError`，长度 / 范围 / 精度不符抛 `RangeError`；`assertRangeNumber`
+  的 `min` / `max` 非数字、`assertPrecision` 的 `precision` 非数字时抛 `TypeError`（`0.6.0`）。
+- `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`：`allowEmpty: false`
+  且值为空时抛 `RangeError`（`0.6.0`）。
 - `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 为 `NaN` 时抛 `RangeError`。
-- `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` / `assertPrecision`：`precision` 非法时抛 `RangeError`。
+- `toInteger` 不抛错：未通过 `isNumeric`（`NaN` / `±Infinity` / 非数字字符串 / 非 `number`）或
+  未知 `mode` 返回 `0`；超出安全整数时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`（`0.6.0`）。
+- `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` / `assertPrecision`：
+  `precision` 不是数字时抛 `TypeError`，不是 `0..100` 的整数时抛 `RangeError`（`0.6.0`）。
 - `debounce` / `throttle`：`fn` 不是函数时抛 `TypeError`（`0.5.0`，创建阶段）。
 - `randomString`：`length` 非正整数或 `chars` 少于 2 个字符抛 `RangeError`；`chars` 非字符串抛 `TypeError`。
 - `randomInteger`：`length` 不是 `1..15` 的整数抛 `RangeError`。
@@ -1020,8 +1118,11 @@ import {
 
 | 触发点                                                                                        | 条件                                           | 消息                                                   |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| `assertString` / `assertNumber` / `assertArray`                                               | 类型不符                                       | `[helper]… 必须是字符串类型 / 数字 / 数组`             |
-| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min > max` 或 `min` / `max` 为 `NaN`          | `[helper] …min 不能大于 max`                           |
+| `assertString` / `assertNumber` / `assertArray` / `assertRecord` / `assertRecordArray`        | 类型不符                                       | `[helper] … 必须是字符串 / 数字 / 数组 / 普通对象`     |
+| `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`                         | `allowEmpty: false` 且值为空                   | `[helper] … 字符串 / 数组 / 对象不能为空`              |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min` / `max` 为 `NaN`                         | `[helper] …min 和 max 必须是有效数字`                  |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min > max`                                    | `[helper] …min 不能大于 max`                           |
+| `assertPrecision`                                                                             | `precision` 不是数字                           | `[helper] … precision 必须是数字`                      |
 | `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数               | `[helper] precision 必须是 0 到 100 之间的整数`        |
 | `randomString`                                                                                | `length` 不是正整数                            | `[helper] randomString: length 必须是正整数`           |
 | `randomString`                                                                                | `chars` 少于 2 个字符                          | `[helper] randomString: chars 至少需要 2 个字符`       |

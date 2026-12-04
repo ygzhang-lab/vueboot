@@ -60,22 +60,6 @@ export function isNumeric(value: unknown): boolean {
   return false;
 }
 
-/**
- * 判断是否为普通对象：原型为 `Object.prototype` 或 `null`。
- *
- * 类实例、数组、函数、`Date`、`Map` / `Set`、包装对象均为 `false`；
- * `Object.create(null)` 为 `true`。
- */
-export function isPlainObject(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
-  try {
-    const proto = Object.getPrototypeOf(value);
-    return proto === null || proto === Object.prototype;
-  } catch {
-    // 已撤销的 Proxy 等无法内省的极端对象
-    return false;
-  }
-}
 
 /**
  * 判断是否为 `http` / `https` 绝对地址。

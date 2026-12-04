@@ -20,7 +20,8 @@ const objectCtorString = funcToString.call(Object);
  * 判断依据（按优先级）：
  * 1. `typeof !== "object"` 或 `null` → `false`
  * 2. 原型为 `null` → `true`（`Object.create(null)`）
- * 3. 原型为当前 realm 的 `Object.prototype` → `true`
+ * 3. 原型为当前 realm 的 `Object.prototype` → `true`（标签为 `[object Arguments]`
+ *    且自有 `callee` 的 `arguments` 对象除外）
  * 4. 原型自有的 `constructor` 源码与原生 `Object` 一致 → `true`（覆盖跨 realm 普通对象，
  *    同时排除 class 实例、内置对象等所有非纯对象）
  *
@@ -44,8 +45,15 @@ export function isPlainObject(
     }
 
     // 3. 同 realm 普通对象（字面量、new Object()、Object.create(Object.prototype)）
-    //    极快且覆盖了绝大多数真实用例
+    //    极快且覆盖了绝大多数真实用例。
+    //    `arguments` 的 [[Prototype]] 也是 Object.prototype，需按标签与自有 callee 排除。
     if (proto === Object.prototype) {
+      if (
+        Object.prototype.toString.call(value) === "[object Arguments]" &&
+        Object.prototype.hasOwnProperty.call(value, "callee")
+      ) {
+        return false;
+      }
       return true;
     }
 

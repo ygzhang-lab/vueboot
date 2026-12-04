@@ -7,7 +7,6 @@ import {
   isChinaIdCard,
   isChinaMobile,
   isNumeric,
-  isPlainObject,
 } from "../index";
 
 describe("isEmpty", () => {
@@ -63,28 +62,6 @@ describe("isNumeric", () => {
   });
 });
 
-describe("isPlainObject", () => {
-  class Point {
-    constructor(public x: number) {}
-  }
-
-  it("接受普通对象与无原型对象", () => {
-    expect(isPlainObject({})).toBe(true);
-    expect(isPlainObject({ a: 1 })).toBe(true);
-    expect(isPlainObject(Object.create(null))).toBe(true);
-  });
-
-  it("拒绝数组、类实例与其它对象", () => {
-    expect(isPlainObject(null)).toBe(false);
-    expect(isPlainObject([])).toBe(false);
-    expect(isPlainObject(new Point(1))).toBe(false);
-    expect(isPlainObject(new Date())).toBe(false);
-    expect(isPlainObject(/a/)).toBe(false);
-    expect(isPlainObject(new Map())).toBe(false);
-    expect(isPlainObject(() => undefined)).toBe(false);
-    expect(isPlainObject("a")).toBe(false);
-  });
-});
 
 describe("isEmail", () => {
   it("接受常见邮箱格式", () => {
@@ -164,12 +141,10 @@ describe("极端对象入参", () => {
     return proxy;
   }
 
-  it("isEmpty / isPlainObject 对已撤销的 Proxy 返回 false，不抛错", () => {
+  it("isEmpty 对已撤销的 Proxy 返回 false，不抛错", () => {
     const proxy = revokedProxy();
     expect(() => isEmpty(proxy)).not.toThrow();
     expect(isEmpty(proxy)).toBe(false);
-    expect(() => isPlainObject(proxy)).not.toThrow();
-    expect(isPlainObject(proxy)).toBe(false);
   });
 
   it("其余判断函数对 Symbol 等 unknown 入参只返回 false", () => {

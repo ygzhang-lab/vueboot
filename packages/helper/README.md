@@ -49,10 +49,10 @@ const search = debounce((keyword: string) => fetch(`/api?q=${keyword}`), 300);
 
 | 分类   | 函数                                                                                                                                |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 断言   | `assertString` / `assertNumber` / `assertRangeNumber` / `assertPrecision` / `assertArray`                                           |
+| 断言   | `assertString` / `assertNumber` / `assertRangeNumber` / `assertPrecision` / `assertArray` / `assertRecord` / `assertRecordArray`     |
 | 验证   | `isEmpty` / `isNumeric` / `isPlainObject` / `isEmail` / `isHttpUrl` / `isChinaMobile` / `isChinaIdCard` / `isChinaUSCC`             |
 | 字符串 | `capitalize` / `camelCase` / `pascalCase` / `kebabCase` / `snakeCase` / `cutString` / `cleanString` / `stripHtml` / `maskSensitive` |
-| 数字   | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed`                                                             |
+| 数字   | `rangeClamp` / `toRound` / `toFloor` / `toCeil` / `inRange` / `toFixed` / `toInteger`                                                |
 | 格式化 | `formatMoney` / `formatMoneyUpper` / `formatBytes` / `formatKW`                                                                     |
 | 随机   | `randomString` / `randomInteger` / `randomInt` / `randomFloat`                                                                      |
 | 对象   | `deepClone` / `deepMerge`                                                                                                           |
@@ -87,6 +87,22 @@ isChinaUSCC("91350100M000100Y43"); // true
 ```
 
 这些校验都只做格式与校验码判断，不代表号码真实归属或企业真实存在。`isEmail` 是轻量规则，**不支持 `user+tag@example.com` 这类 `+` 标签**。
+
+### 参数断言
+
+```ts
+import { assertRecord, assertRecordArray } from "@vueboot/helper";
+
+assertRecord(payload, { from: "createUser.payload" });
+// 非普通对象：TypeError: [helper] createUser.payload: 必须是普通对象
+assertRecordArray(list, { from: "createUser.list", allowEmpty: false });
+// 空数组：RangeError；元素非普通对象：[helper] createUser.list[1]: 必须是普通对象
+```
+
+断言函数统一接收可选的 `{ from, message, allowEmpty }`：`from` 用于在错误消息中标出调用路径，
+`message` 覆盖消息正文，`allowEmpty` 默认 `true`、传 `false` 时拒绝空字符串 / 空数组 / 空对象。
+断言通过后 TypeScript 会收窄类型（如 `assertRecord(data)` 后 `data` 的字段可按对象访问）。
+类型不符抛 `TypeError`，长度 / 范围不符抛 `RangeError`。完整选项与错误消息见 [API](./API.md#断言函数)。
 
 ### 字段命名转换
 
@@ -139,6 +155,7 @@ import {
   toFloor,
   toCeil,
   toFixed,
+  toInteger,
 } from "@vueboot/helper";
 
 rangeClamp(120, 0, 100); // 100
@@ -147,9 +164,11 @@ toRound(1.2345, 2); // 1.23
 toFloor("1.239", 2); // 1.23
 toCeil(1.231, 2); // 1.24
 toFixed(1.2, 2); // "1.20"
+toInteger(1.9); // 1 —— 默认向零截断
+toInteger(1.5, "round"); // 2
 ```
 
-`rangeClamp` / `inRange` 的 `min > max` 会抛 `RangeError`；`toRound` / `toFloor` / `toCeil` 接受数字或数字字符串，非法值统一返回 `0`；精度必须是 `0..100` 的整数。
+`rangeClamp` / `inRange` 的 `min > max` 会抛 `RangeError`；`toRound` / `toFloor` / `toCeil` 接受数字或数字字符串，非法值统一返回 `0`，结果超出安全整数时按方向返回最大 / 最小值；精度必须是 `0..100` 的整数。`toInteger` 接受数字或数字字符串，非数字 / `NaN` / `±Infinity` 返回 `0`，超出安全整数时按方向返回最大 / 最小值，不抛错。
 
 ### 金额与字节展示
 

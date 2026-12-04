@@ -1,5 +1,6 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { deepClone, deepMerge } from "../index";
+import { deepClone, deepMerge, isPlainObject } from "../index";
 
 describe("deepClone", () => {
   it("原始值与函数按原样返回", () => {
@@ -158,5 +159,61 @@ describe("deepMerge", () => {
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect("polluted" in result).toBe(false);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
+describe("isPlainObject", () => {
+  class Point {
+    constructor(public x: number) {}
+  }
+
+  it("接受普通对象与无原型对象", () => {
+    expect(isPlainObject({})).toBe(true);
+    expect(isPlainObject({ a: 1 })).toBe(true);
+    expect(isPlainObject(new Object())).toBe(true);
+    expect(isPlainObject(Object.create(null))).toBe(true);
+    expect(isPlainObject(Object.create(Object.prototype))).toBe(true);
+  });
+
+  it("接受跨 realm 的普通对象与带自定义 Symbol.toStringTag 的普通对象", () => {
+    const crossRealm = runInNewContext("({ a: 1 })") as Record<string, unknown>;
+    expect(isPlainObject(crossRealm)).toBe(true);
+
+    const tagged = { [Symbol.toStringTag]: "Custom" };
+    expect(isPlainObject(tagged)).toBe(true);
+  });
+
+  it("拒绝数组、类实例与其它对象", () => {
+    expect(isPlainObject(null)).toBe(false);
+    expect(isPlainObject(undefined)).toBe(false);
+    expect(isPlainObject([])).toBe(false);
+    expect(isPlainObject(new Point(1))).toBe(false);
+    expect(isPlainObject(Object.create({ a: 1 }))).toBe(false);
+    expect(isPlainObject(new Date())).toBe(false);
+    expect(isPlainObject(/a/)).toBe(false);
+    expect(isPlainObject(new Map())).toBe(false);
+    expect(isPlainObject(new Set())).toBe(false);
+    expect(isPlainObject(new WeakMap())).toBe(false);
+    expect(isPlainObject(new WeakSet())).toBe(false);
+    expect(isPlainObject(new Error("x"))).toBe(false);
+    expect(isPlainObject(Promise.resolve())).toBe(false);
+    expect(isPlainObject(new String("a"))).toBe(false);
+    expect(isPlainObject(new Number(1))).toBe(false);
+    expect(isPlainObject(new Boolean(true))).toBe(false);
+    expect(isPlainObject(() => undefined)).toBe(false);
+    expect(isPlainObject("a")).toBe(false);
+    expect(isPlainObject(1)).toBe(false);
+  });
+
+  it("对 arguments 与已撤销的 Proxy 返回 false，不抛错", () => {
+    function getArguments(..._args: unknown[]): IArguments {
+      return arguments;
+    }
+    expect(isPlainObject(getArguments(1))).toBe(false);
+
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => isPlainObject(proxy)).not.toThrow();
+    expect(isPlainObject(proxy)).toBe(false);
   });
 });

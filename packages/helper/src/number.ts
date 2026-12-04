@@ -12,7 +12,7 @@ import { isNumeric } from "./validation";
  * 非 `number` 的 `value` 同样返回 `NaN`，不做隐式类型转换。
  */
 export function rangeClamp(value: number, min: number, max: number): number {
-  assertRangeNumber(min, max, "rangeClamp");
+  assertRangeNumber(min, max, { funcName: "rangeClamp" });
   if (typeof value !== "number") return Number.NaN;
   return Math.min(Math.max(value, min), max);
 }
@@ -65,7 +65,7 @@ export function toCeil(value: number | string, precision = 0): number {
  * `NaN` 与非 `number` 的 `value` 永远返回 `false`。
  */
 export function inRange(value: number, min: number, max: number): boolean {
-  assertRangeNumber(min, max, "inRange");
+  assertRangeNumber(min, max, { funcName: "inRange" });
   if (typeof value !== "number") return false;
   return value >= min && value <= max;
 }
@@ -87,4 +87,43 @@ export function toFixed(value: number | string, precision = 2): string {
     }
   }
   return Number(value).toFixed(precision);
+}
+
+/** 取整策略：向零 / 向下 / 向上 / 四舍五入 */
+export type RoundMode = "trunc" | "floor" | "ceil" | "round";
+
+export interface ToIntegerOptions {
+  /** 取整方式，默认 "trunc"（向零截断） */
+  mode?: RoundMode;
+  /** 越界（NaN / Infinity / 超出安全整数）时返回什么，默认抛错；传 null 则返回 null */
+  onInvalid?: "throw" | null;
+}
+
+/**
+ * 将 number 转为整数（仍返回 number 类型）。
+ *
+ * - 默认向零截断（Math.trunc）
+ * - NaN / ±Infinity / 超出 Number.MAX_SAFE_INTEGER 视为非法，默认抛 RangeError
+ * - 传 `onInvalid: null` 时非法返回 null，便于调用方处理
+ */
+export function toInteger(
+  value: number,
+  { mode = "trunc", onInvalid = "throw" }: ToIntegerOptions = {},
+): number {
+  if (!Number.isFinite(value) || !Number.isSafeInteger(Math.trunc(value))) {
+    if (onInvalid === "throw") {
+      throw new RangeError(`Cannot convert to integer: ${value}`);
+    }
+    return null as unknown as number; // 见下方说明
+  }
+  switch (mode) {
+    case "trunc":
+      return Math.trunc(value);
+    case "floor":
+      return Math.floor(value);
+    case "ceil":
+      return Math.ceil(value);
+    case "round":
+      return Math.round(value);
+  }
 }

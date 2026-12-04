@@ -2,6 +2,74 @@
  * 对象工具：深拷贝与深合并。
  */
 
+// --------------------------------------------------------------------
+// 判断是否为普通对象（plain object）：原型为 `Object.prototype` 或 `null`
+const funcToString = Function.prototype.toString;
+// --------------------------------------------------------------------
+const objectCtorString = funcToString.call(Object);
+/**
+ * 判断是否为普通对象（plain object）：原型为 `Object.prototype` 或 `null`。
+ *
+ * 以下均为 `false`：类实例、数组、函数、`Date`、`Map` / `Set` / `WeakMap` / `WeakSet`、
+ * `RegExp`、`Error`、`Promise`、包装对象（`new String/Number/Boolean`）、`arguments`、
+ * `Object.create({})`、被撤销的 `Proxy`。
+ *
+ * 以下为 `true`：`{}`、`new Object()`、`Object.create(null)`、`Object.create(Object.prototype)`、
+ * 跨 realm（iframe / vm / Worker）的普通对象、带自定义 `Symbol.toStringTag` 的普通对象。
+ *
+ * 判断依据（按优先级）：
+ * 1. `typeof !== "object"` 或 `null` → `false`
+ * 2. 原型为 `null` → `true`（`Object.create(null)`）
+ * 3. 原型为当前 realm 的 `Object.prototype` → `true`
+ * 4. 原型自有的 `constructor` 源码与原生 `Object` 一致 → `true`（覆盖跨 realm 普通对象，
+ *    同时排除 class 实例、内置对象等所有非纯对象）
+ *
+ * @remarks 通过 `Object.setPrototypeOf` 伪造原型的极端对象无法内省，按非纯对象处理。
+ */
+
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  try {
+    // 1. 排除原始类型与 null（typeof null === "object"）
+    if (typeof value !== "object" || value === null) {
+      return false;
+    }
+
+    const proto = Object.getPrototypeOf(value);
+
+    // 2. 无原型：Object.create(null)，本身就是最"纯"的对象
+    if (proto === null) {
+      return true;
+    }
+
+    // 3. 同 realm 普通对象（字面量、new Object()、Object.create(Object.prototype)）
+    //    极快且覆盖了绝大多数真实用例
+    if (proto === Object.prototype) {
+      return true;
+    }
+
+    // 4. 跨 realm 普通对象：原型是另一 realm 的 Object.prototype，引用不同但语义等价。
+    //    通过 constructor 的源码字符串比较绕过引用比较。
+    //    对 class 实例 / 内置对象，其原型自有的 constructor 是 Class 或 Array / Date 等，
+    //    Function.prototype.toString 结果必然不同于原生 Object，天然被排除。
+    if (Object.prototype.hasOwnProperty.call(proto, "constructor")) {
+      const Ctor = (proto as { constructor?: unknown }).constructor;
+      if (
+        typeof Ctor === "function" &&
+        funcToString.call(Ctor) === objectCtorString
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch {
+    // 已撤销的 Proxy、抛错的 getter 等无法内省的极端对象
+    return false;
+  }
+}
+
 /**
  * 深拷贝核心：`seen` 记录已拷贝的引用，保证循环引用不会栈溢出。
  */

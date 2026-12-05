@@ -18,8 +18,9 @@
 - `plugin.ts`：`ComposablesPlugin`（安装时 `setupEnvironment(options)`，把 `$env` 挂到全局属性）。
 - `index.ts`：导出两个 composable、`setupEnvironment`、三个内联工具
   （`useColorMode` / `usePreferredDark` / `useEventListener`）、`ComposablesPlugin`、
-  UA 版本工具与公共类型；`useMediaQuery` 不导出，`parseUserAgent` /
-  `resolveOrientation` 等纯函数需要从具体文件导入。
+  UA 版本工具与公共类型；`useMediaQuery` 不导出。`parseUserAgent` /
+  `resolveOrientation` 等纯函数不在主入口桶导出，必须从
+  `@vueboot/composables/user-agent` / `@vueboot/composables/orientation` 子路径导入。
 
 ## 懒初始化（0.4.0）
 
@@ -156,7 +157,8 @@
 - `readAndroidVersionFromClientHints()` 必须吞掉所有异常并返回 `null`；
   它会异步补写被 Chromium 冻结的 Android 版本，只在快照未被新刷新替换时写入。
 - `refreshUserAgent()` 同步替换快照后返回 UA-CH 补写 Promise；调用方可以 await，但首屏不依赖。
-- 解析规则细节（品牌 / 内核 / App 容器）在 `user-agent.ts` 顶部注释，改动前先读；
+- 解析规则细节（品牌 / 内核 / App 容器）分散在 `user-agent.ts` 的规则常量与
+  `parseUserAgent` 分段注释中，改动前先通读；
   `isChrome` / `isEdge` 是品牌布尔，内核看 `isWebKit` / `isBlink` / `isGecko` / `isChromium`。
 - 纯函数 `parseUserAgent` / `resolveOrientation` / `compareVersion` 不依赖 Vue，
   SSR 或 node 场景优先使用它们。
@@ -164,6 +166,17 @@
   等公开入口必须容忍 `null` / 非对象 / 错误类型：纯函数按空快照或 fallback 处理，
   非有限尺寸视为不可用，非法主题值忽略。不得因未校验而抛原生 `TypeError`；
   `lightClass` / `darkClass` 的「原样传给 `classList.toggle`」契约除外。
+  - 类型签名必须与运行时兜底一致：`parseUserAgent(input?)`、
+    `resolveOrientation(input?: Partial<OrientationInput> | null)`、
+    `useColorMode(options?: ... | null)`、`setupEnvironment(options?: ... | null)`。
+  - `detectTouchSupport` 与 `detectDeviceCapabilities` 必须共用 `toFiniteNumber` 归一化
+    `maxTouchPoints`；`"5"` 不能再被隐式转换成有触屏。
+  - `readUserAgentSnapshot` 读取 `navigator.userAgent` 必须 `try/catch`：getter 抛错 /
+    非字符串按空 UA 处理，能力探查结果保留。
+  - `useEventListener` 对非空字符串 event + 函数 listener 之外的入参返回 noop，不抛错。
+  - `useColorMode` 的 `storageKey` 非字符串 / 空串回落默认 key；自定义 `storage` 不是
+    Web Storage 形状时按不可用处理。
+  - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 options 按缺省处理。
 
 ## 测试
 

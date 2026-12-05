@@ -81,9 +81,27 @@ function warnComponentScope(): void {
   );
 }
 
+/** Web Storage 形状：三个方法都是函数；属性读取异常按非法处理 */
+function isStorageLike(value: unknown): value is Storage {
+  if (value === null || typeof value !== "object") return false;
+  try {
+    const store = value as Partial<Storage>;
+    return (
+      typeof store.getItem === "function" &&
+      typeof store.setItem === "function" &&
+      typeof store.removeItem === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** 解析 storage 后端：自定义优先，否则读 window.localStorage（无 DOM / 访问抛错时为 undefined） */
 function resolveStorage(custom: Storage | undefined): Storage | undefined {
-  if (custom !== undefined) return custom;
+  if (custom !== undefined) {
+    // 自定义后端形状不合法时按「不可用」处理，避免请求期才抛原生 TypeError
+    return isStorageLike(custom) ? custom : undefined;
+  }
   if (!canUseDOM) return undefined;
   try {
     return window.localStorage;
@@ -99,9 +117,12 @@ function resolveStorage(custom: Storage | undefined): Storage | undefined {
  * 无 DOM（SSR / node）时整条链路不监听、不抛错：写入只改内存。
  * 唯一允许向外抛的是 `document.querySelector("html")` 与随后的 classList 操作，
  * storage / getComputedStyle / 临时 style 注入 / StorageEvent 构造全部 try/catch。
+ *
+ * @param options 主题选项；`null` / 非对象按默认配置处理
+ * @returns 可写主题 ref；赋值只接受 `"auto"` / `"light"` / `"dark"`
  */
 export function useColorMode(
-  options: UseColorModeOptions = {},
+  options: UseColorModeOptions | null = {},
 ): WritableComputedRef<ColorMode> {
   if (getCurrentInstance()) warnComponentScope();
 
@@ -110,12 +131,16 @@ export function useColorMode(
   const opts: UseColorModeOptions =
     options !== null && typeof options === "object" ? options : {};
   const {
-    storageKey = DEFAULT_STORAGE_KEY,
     initialValue: initialValueOption,
     emitAuto = false,
     listenToStorageChanges = true,
     disableTransition = true,
   } = opts;
+  // 非字符串 / 空字符串 key 回落到默认值，避免把非法 key 写进 storage
+  const storageKey =
+    typeof opts.storageKey === "string" && opts.storageKey
+      ? opts.storageKey
+      : DEFAULT_STORAGE_KEY;
 
   const initial = isColorMode(initialValueOption) ? initialValueOption : "auto";
 

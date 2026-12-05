@@ -11,7 +11,11 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
+  dom.restore();
+});
 
 function storage(): { getItem: (key: string) => string | null } {
   return dom.window.localStorage as {

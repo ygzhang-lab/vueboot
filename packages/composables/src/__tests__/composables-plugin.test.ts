@@ -71,4 +71,18 @@ describe("ComposablesPlugin", () => {
     expect(() => ComposablesPlugin.install(app)).not.toThrow();
     expect(app.config.globalProperties.$env).toBe(useEnvironment());
   });
+
+  it("install 对非法 app / options 静默跳过或忽略", () => {
+    expect(() => ComposablesPlugin.install(null as never)).not.toThrow();
+    expect(() => ComposablesPlugin.install(undefined as never)).not.toThrow();
+    expect(() => ComposablesPlugin.install({} as never)).not.toThrow();
+    expect(() =>
+      ComposablesPlugin.install({
+        config: { globalProperties: "not-an-object" },
+      } as never),
+    ).not.toThrow();
+    expect(() =>
+      ComposablesPlugin.install(createAppStub(), "bad" as never),
+    ).not.toThrow();
+  });
 });

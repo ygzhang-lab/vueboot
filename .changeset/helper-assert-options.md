@@ -1,5 +1,0 @@
----
-"@vueboot/helper": minor
----
-
-断言选项重构为 `{ from, message, allowEmpty }`：`from` 替代 `funcName` / `valName` 用于定位调用来源，`allowEmpty` 替代 `empty` 并支持空字符串，`message` 可覆盖消息正文（数组断言同时作用于元素错误）；`assertString` / `assertNumber` / `assertArray` / `assertRecord` / `assertRecordArray` 支持 `asserts` 类型收窄。新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`；`toInteger` 由 `ToIntegerOptions` 选项对象改为 `(value, mode)` 签名，非法输入返回 `0` 而非抛错；`isNumeric` 收紧为只接受十进制字符串（`0x` / `0b` / `0o` 前缀返回 `false`），十六进制改用 `isHex` / `parseInteger`。重构 `isPlainObject`，支持跨 realm 普通对象并排除 `arguments` 等伪普通对象；`deepClone` 支持 `TypedArray` / `ArrayBuffer` / `DataView`，修复稀疏数组 `length` 与不可克隆宿主对象，`deepMerge` 忽略顶层非普通对象并防御循环引用；`cutString` 改为按 Unicode 码点截断，`maskSensitive` 修复 8 位固定电话脱敏会泄露原号码的问题；`formatMoney` 修复负数舍入到 0 时输出 `-0.00`，`formatMoneyUpper` 修复超大金额输出乱码，`formatBytes` / `formatKW` 不再被安全整数范围钳制；`randomString` 字符集按 Unicode 码点抽样，`randomFloat` 大数值区间不再因安全整数钳制退化到边界；`throttle` 修复到达周期末尾时未清除尾调用 timer 导致的重复执行，并让尾调用对齐到周期末尾；`toBool` 的自定义字符串列表改为忽略大小写与首尾空白；`fileExtToMime` 只匹配映射表自有键，避免返回原型属性；颜色工具对已撤销 Proxy / 抛错 getter 的入参兜底不再抛原生错误。

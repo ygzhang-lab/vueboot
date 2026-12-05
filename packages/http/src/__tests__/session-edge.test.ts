@@ -1029,6 +1029,31 @@ describe("Session 入参校验与数值兜底", () => {
     expect(on.cookieMode).toBe(true);
   });
 
+  it("嵌套 storage / tokens 读取抛错时抛 TypeError", () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("nested getter boom");
+        },
+      },
+    );
+
+    expect(
+      () =>
+        new Session({
+          refreshTimeoutMs: 0,
+          storage: hostile as never,
+        }),
+    ).toThrow(TypeError);
+
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    expect(() => session.setTokens(hostile as never)).toThrow(TypeError);
+
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+    expect(() => session.updateTokens(hostile as never)).toThrow(TypeError);
+  });
+
   it("options 属性读取抛错时抛文档化 TypeError", () => {
     const options = new Proxy(
       {},

@@ -343,6 +343,37 @@ describe("options 属性读取抛错时按缺省处理", () => {
       Mapper.define({ id: Mapper.int() }).parse({}, options as never),
     ).not.toThrow();
   });
+
+  it("自有可枚举 getter 抛错时按缺省选项处理", () => {
+    const options = {
+      get trim(): never {
+        throw new Error("trim getter boom");
+      },
+    };
+
+    expect(() => Mapper.string("x", options as never)).not.toThrow();
+    expect(
+      Mapper.define({
+        s: Mapper.string("", options as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: "a" });
+  });
+
+  it("保留继承的选项，且 __proto__ 自有键不污染副本", () => {
+    const inherited = Object.create({ trim: false });
+    expect(
+      Mapper.define({
+        s: Mapper.string("", inherited as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: " a " });
+
+    const polluted = JSON.parse('{"__proto__":{"trim":false}}');
+    expect(
+      Mapper.define({
+        s: Mapper.string("", polluted as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: "a" });
+  });
 });
 
 describe("options 为数组时显式拒绝", () => {

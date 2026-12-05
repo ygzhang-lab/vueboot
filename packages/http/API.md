@@ -513,7 +513,7 @@ createHttp({
 
 ### 仅 API-KEY 时不写盘
 
-自 `0.4.0` 起明确：写盘只由 `setTokens` / `clear` 触发，仅 API-KEY（`jwt: false` + `apiKey`）没有 token 写入，因此主 key（默认 `app.auth`）永远不会被创建。存储适配器照样构造，但只在调用 `setTokens` / `clear` 时才真正落盘。
+自 `0.4.0` 起明确：写盘只由 `setTokens` / `clear` 触发；仅 API-KEY（`jwt: false` + `apiKey`）且不手动调用这两个方法时没有 token 写入，主 key（默认 `app.auth`）不会被创建。存储适配器照样构造，但只在调用 `setTokens` / `clear` 时才真正落盘。
 
 - 调用 `restore()` 仍会读一次（读到空数据），随后 `isHydrated()` 即为 `true`。
 - 副作用提醒：`strategy: "omit"` 仍会推导 `cookieMode: true` 与 `withCredentials: true`；仅 API-KEY 模式下该策略没有意义。

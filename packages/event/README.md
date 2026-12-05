@@ -113,7 +113,7 @@ const app = createSSRApp(App);
 app.use(EventPlugin, { manager: createEventManager(), isolate: true });
 ```
 
-注意：`isolate: true` 只注入、不改活跃实例，此时 `eventBus` 门面仍指向原 manager，隔离场景下不要使用门面。
+注意：`isolate: true` 只 provide、不改活跃实例，此时 `eventBus` 门面仍指向原 manager，隔离场景下不要使用门面。
 
 ## FAQ
 

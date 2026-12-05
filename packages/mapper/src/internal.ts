@@ -170,11 +170,16 @@ export function optionObject<T extends object>(value: unknown): Partial<T> {
     throw new TypeError("[mapper] options 必须是普通对象");
   }
   if (value === null || typeof value !== "object") return {};
-  // 浅拷贝到普通对象：Proxy / 抛错 getter 在读取阶段一次性消化，
+  // 浅拷贝到无原型对象：Proxy / 抛错 getter 在读取阶段一次性消化，
   // 后续 `opts.trim` / `opts.coerce` 不会再穿透。
+  // 用 null 原型 + 跳过危险键，避免 `__proto__` 自有键改写副本原型；
+  // 用 for...in 保留继承来的可枚举选项（既有语义）。
+  const result: Record<string, unknown> = Object.create(null);
   try {
-    const result: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
+    for (const key in value as Record<string, unknown>) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
       result[key] = (value as Record<string, unknown>)[key];
     }
     return result as Partial<T>;

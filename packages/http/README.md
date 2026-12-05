@@ -476,7 +476,7 @@ createHttp({
 - 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时可开实例级 `allowCrossOriginAuth`，或只对单个请求传 `allowCrossOriginAuth: true`（请求级显式 `false` 可收紧实例级放行）。
 - `strategy: "same"`（默认）会把 refreshToken 明文写进 localStorage；存在 XSS / 第三方脚本风险时改用 `strategy: "omit"` + httpOnly cookie。
 - `cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护，`SameSite` / 双提交 token / `Origin` 校验由后端或网关约定。
-- 仅 API-KEY 时不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——该模式下二者都不会发生。
+- 仅 API-KEY 且未手动调用 `session.login` / `setTokens` 时，不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——请求链路不会产生这两种状态。
 - 空字符串 token 按「未提供」处理；刷新失败不自动登出。
 
 ## 安全实践
@@ -489,7 +489,7 @@ createHttp({
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.54% | 92.98% | 98.79% | 97.38% |
+| 96.61% | 93.01% | 98.85% | 97.44% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

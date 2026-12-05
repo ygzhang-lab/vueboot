@@ -1434,6 +1434,17 @@ describe("createHttp 入参校验", () => {
     expect(invalid({ ...base, instance: {} })).toThrow(TypeError);
     expect(invalid({ ...base, refreshInstance: [] })).toThrow(TypeError);
     expect(invalid({ ...base, adapter: "x" })).toThrow(TypeError);
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("instance getter boom");
+        },
+      },
+    );
+    expect(invalid({ ...base, instance: hostile as never })).toThrow(
+      TypeError,
+    );
   });
 
   it("refresh / refreshWhen 类型不符时抛出 TypeError", () => {

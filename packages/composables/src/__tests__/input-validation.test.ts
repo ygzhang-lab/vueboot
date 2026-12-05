@@ -529,6 +529,27 @@ describe("readUserAgentSnapshot 入参边界", () => {
     expect(readUserAgentSnapshot().rawUserAgent).toBe("");
   });
 
+  it("clientHints 字段 getter 抛错时回落到 UA 版本", () => {
+    const hints = {
+      get platformVersion(): never {
+        throw new Error("platformVersion getter boom");
+      },
+    };
+
+    expect(() =>
+      parseUserAgent({
+        userAgent: ANDROID_TABLET,
+        clientHints: hints as UserAgentInput["clientHints"],
+      }),
+    ).not.toThrow();
+    expect(
+      parseUserAgent({
+        userAgent: ANDROID_TABLET,
+        clientHints: hints as UserAgentInput["clientHints"],
+      }).osVersion,
+    ).toBe("13");
+  });
+
   it("clientHints 为 null 时忽略提示并回落到 UA 版本", () => {
     const snapshot = parseUserAgent({
       userAgent: ANDROID_TABLET,

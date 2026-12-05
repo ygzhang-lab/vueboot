@@ -197,13 +197,18 @@ function normalizeRefreshReason(value: unknown): RefreshReason {
 
 function isStorageAdapter(value: unknown): value is SessionStorage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const adapter = value as Partial<SessionStorage>;
-  return (
-    typeof adapter.read === "function" &&
-    typeof adapter.write === "function" &&
-    (adapter.subscribe === undefined ||
-      typeof adapter.subscribe === "function")
-  );
+  try {
+    const adapter = value as Partial<SessionStorage>;
+    return (
+      typeof adapter.read === "function" &&
+      typeof adapter.write === "function" &&
+      (adapter.subscribe === undefined ||
+        typeof adapter.subscribe === "function")
+    );
+  } catch {
+    // Proxy / 抛错 getter：形状不可判定，按非法适配器处理
+    return false;
+  }
 }
 
 function normalizeSnapshot(raw: unknown): TokenSnapshot | null {
@@ -562,19 +567,37 @@ export class Session {
     if (tokens === null || typeof tokens !== "object" || Array.isArray(tokens)) {
       throw new TypeError("[session] tokens 必须是对象");
     }
-    if (typeof tokens.accessToken !== "string" || !tokens.accessToken) {
+    // 白名单字段快照：Proxy / 抛错 getter 在这里统一转成 TypeError
+    let tokensCopy: AuthTokens;
+    try {
+      tokensCopy = {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        tokenType: tokens.tokenType,
+        expiresIn: tokens.expiresIn,
+        expiresAt: tokens.expiresAt,
+        refreshExpiresIn: tokens.refreshExpiresIn,
+        refreshExpiresAt: tokens.refreshExpiresAt,
+      };
+    } catch {
+      throw new TypeError("[session] tokens 读取失败，请传普通对象");
+    }
+    if (
+      typeof tokensCopy.accessToken !== "string" ||
+      !tokensCopy.accessToken
+    ) {
       throw new TypeError("[session] accessToken is required");
     }
     const previous = this.getSnapshot();
     const now = Date.now();
     const rawExpiresAt =
-      typeof tokens.expiresAt === "number" && Number.isFinite(tokens.expiresAt)
-        ? tokens.expiresAt
+      typeof tokensCopy.expiresAt === "number" && Number.isFinite(tokensCopy.expiresAt)
+        ? tokensCopy.expiresAt
         : undefined;
-    assertNonNegativeSeconds(tokens.expiresIn, "expiresIn");
+    assertNonNegativeSeconds(tokensCopy.expiresIn, "expiresIn");
     const rawExpiresIn =
-      typeof tokens.expiresIn === "number" && Number.isFinite(tokens.expiresIn)
-        ? tokens.expiresIn
+      typeof tokensCopy.expiresIn === "number" && Number.isFinite(tokensCopy.expiresIn)
+        ? tokensCopy.expiresIn
         : undefined;
     const expiresAt =
       rawExpiresAt ??
@@ -587,22 +610,22 @@ export class Session {
     // - 只给新 refreshToken 没给过期信息 → 过期时间置为未知（不沿用旧 token 的）
     // - 两者都没给（accessToken 续期、不轮换 refreshToken）→ 保留旧值
     const rawRefreshExpiresAt =
-      typeof tokens.refreshExpiresAt === "number" &&
-      Number.isFinite(tokens.refreshExpiresAt)
-        ? tokens.refreshExpiresAt
+      typeof tokensCopy.refreshExpiresAt === "number" &&
+      Number.isFinite(tokensCopy.refreshExpiresAt)
+        ? tokensCopy.refreshExpiresAt
         : undefined;
-    assertNonNegativeSeconds(tokens.refreshExpiresIn, "refreshExpiresIn");
+    assertNonNegativeSeconds(tokensCopy.refreshExpiresIn, "refreshExpiresIn");
     const rawRefreshExpiresIn =
-      typeof tokens.refreshExpiresIn === "number" &&
-      Number.isFinite(tokens.refreshExpiresIn)
-        ? tokens.refreshExpiresIn
+      typeof tokensCopy.refreshExpiresIn === "number" &&
+      Number.isFinite(tokensCopy.refreshExpiresIn)
+        ? tokensCopy.refreshExpiresIn
         : undefined;
     let refreshExpiresAt = this.state.refreshExpiresAt;
     if (rawRefreshExpiresAt !== undefined) {
       refreshExpiresAt = rawRefreshExpiresAt;
     } else if (rawRefreshExpiresIn !== undefined) {
       refreshExpiresAt = Math.floor(now / 1000) + rawRefreshExpiresIn;
-    } else if (tokens.refreshToken !== undefined) {
+    } else if (tokensCopy.refreshToken !== undefined) {
       refreshExpiresAt = undefined;
     }
 
@@ -623,17 +646,17 @@ export class Session {
           ? "refresh"
           : "login";
     this.state = {
-      accessToken: tokens.accessToken,
+      accessToken: tokensCopy.accessToken,
       // 显式传入空字符串表示「移除 refreshToken」，缺省则沿用旧值；
       // 非字符串脏值按未提供处理，避免快照里出现非字符串 token
       refreshToken:
-        tokens.refreshToken === undefined
+        tokensCopy.refreshToken === undefined
           ? this.state.refreshToken
-          : typeof tokens.refreshToken === "string" && tokens.refreshToken
-            ? tokens.refreshToken
+          : typeof tokensCopy.refreshToken === "string" && tokensCopy.refreshToken
+            ? tokensCopy.refreshToken
             : undefined,
       tokenType:
-        (typeof tokens.tokenType === "string" && tokens.tokenType) ||
+        (typeof tokensCopy.tokenType === "string" && tokensCopy.tokenType) ||
         this.state.tokenType ||
         "Bearer",
       expiresAt,
@@ -670,32 +693,46 @@ export class Session {
     if (!partial || typeof partial !== "object" || Array.isArray(partial)) {
       throw new TypeError("[session] updateTokens 需要对象参数");
     }
+    let partialCopy: Partial<AuthTokens>;
+    try {
+      partialCopy = {
+        accessToken: partial.accessToken,
+        refreshToken: partial.refreshToken,
+        tokenType: partial.tokenType,
+        expiresIn: partial.expiresIn,
+        expiresAt: partial.expiresAt,
+        refreshExpiresIn: partial.refreshExpiresIn,
+        refreshExpiresAt: partial.refreshExpiresAt,
+      };
+    } catch {
+      throw new TypeError("[session] updateTokens 参数读取失败，请传普通对象");
+    }
     if (!this.state.accessToken) {
       throw new Error("[session] updateTokens requires existing token");
     }
     if (
-      partial.accessToken !== undefined &&
-      typeof partial.accessToken !== "string"
+      partialCopy.accessToken !== undefined &&
+      typeof partialCopy.accessToken !== "string"
     ) {
       throw new TypeError("[session] updateTokens accessToken 必须是字符串");
     }
     if (
-      partial.tokenType !== undefined &&
-      typeof partial.tokenType !== "string"
+      partialCopy.tokenType !== undefined &&
+      typeof partialCopy.tokenType !== "string"
     ) {
       throw new TypeError("[session] updateTokens tokenType 必须是字符串");
     }
     const previous = this.state;
-    const accessToken = partial.accessToken ?? previous.accessToken;
+    const accessToken = partialCopy.accessToken ?? previous.accessToken;
     if (!accessToken) {
       throw new Error("[session] updateTokens requires existing token");
     }
     // 只有合法的有限数字才算「显式给出了过期信息」；类型错误的值按未提供处理，
     // 避免脏值把已有的 expiresAt 静默清空。
-    const hasExpiresAt = normalizeThreshold(partial.expiresAt) !== undefined;
-    const hasExpiresIn = normalizeThreshold(partial.expiresIn) !== undefined;
+    const hasExpiresAt = normalizeThreshold(partialCopy.expiresAt) !== undefined;
+    const hasExpiresIn = normalizeThreshold(partialCopy.expiresIn) !== undefined;
     const expiresAt = hasExpiresAt
-      ? partial.expiresAt
+      ? partialCopy.expiresAt
       : hasExpiresIn
         ? undefined
         : previous.expiresAt;
@@ -705,13 +742,13 @@ export class Session {
         // 只在显式传入时覆盖 refreshToken / 过期信息，避免局部更新把它清掉；
         // 非字符串 refreshToken 视为未提供。
         refreshToken:
-          typeof partial.refreshToken === "string"
-            ? partial.refreshToken
+          typeof partialCopy.refreshToken === "string"
+            ? partialCopy.refreshToken
             : undefined,
-        refreshExpiresIn: normalizeThreshold(partial.refreshExpiresIn),
-        refreshExpiresAt: normalizeThreshold(partial.refreshExpiresAt),
-        tokenType: partial.tokenType ?? previous.tokenType,
-        expiresIn: hasExpiresIn ? partial.expiresIn : undefined,
+        refreshExpiresIn: normalizeThreshold(partialCopy.refreshExpiresIn),
+        refreshExpiresAt: normalizeThreshold(partialCopy.refreshExpiresAt),
+        tokenType: partialCopy.tokenType ?? previous.tokenType,
+        expiresIn: hasExpiresIn ? partialCopy.expiresIn : undefined,
         expiresAt,
       },
       { event: "refresh", reason: toReason(reason) },

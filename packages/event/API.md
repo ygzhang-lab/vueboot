@@ -104,7 +104,7 @@ function createEventManager<T extends object = EventMap>(
 | 选项      | 类型                | 默认         | 说明                                                              | 版本  |
 | --------- | ------------------- | ------------ | ----------------------------------------------------------------- | ----- |
 | `manager` | `EventManager<any>` | 活跃 manager | 显式指定实例；不传时使用（或懒初始化）模块级活跃 manager          | 0.3.0 |
-| `isolate` | `boolean`           | `false`      | 不传 `manager` 时使用该值没有额外效果；`true`：只 provide，不修改活跃指针 | 0.3.0 |
+| `isolate` | `boolean`           | `false`      | `true`：只 provide，不修改活跃指针，并抑制非浏览器环境的 SSR 提示；不传 `manager` 时也影响该提示 | 0.3.0 |
 | `logger`  | `EventLogger`       | 无           | 安装时调用 `manager.setLogger(logger)`，替换 `console.error` 兜底 | 0.3.0 |
 
 安装顺序（与 `src/index.ts` 一致）：

@@ -44,7 +44,8 @@
   网络 / 超时 / 取消不进入判定。
 - `skipAuth` 不注入 token、不刷新；`skipRefresh` 注入 token 但不刷新；
   `_retry` 保证每个请求最多重放一次。
-- `jwt: false` 时 `Session` 仍被构造，但恒为空快照：`anonymous`、不派发事件、不写 storage；
+- `jwt: false` 时 `Session` 仍被构造；只要不手动调用 `login` / `setTokens`，请求链路保持空快照：
+  `anonymous`、不派发事件、不写 storage；
   认证判定与实际请求脱钩，仅 API-KEY 下 `isAuthenticated()` 不可用作守卫，401 不刷新不重放。
 - 认证头 origin 约束：绝对 / 协议相对 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，
   不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。

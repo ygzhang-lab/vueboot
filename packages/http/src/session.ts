@@ -531,7 +531,8 @@ export class Session {
    * @param tokens 标准 token 信封；`accessToken` 必填
    * @param options 事件类型与原因；`null` / 非对象按默认事件类型处理
    * @returns 写入后的快照
-   * @throws {TypeError} `tokens` 非对象、`accessToken` 非法，或会话已 dispose
+   * @throws {TypeError} `tokens` 非对象或 `accessToken` 非法
+   * @throws {Error} 会话已 dispose
    * @throws {RangeError} `expiresIn` / `refreshExpiresIn` 为负数
    */
   setTokens(
@@ -633,7 +634,8 @@ export class Session {
    * @param partial 要更新的字段；`tokenType` / `accessToken` 必须是字符串
    * @param reason 事件原因
    * @returns 更新后的快照
-   * @throws {TypeError} 参数非对象、字段类型非法，或当前没有 accessToken
+   * @throws {TypeError} 参数非对象或字段类型非法
+   * @throws {Error} 当前没有 accessToken
    * @throws {RangeError} `expiresIn` / `refreshExpiresIn` 为负数
    */
   updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot {

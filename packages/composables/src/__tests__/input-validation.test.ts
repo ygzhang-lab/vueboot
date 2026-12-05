@@ -338,6 +338,29 @@ describe("detectTouchSupport 入参边界", () => {
 
     expect(detectTouchSupport()).toBe(false);
   });
+
+  it("maxTouchPoints getter 抛错时能力探查不抛错", () => {
+    vi.stubGlobal("navigator", {
+      get maxTouchPoints(): number {
+        throw new Error("maxTouchPoints getter boom");
+      },
+    });
+
+    expect(() => detectTouchSupport()).not.toThrow();
+    expect(detectTouchSupport()).toBe(false);
+
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities.maxTouchPoints).toBe(0);
+    expect(capabilities.touch).toBe(false);
+  });
+
+  it("navigator 为 null 时能力探查不抛错", () => {
+    vi.stubGlobal("navigator", null);
+
+    expect(() => detectDeviceCapabilities()).not.toThrow();
+    expect(detectDeviceCapabilities().maxTouchPoints).toBe(0);
+    expect(detectDeviceCapabilities().hasIOSStandalone).toBe(false);
+  });
 });
 
 describe("readUserAgentSnapshot 入参边界", () => {

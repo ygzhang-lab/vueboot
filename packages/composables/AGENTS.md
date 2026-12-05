@@ -122,9 +122,11 @@
   维护 `.light` / `.dark`；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。
   两个 class 名不应相同。
 - `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、
-  制表符、换行等字符。值原样传给 `classList.toggle()`，不做拆分 / 裁剪 / 校验；
+  制表符、换行等字符。合法字符串原样传给 `classList.toggle()`，不做拆分 / 裁剪；
   带空白会抛 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。不要“顺手”加合法性
   处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。
+  例外：非字符串 / 空字符串值在 `0.6.1` 起被忽略（视为未配置），因为把它们传给
+  `classList` 只会产生错误类名或原生 `TypeError`；这不属于“修正用户传入的 class 名”。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。
   它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，
   不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，
@@ -195,7 +197,9 @@
 - 内联实现与插件新增 6 个用例文件：`use-event-listener` / `use-preferred-dark` /
   `use-color-mode` / `use-color-mode-ssr` / `use-color-mode-component-warning` /
   `composables-plugin`。每个实例用 `effectScope()` 包裹并 `stop()`，文件末尾 `dom.restore()`；
-  模块级单例（environment / UA / `preferredDark`）必须还原，否则 `--no-isolate` 下会串用。
+  模块级单例（environment / UA / `preferredDark`）应在 `afterAll` 尽量还原（主题设回
+`auto`、UA 刷新为空快照），但模块内部没有 reset 入口，`initialized` 与 runtime 无法重置；
+因此 `--no-isolate` 不是受支持的验收模式，CI 使用默认逐文件隔离。
 - `use-color-mode.test.ts` 覆盖 clear 不回写、非法存量值、setter 非法值、
   `getComputedStyle` 抛错后 head 无残留、自定义 storage 后端、`disableTransition: false`、
   storage 访问抛错与 `querySelector` 返回 null 的降级；`use-color-mode-component-warning.test.ts`

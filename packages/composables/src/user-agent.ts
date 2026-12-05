@@ -801,19 +801,64 @@ function toFiniteNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+/** 安全读取能力字段：Proxy / 抛错 getter 一律按不可用处理 */
+function safeMaxTouchPoints(navigatorRef: unknown): number {
+  try {
+    return toFiniteNumber(
+      (navigatorRef as Navigator | null | undefined)?.maxTouchPoints,
+    );
+  } catch {
+    return 0;
+  }
+}
+
+/** `"standalone" in navigator`，navigator 为 null / 抛错时按 false */
+function hasIOSStandalone(navigatorRef: unknown): boolean {
+  if (navigatorRef === null || navigatorRef === undefined) return false;
+  try {
+    return typeof navigatorRef === "object" && "standalone" in navigatorRef;
+  } catch {
+    return false;
+  }
+}
+
+/** 屏幕短边：读取失败按 0（不可用） */
+function readScreenShortSide(windowRef: unknown): number {
+  try {
+    const screenRef = (windowRef as Window | null | undefined)?.screen;
+    const width = toFiniteNumber(screenRef?.width);
+    const height = toFiniteNumber(screenRef?.height);
+    return width > 0 && height > 0 ? Math.min(width, height) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 微信 JSBridge 探测：window 为 null / 抛错时按 false */
+function hasWeixinBridge(windowRef: unknown): boolean {
+  if (windowRef === null || typeof windowRef !== "object") return false;
+  try {
+    return (
+      "WeixinJSBridge" in windowRef || "__wxjs_environment" in windowRef
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * JS 能力检查触屏：maxTouchPoints → ontouchstart → (pointer: coarse)。
  * 桌面触屏设备同样会返回 true；SSR 环境返回 false。
  *
  * 这是"有没有触屏"的能力查询，不要拿它判断是不是 iPad（见 `parseUserAgent`）。
-*
-* @returns 有触屏能力时为 `true`；SSR / 读取异常时为 `false`
-*/
+ *
+ * @returns 有触屏能力时为 `true`；SSR / 读取异常时为 `false`
+ */
 export function detectTouchSupport(): boolean {
   const navigatorRef = typeof navigator === "undefined" ? undefined : navigator;
   // 与 detectDeviceCapabilities 共用归一化：字符串 / NaN / Infinity 都按 0，
-  // 避免 `"5" > 0` 这类隐式转换把非数字误判为有触屏。
-  if (toFiniteNumber(navigatorRef?.maxTouchPoints) > 0) return true;
+  // 避免 `"5" > 0` 这类隐式转换把非数字误判为有触屏；getter 抛错同样按 0。
+  if (safeMaxTouchPoints(navigatorRef) > 0) return true;
   if (typeof window === "undefined") return false;
   try {
     if ("ontouchstart" in window) return true;
@@ -847,19 +892,12 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
           WeixinJSBridge?: unknown;
           __wxjs_environment?: unknown;
         });
-  const screenRef = windowRef?.screen;
-  const width = toFiniteNumber(screenRef?.width);
-  const height = toFiniteNumber(screenRef?.height);
-
   return {
-    maxTouchPoints: toFiniteNumber(navigatorRef?.maxTouchPoints),
+    maxTouchPoints: safeMaxTouchPoints(navigatorRef),
     touch: detectTouchSupport(),
-    hasIOSStandalone:
-      navigatorRef !== undefined && "standalone" in navigatorRef,
-    screenShortSide: width > 0 && height > 0 ? Math.min(width, height) : 0,
-    hasWeixinBridge:
-      windowRef !== undefined &&
-      ("WeixinJSBridge" in windowRef || "__wxjs_environment" in windowRef),
+    hasIOSStandalone: hasIOSStandalone(navigatorRef),
+    screenShortSide: readScreenShortSide(windowRef),
+    hasWeixinBridge: hasWeixinBridge(windowRef),
   };
 }
 
@@ -1157,7 +1195,8 @@ export function parseUserAgent(
  * （`window` + `document` 同时存在）；服务端需要解析请求头时请显式调用
  * `parseUserAgent({ userAgent: req.headers["user-agent"] })`。
  *
- * @returns 当前浏览器快照；SSR / 非浏览器环境或 UA 读取失败时返回空快照
+ * @returns 当前浏览器快照；SSR / 非浏览器环境或 UA 读取失败时按空 UA 处理，
+ *   能力探查结果（如 `isTouch` / `isWeChat`）仍会保留
  */
 export function readUserAgentSnapshot(): UserAgentSnapshot {
   if (

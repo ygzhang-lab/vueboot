@@ -124,7 +124,7 @@ try {
 ## FAQ
 
 **传入错误类型会怎样？**
-自 `0.5.0` 起，非法 keys、`null` options、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确 `TypeError`。自 `0.6.1` 起，`options` 传数组也会抛 `TypeError`，`.default(v)` 与构造器 `defaultVal` 使用同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。`raw(defaultVal)` 显式传 `null` 时会原样返回该值（当前已知限制），详见 [API.md](./API.md#边界条件)。合法的候选语义、`required` 聚合与原型安全不变。
+自 `0.5.0` 起，非法 keys、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确错误：候选类型错误抛 `TypeError`，空参数 / 空数组候选抛 `Error`；`null` / 非对象 options 按省略处理。自 `0.6.1` 起，`options` 传数组会抛 `TypeError`，`.default(v)` 与构造器 `defaultVal` 使用同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。`raw(defaultVal)` 显式传 `null` 时会原样返回该值（当前已知限制），详见 [API.md](./API.md#边界条件)。合法的候选语义、`required` 聚合与原型安全不变。
 
 **字段缺失该用 `default` 还是 `required`？**
 取决于这个字段缺失后业务能不能继续：有合理空值（标题、备注、列表）用 `default` / `optional`；缺失就意味着接口契约坏了（id、单号）用 `required`，让它进 `issues` 而不是被静默填空。`optional()` 保留键且值为 `undefined`，`default(v)` 给具体兜底值。

@@ -110,7 +110,7 @@ function useEnvironment(): EnvironmentState;
 
 | 字段         | 类型             | 默认值                 | 说明                                                                             | 版本  |
 | ------------ | ---------------- | ---------------------- | -------------------------------------------------------------------------------- | ----- |
-| `storageKey` | `string`         | `"vueboot-color-mode"` | 主题持久化 key；同 origin 多应用应各用不同 key，兼容旧版本可传 `"h5.color-mode"` | 0.3.0 |
+| `storageKey` | `string`         | `"vueboot-color-mode"` | 主题持久化 key；同 origin 多应用应各用不同 key，兼容旧版本可传 `"h5.color-mode"`；非字符串 / 空串回落默认值（0.6.1） | 0.3.0 |
 | `lightClass` | `string \| null` | 不写                   | 额外写的第三方 UI 亮色 class（如 `van-theme-light`）；仅支持单个 class 名        | 0.3.0 |
 | `darkClass`  | `string \| null` | 不写                   | 额外写的第三方 UI 暗色 class（如 `van-theme-dark`）；仅支持单个 class 名，不应与 `lightClass` 相同 | 0.3.0 |
 
@@ -120,7 +120,9 @@ function useEnvironment(): EnvironmentState;
   类名 `.van-theme-dark`，CSS 选择器 `.van-theme-dark` 匹配不到。
 - 不能包含空格、逗号、制表符、换行等空白 / 分隔字符：`classList` 不会拆分或规范化，
   带空白字符时直接抛 `InvalidCharacterError`，逗号则会成为类名的一部分。
-- 该值在首次初始化时原样使用，本包不做校验、裁剪或修正；非法值不会被自动纠正。
+- 合法的字符串 class 名在首次初始化时原样使用，本包不做 trim、拆分或格式修正；
+  带空白 / 前导 `.` 等格式问题不会被自动纠正。自 `0.6.1` 起，非字符串或空字符串值
+  会被忽略（视为未配置），不再传给 `classList.toggle()`。
 
 `.light` / `.dark` 始终由 `useColorMode` 维护，不受上面两个 class 配置影响。
 

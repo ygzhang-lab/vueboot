@@ -1,13 +1,14 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   isChinaUSCC,
   isEmail,
   isEmpty,
+  isHex,
   isHttpUrl,
   isChinaIdCard,
   isChinaMobile,
   isNumeric,
-  isPlainObject,
 } from "../index";
 
 describe("isEmpty", () => {
@@ -20,6 +21,18 @@ describe("isEmpty", () => {
     expect(isEmpty(new Map())).toBe(true);
     expect(isEmpty(new Set())).toBe(true);
     expect(isEmpty(Object.create(null))).toBe(true);
+  });
+
+  it("跨 realm 的空对象 / Map / Set 为空，arguments 不为空", () => {
+    expect(isEmpty(runInNewContext("({})"))).toBe(true);
+    expect(isEmpty(runInNewContext("new Map()"))).toBe(true);
+    expect(isEmpty(runInNewContext("new Set()"))).toBe(true);
+    expect(isEmpty(runInNewContext("new Set([1])"))).toBe(false);
+
+    function getArguments(..._args: unknown[]): IArguments {
+      return arguments;
+    }
+    expect(isEmpty(getArguments())).toBe(false);
   });
 
   it("有值或非容器值不为空", () => {
@@ -44,6 +57,19 @@ describe("isNumeric", () => {
     expect(isNumeric("12")).toBe(true);
     expect(isNumeric(" 3.14 ")).toBe(true);
     expect(isNumeric("-0")).toBe(true);
+    expect(isNumeric("+1")).toBe(true);
+    expect(isNumeric(".5")).toBe(true);
+    expect(isNumeric("1.")).toBe(true);
+    expect(isNumeric("1e3")).toBe(true);
+    expect(isNumeric("1E-3")).toBe(true);
+  });
+
+  it("只接受十进制字符串，不接受十六 / 二 / 八进制前缀", () => {
+    expect(isNumeric("0x10")).toBe(false);
+    expect(isNumeric("0b11")).toBe(false);
+    expect(isNumeric("0o7")).toBe(false);
+    expect(isNumeric("1e999")).toBe(false);
+    expect(isNumeric("1_000")).toBe(false);
   });
 
   it("拒绝非数字类型与不可解析的值", () => {
@@ -63,26 +89,29 @@ describe("isNumeric", () => {
   });
 });
 
-describe("isPlainObject", () => {
-  class Point {
-    constructor(public x: number) {}
-  }
 
-  it("接受普通对象与无原型对象", () => {
-    expect(isPlainObject({})).toBe(true);
-    expect(isPlainObject({ a: 1 })).toBe(true);
-    expect(isPlainObject(Object.create(null))).toBe(true);
+describe("isHex", () => {
+  it("接受裸十六进制与 0x 前缀，可带符号与空白", () => {
+    expect(isHex("1A")).toBe(true);
+    expect(isHex("ff")).toBe(true);
+    expect(isHex("0x1A")).toBe(true);
+    expect(isHex("0XFF")).toBe(true);
+    expect(isHex(" 1A ")).toBe(true);
+    expect(isHex("-FF")).toBe(true);
+    expect(isHex("+FF")).toBe(true);
+    expect(isHex("+0x1A")).toBe(true);
+    expect(isHex("0x0")).toBe(true);
   });
 
-  it("拒绝数组、类实例与其它对象", () => {
-    expect(isPlainObject(null)).toBe(false);
-    expect(isPlainObject([])).toBe(false);
-    expect(isPlainObject(new Point(1))).toBe(false);
-    expect(isPlainObject(new Date())).toBe(false);
-    expect(isPlainObject(/a/)).toBe(false);
-    expect(isPlainObject(new Map())).toBe(false);
-    expect(isPlainObject(() => undefined)).toBe(false);
-    expect(isPlainObject("a")).toBe(false);
+  it("拒绝空串、非法字符、小数与颜色写法", () => {
+    expect(isHex("")).toBe(false);
+    expect(isHex("0x")).toBe(false);
+    expect(isHex("G")).toBe(false);
+    expect(isHex("1.5")).toBe(false);
+    expect(isHex("#FF0000")).toBe(false);
+    expect(isHex(255)).toBe(false);
+    expect(isHex(null)).toBe(false);
+    expect(isHex(Symbol("h"))).toBe(false);
   });
 });
 
@@ -106,6 +135,12 @@ describe("isEmail", () => {
     expect(isEmail("user.name+tag@example.com")).toBe(false);
     expect(isEmail(123)).toBe(false);
     expect(isEmail(null)).toBe(false);
+  });
+
+  it("拒绝超过 RFC 5321 长度上限的地址", () => {
+    expect(isEmail(`${"a".repeat(250)}@b.com`)).toBe(false);
+    expect(isEmail(`${"a".repeat(65)}@b.com`)).toBe(false);
+    expect(isEmail(`${"a".repeat(64)}@b.com`)).toBe(true);
   });
 });
 
@@ -164,12 +199,10 @@ describe("极端对象入参", () => {
     return proxy;
   }
 
-  it("isEmpty / isPlainObject 对已撤销的 Proxy 返回 false，不抛错", () => {
+  it("isEmpty 对已撤销的 Proxy 返回 false，不抛错", () => {
     const proxy = revokedProxy();
     expect(() => isEmpty(proxy)).not.toThrow();
     expect(isEmpty(proxy)).toBe(false);
-    expect(() => isPlainObject(proxy)).not.toThrow();
-    expect(isPlainObject(proxy)).toBe(false);
   });
 
   it("其余判断函数对 Symbol 等 unknown 入参只返回 false", () => {

@@ -53,14 +53,21 @@ export function throttle<T extends (...args: any[]) => any>(
 
   return function (this: unknown, ...args: Parameters<T>): void {
     const now = Date.now();
-    if (now - start < wait) {
+    const remaining = wait - (now - start);
+    if (remaining > 0) {
+      // 尾调用在周期末尾（start + wait）执行，参数取最后一次调用
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(() => {
         start = Date.now();
         timer = undefined;
         fn.apply(this, args);
-      }, wait);
+      }, remaining);
     } else {
+      // 立即执行前必须清掉 pending 尾调用，否则到期后会重复执行一次
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
       start = now;
       fn.apply(this, args);
     }

@@ -75,6 +75,17 @@ describe("toBool", () => {
     expect(toBool(callThrows)).toBe(true);
   });
 
+  it("自定义列表忽略大小写与首尾空白", () => {
+    expect(toBool("NO", undefined, ["NO"])).toBe(false);
+    expect(toBool(" yes ", [" YES "])).toBe(true);
+    expect(toBool("1", [" 1 "], ["1"])).toBe(false); // falseStrings 优先
+  });
+
+  it("有 valueOf 的对象按其返回值转换（含 Date）", () => {
+    expect(toBool(new Date(0))).toBe(false);
+    expect(toBool(new Date(1))).toBe(true);
+  });
+
   it("trueStrings / falseStrings 非数组时回退默认列表", () => {
     expect(toBool("no", null as unknown as string[])).toBe(false);
     expect(toBool("yes", undefined, null as unknown as string[])).toBe(true);

@@ -65,10 +65,14 @@ const EXT_MIME_MAP: Record<string, string> = {
  *
  * 扩展名大小写不敏感，允许带前导点（`".png"` 与 `"PNG"` 等价）；
  * 未收录或非字符串输入返回空串。扩展名与 MIME 的对应关系以 `EXT_MIME_MAP`
- * 为准，不存在的扩展名不会猜测。
+ * 为准，不存在的扩展名不会猜测；只匹配映射表自有键，`constructor` / `toString`
+ * 等原型属性不会被误返回。
  */
 export function fileExtToMime(ext: string): string {
   if (typeof ext !== "string") return "";
   const normalized = ext.trim().toLowerCase().replace(/^\./, "");
-  return EXT_MIME_MAP[normalized] ?? "";
+  // 只查自有键：直接下标访问会命中 constructor / toString / __proto__ 等原型属性
+  return Object.prototype.hasOwnProperty.call(EXT_MIME_MAP, normalized)
+    ? EXT_MIME_MAP[normalized]!
+    : "";
 }

@@ -96,10 +96,13 @@ pnpm build
 - 认证使用 npm Trusted Publishing（OIDC），**不使用 `NPM_TOKEN`**。五个包需分别配置：
   npm 包 Settings → Trusted Publishers → GitHub Actions，
   Organization/User `ygzhang-lab`、Repository `vueboot`、Workflow `release.yml`；
-  workflow 已声明 `id-token: write`，并把 npm CLI 升级到 11.5.1+。
-- `scripts/publish.mjs` 在 CI 中使用 `npm publish --provenance --ignore-scripts`：
+  workflow 已声明 `id-token: write`；pnpm 11.1.3+ 原生完成 OIDC 交换（仓库锁定 12.16.1），
+  无需额外升级 npm CLI。
+- `scripts/publish.mjs` 在 CI 中使用
+  `pnpm publish --provenance --ignore-scripts --no-git-checks`：
   workflow 已在发布前统一跑过完整验证，`--ignore-scripts` 避免五包各重复执行
-  `prepublishOnly`；脚本会校验五包版本一致并跳过已发布版本，便于失败重跑。
+  `prepublishOnly`；`--no-git-checks` 跳过 pnpm 默认的发布分支 / 工作区检查；
+  脚本会校验五包版本一致并跳过已发布版本，便于失败重跑。
 - 本地手动兜底：`npm login --registry https://registry.npmjs.org/` 后执行
   `pnpm version-packages`、提交版本变更，再 `pnpm release`
   （仍走 pnpm publish 与各包 `prepublishOnly`）。

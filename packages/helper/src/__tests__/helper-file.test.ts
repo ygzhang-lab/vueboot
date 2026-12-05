@@ -22,6 +22,13 @@ describe("fileExtToMime", () => {
     expect(fileExtToMime(null as unknown as string)).toBe("");
   });
 
+  it("不会命中对象原型属性", () => {
+    for (const ext of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(fileExtToMime(ext)).toBe("");
+      expect(typeof fileExtToMime(ext)).toBe("string");
+    }
+  });
+
   it("非字符串（Symbol / 数字 / 对象）返回空串，不抛错", () => {
     const values: unknown[] = [Symbol("ext"), 123, {}, [], Object.create(null)];
     for (const value of values) {

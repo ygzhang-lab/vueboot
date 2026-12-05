@@ -8,7 +8,8 @@
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
-本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本。
+本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
+`0.5.0` 补齐入参兜底，`0.6.1` 增加异常安全的形状守卫与 `setLogger` 缺失兜底。
 
 ## 入口与导出
 
@@ -26,6 +27,7 @@
 | `setActiveEventManager` | 值          | 手动设置模块级活跃 manager                               | 0.3.0 |
 | `getActiveEventManager` | 值          | 读取活跃 manager，未设置时懒初始化                       | 0.3.0 |
 | `EVENT_MANAGER_KEY`     | 值          | `InjectionKey<EventManager<any>>`，provide / inject 的键 | 0.3.0 |
+| `EventPluginOptions`    | 类型        | `EventPlugin` 安装选项（`manager` / `isolate` / `logger`） | 0.3.0 |
 | `EventManagerOptions`   | 类型        | 构造选项                                                 | 0.3.0 |
 | `EventLogger`           | 类型        | `{ error(message: string, data?: unknown): void }`       | 0.3.0 |
 | `EventHandler`          | 类型        | `(...args: any[]) => void`                               | 0.3.0 |
@@ -107,8 +109,9 @@ function createEventManager<T extends object = EventMap>(
 
 安装顺序（与 `src/index.ts` 一致）：
 
-1. 取 `options.manager ?? getActiveEventManager()`；
-2. 有 `logger` 则 `manager.setLogger(logger)`；
+0. 校验 `app` 形状；非法则告警并跳过安装；
+1. 读取 options（`null` / 非对象 / 读取抛错 → 按空选项）；`manager` 未传或非法 → 当前活跃实例；
+2. 有 `logger` 且 manager 具备 `setLogger` 才调用；缺少 `setLogger` 时告警并忽略该选项；
 3. 非浏览器环境且未开 `isolate` → dev 警告；
 4. `app._instance` 存在（已 mount）→ dev 警告；
 5. 未开 `isolate` → `setActiveEventManager(manager)`；
@@ -199,6 +202,7 @@ interface EventLogger {
 - `once` 在触发前先移除自身再执行 handler，因此 handler 抛错也不会残留。
 - 未触发时可以用原始 handler 通过 `off(event, originalHandler)` 卸载（内部用 `Symbol` 标记原始 handler 反查）。
 - `once` 返回的卸载函数只卸载对应的那一个包装。
+- 同一 handler 多次 `once()` 会注册多份包装，每次触发都会执行；这与 `on` 的 Set 去重语义不同。
 
 ### 监听器去重与卸载边界
 
@@ -224,7 +228,16 @@ interface EventLogger {
 - `useEvent` / `useEventOnce`：非法 handler 不注册；`manager` 为 `null` / `undefined` 用默认，非法对象回退活跃 manager 并告警。
 - `useEventManager`：`inject` 返回非法 manager 时回退活跃实例；`setActiveEventManager` 忽略非法值。
 - `EventPlugin.install`：`options` 为 `null` / 非对象按空对象处理；非 app 形态跳过安装并告警；非法 `manager` 回退活跃实例；`isolate` 仅严格 `true` 生效。
+- `EventPlugin` 的 `manager` 具备 `on` / `once` / `off` / `emit` 但缺少 `setLogger` 时，忽略 `logger` 选项并告警，不抛原生 `TypeError`。
+- 自 `0.6.1` 起，形状守卫（`isEventManagerLike` / `isEventLogger` / `isAppLike`）与 options 读取对 Proxy / 抛错 getter 异常安全：读取抛错按非法值处理，静默兜底。
 - 事件名仍允许任意运行时 key（`Map` 语义）；`emit` 的 payload 按契约原样透传，不做类型校验。
+
+### 边界条件（已知限制）
+
+以下语义在 `0.6.1` 中保持现状；需要修改公共签名或破坏性行为，留待后续 minor 版本处理。
+
+- **`undefined` 事件名的哨兵歧义**：`clear()` 与 `clear(undefined)` 都清空全部，`off(event, undefined)` 也等同于清空该事件，因此无法定向清空 / 卸载 `undefined` 事件名；传具体 handler 的 `off(undefined, handler)` 仍可定向卸载。
+- **`off` 不能只删直接注册**：`off(event, handler)` 会同时移除直接 `on` 的注册与原始 handler 匹配的 `once` 包装；要只移除直接注册，请使用 `on` 返回的卸载函数。
 
 ### EffectScope 与生命周期
 

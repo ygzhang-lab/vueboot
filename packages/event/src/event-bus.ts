@@ -75,7 +75,11 @@ export const EVENT_MANAGER_KEY: InjectionKey<EventManager<any>> =
  */
 let activeManager: EventManager<any> | undefined
 
-/** 获取当前活跃 manager（懒初始化，未 install 也不会报错） */
+/**
+ * 获取当前活跃 manager（懒初始化，未 install 也不会报错）。
+ *
+ * @returns 活跃实例；指针被污染时自动重建
+ */
 export function getActiveEventManager(): EventManager<any> {
   // 正常路径下 activeManager 只由 setActiveEventManager 写入且已校验；
   // 这里再兜底一次，防止运行时被外部意外污染后 eventBus 调用点抛 TypeError。
@@ -89,6 +93,8 @@ export function getActiveEventManager(): EventManager<any> {
  * 手动设置活跃 manager（测试 / 多 app 主实例场景）。
  * 传入 null / 字符串 / 缺少 on、once、off、emit 的对象会被忽略，保持原活跃实例，
  * 避免后续 eventBus 门面调用因方法缺失抛 TypeError。
+ *
+ * @param manager 具备 on / once / off / emit 的 manager；非法值静默忽略
  */
 export function setActiveEventManager(manager: EventManager<any>): void {
   if (isEventManagerLike(manager)) activeManager = manager
@@ -117,6 +123,8 @@ export const eventBus = {
 /**
  * 组件内获取 manager：优先 inject（多 app 安全），回退活跃实例。
  * 必须在 setup 同步阶段调用，否则 inject 失效、自动清理失效。
+ *
+ * @returns 注入的合法 manager，或当前活跃 manager
  */
 export function useEventManager(): EventManager<any> {
   if (getCurrentInstance()) {

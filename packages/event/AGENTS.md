@@ -54,6 +54,12 @@
 - **入参兜底**：公开入口对非法 handler / manager / options / app 做静默兜底
   （不注册、回退活跃实例或跳过安装），不得因未校验抛出原生 `TypeError`；
   `isolate` 只认严格 `true`。改动边界时同步 `API.md` 的「入参兜底」。
+  - 形状守卫（`isEventManagerLike` / `isEventLogger` / `isAppLike`）与 options 读取
+    必须 `try/catch` 包住属性访问：Proxy / 抛错 getter 按非法值处理，不得穿透。
+  - `EventPlugin.install` 调用 `setLogger` 前先检查形状：manager 只有
+    `on/once/off/emit` 时忽略 `logger` 并告警，不得触发原生 `TypeError`。
+  - `undefined` 事件名与 `clear/off` 的缺省哨兵存在歧义、`off` 无法只删直接注册，
+    属于已文档化的边界，不要为了修复它们破坏现有签名。
 - **生产判断**：只用 `isProductionEnv()`。**禁止**写成
   `typeof process !== 'undefined' && process.env.NODE_ENV === 'production'`——打包器只替换
   `process.env.NODE_ENV` 字面量，不伪造 `process`，浏览器里整条表达式会退化成 false，
@@ -95,7 +101,9 @@
   `setActiveEventManager(createEventManager())`，否则用例互相串。
 - `event-manager.test.ts`：派发 / once / 卸载 / 错误隔离 / 边界 / 类型断言。
 - `event-bus.test.ts`：门面、EffectScope、组件卸载、多 app、isolate、插件 logger。
-- `input-validation.test.ts`：非法 options / handler / manager / app 的兜底与 dev 告警。
+- `input-validation.test.ts`：非法 options / handler / manager / app 的兜底与 dev 告警；
+  含 Proxy / 抛错 getter、缺少 `setLogger` 的适配器、once 重复注册与 `undefined` 哨兵边界。
+- `core-entry.test.ts`：`./core` 子路径的导出边界（不含 Vue / 门面）。
 - 新增 once/off/scope 相关逻辑时，必须同时覆盖「抛错」「提前 off」「重复注册」三种路径。
 
 ```bash

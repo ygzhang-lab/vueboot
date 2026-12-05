@@ -29,9 +29,17 @@ function isEventHandler(value: unknown): value is EventHandler {
   return typeof value === 'function'
 }
 
-/** 日志实例守卫：任意带 `error(message, data)` 方法的非空值 */
+/**
+ * 日志实例守卫：任意带 `error(message, data)` 方法的非空值。
+ * 属性读取可能来自 Proxy / 抛错 getter，守卫本身不得抛错。
+ */
 function isEventLogger(value: unknown): value is EventLogger {
-  return value != null && typeof (value as EventLogger).error === 'function'
+  if (value === null || value === undefined) return false
+  try {
+    return typeof (value as EventLogger).error === 'function'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -44,13 +52,18 @@ export function isEventManagerLike(value: unknown): value is EventManager<any> {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
     return false
   }
-  const manager = value as Partial<EventManager<any>>
-  return (
-    typeof manager.on === 'function' &&
-    typeof manager.once === 'function' &&
-    typeof manager.off === 'function' &&
-    typeof manager.emit === 'function'
-  )
+  try {
+    const manager = value as Partial<EventManager<any>>
+    return (
+      typeof manager.on === 'function' &&
+      typeof manager.once === 'function' &&
+      typeof manager.off === 'function' &&
+      typeof manager.emit === 'function'
+    )
+  } catch {
+    // Proxy / 抛错 getter：形状不可判定，按非法值处理
+    return false
+  }
 }
 
 /**
@@ -97,10 +110,19 @@ export class EventManager<T extends object = EventMap> {
    *   非法的 `onError` / `logger` 会被忽略并回落到默认上报链路。
    */
   constructor(options: EventManagerOptions = {}) {
-    // null 在 JS 调用方很常见；直接读 options.logger 会抛意外 TypeError
-    const opts = (options ?? {}) as EventManagerOptions
-    const logger = isEventLogger(opts.logger) ? opts.logger : undefined
-    const onError = isEventHandler(opts.onError) ? opts.onError : undefined
+    // null 在 JS 调用方很常见；直接读 options.logger 会抛意外 TypeError。
+    // Proxy / 抛错 getter 同样按「未提供选项」处理，构造函数不得因此抛错。
+    let logger: EventLogger | undefined
+    let onError: ((error: unknown, event: EventKey) => void) | undefined
+    try {
+      if (options !== null && options !== undefined) {
+        const opts = options as EventManagerOptions
+        if (isEventLogger(opts.logger)) logger = opts.logger
+        if (isEventHandler(opts.onError)) onError = opts.onError
+      }
+    } catch {
+      // 非法选项整体忽略，回落到默认上报链路
+    }
     this.logger = logger
     this.onError =
       onError ??
@@ -137,6 +159,8 @@ export class EventManager<T extends object = EventMap> {
    * 运行时替换 / 关闭日志实例；传 undefined 恢复 console.error 默认行为。
    * 传入缺少 `error` 方法的非法值（含 null）会被忽略，保持当前配置不变，
    * 避免非法 logger 在错误上报链路里抛意外 TypeError。
+   *
+   * @param logger 合法日志实例、`undefined`（恢复默认）或非法值（忽略）
    */
   setLogger(logger?: EventLogger): void {
     if (logger === undefined) {
@@ -147,8 +171,17 @@ export class EventManager<T extends object = EventMap> {
   }
 
   /**
-   * 注册监听器。
-   * @returns 卸载函数（幂等，重复调用无害）
+   * 注册监听器。同一 handler 引用只保留一份（Set 去重）。
+   *
+   * @param event 事件名（string / symbol；运行时也接受任意 key）
+   * @param handler 监听函数；非函数不注册，直接返回空卸载函数
+   * @returns 卸载函数，只移除本次注册（幂等，重复调用无害）
+   *
+   * @example
+   * ```ts
+   * const off = manager.on("refresh", () => console.log("refresh"));
+   * off();
+   * ```
    */
   on<K extends keyof T & EventKey>(
     event: K,
@@ -173,8 +206,14 @@ export class EventManager<T extends object = EventMap> {
   }
 
   /**
-   * 注册一次性监听器。
-   * 注意：即使通过 `off(event, originalHandler)` 也能正确卸载。
+   * 注册一次性监听器：触发前先移除自身再执行，抛错也不残留。
+   *
+   * 注意：同一 handler 多次 `once()` 会注册多份包装，每次触发都执行；
+   * 即使通过 `off(event, originalHandler)` 也能正确卸载。
+   *
+   * @param event 事件名
+   * @param handler 监听函数；非函数不注册，直接返回空卸载函数
+   * @returns 卸载函数，只移除本次注册
    */
   once<K extends keyof T & EventKey>(
     event: K,
@@ -205,8 +244,12 @@ export class EventManager<T extends object = EventMap> {
   /**
    * 卸载监听器。
    * - 不传 handler：卸载该事件所有监听器
-   * - 传普通 handler：卸载直接注册的
-   * - 传 once 的原始 handler：卸载对应的 wrapped
+   * - 传普通 handler：卸载直接注册的，以及原始 handler 匹配的 once 包装
+   * - `null` / 非函数：忽略，不清空、不误删
+   *
+   * @param event 事件名；`undefined` 同时是「未指定事件」的哨兵，无法定向操作
+   *   `undefined` 事件名（已知限制，见 API.md 边界条件）
+   * @param handler 可选的监听函数
    */
   off<K extends keyof T & EventKey>(
     event: K,
@@ -238,6 +281,9 @@ export class EventManager<T extends object = EventMap> {
    * - 同步派发
    * - 快照遍历，handler 内增删监听器不影响本次派发
    * - 单个 handler 抛错不影响其他 handler
+   *
+   * @param event 事件名
+   * @param args 透传给 handler 的参数
    */
   emit<K extends keyof T & EventKey>(event: K, ...args: EventArgs<T, K>): void {
     const set = this.listeners.get(event)
@@ -281,23 +327,54 @@ export class EventManager<T extends object = EventMap> {
     }
   }
 
-  /** 清空全部或指定事件的监听器。用于 App 销毁 / SSR 请求结束兜底。 */
+  /**
+   * 清空全部或指定事件的监听器。用于 App 销毁 / SSR 请求结束兜底。
+   *
+   * @param event 省略或传 `undefined` 时清空全部；传具体事件名只清空该事件
+   *   （因此无法定向清空 `undefined` 事件名的监听器，见 API.md 边界条件）
+   */
   clear(event?: EventKey): void {
     if (event === undefined) this.listeners.clear()
     else this.listeners.delete(event)
   }
 
-  /** 调试用：当前事件的监听器数量 */
+  /**
+   * 调试用：当前事件的监听器数量。
+   *
+   * @param event 事件名
+   * @returns 监听器数量；无监听时为 `0`
+   */
   listenerCount(event: EventKey): number {
     return this.listeners.get(event)?.size ?? 0
   }
 
-  /** 调试用：是否有监听器 */
+  /**
+   * 调试用：是否有监听器。
+   *
+   * @param event 事件名
+   * @returns 至少一个监听器时为 `true`
+   */
   hasListeners(event: EventKey): boolean {
     return this.listenerCount(event) > 0
   }
 }
 
+/**
+ * 创建 {@link EventManager} 的便捷函数。
+ *
+ * @typeParam T 事件表；省略时为 `EventMap`
+ * @param options 构造选项；`null` / 非对象按默认选项处理
+ * @returns 新的事件管理器实例
+ *
+ * @example
+ * ```ts
+ * interface AppEvents {
+ *   refresh: [];
+ *   notice: [text: string];
+ * }
+ * const manager = createEventManager<AppEvents>();
+ * ```
+ */
 export function createEventManager<T extends object = EventMap>(
   options?: EventManagerOptions,
 ): EventManager<T> {

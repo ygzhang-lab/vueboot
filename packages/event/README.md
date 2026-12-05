@@ -118,7 +118,7 @@ app.use(EventPlugin, { manager: createEventManager(), isolate: true });
 ## FAQ
 
 **传入非法 handler / manager 会怎样？**
-自 `0.5.0` 起，`on` / `once` 对非函数 handler 不注册并返回空卸载函数；`useEvent` / `useEventOnce` 的非法 manager 回退活跃实例；`EventPlugin.install` 对 `null` options、非 app、非法 manager 只告警并跳过或回退，不会因类型错误中断调用。详见 [API.md](./API.md#入参兜底)。
+自 `0.5.0` 起，`on` / `once` 对非函数 handler 不注册并返回空卸载函数；`useEvent` / `useEventOnce` 的非法 manager 回退活跃实例；`EventPlugin.install` 对 `null` options、非 app、非法 manager 只告警并跳过或回退，不会因类型错误中断调用。自 `0.6.1` 起，守卫对 Proxy / 抛错 getter 也异常安全；自定义 manager 形状缺少 `setLogger` 时，插件会忽略 `logger` 选项而不是抛错。详见 [API.md](./API.md#入参兜底)。
 
 **为什么必须在 `app.mount()` 之前安装插件？**
 

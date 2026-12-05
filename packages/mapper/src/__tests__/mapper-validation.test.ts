@@ -323,6 +323,28 @@ describe("MapperError 构造入参兜底", () => {
   });
 });
 
+describe("options 属性读取抛错时按缺省处理", () => {
+  it("Proxy options 不穿透到 trim / coerce 等读取", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() => Mapper.string("x", options as never)).not.toThrow();
+    expect(() => Mapper.int(1, options as never)).not.toThrow();
+    expect(() =>
+      MapperQuery({ v: "a" }).keys("v").string("", options as never),
+    ).not.toThrow();
+    expect(() =>
+      Mapper.define({ id: Mapper.int() }).parse({}, options as never),
+    ).not.toThrow();
+  });
+});
+
 describe("options 为数组时显式拒绝", () => {
   it("链式终结器 / 字段构造器 / Schema.parse 抛 TypeError", () => {
     expect(() =>

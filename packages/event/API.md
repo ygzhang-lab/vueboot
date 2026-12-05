@@ -104,7 +104,7 @@ function createEventManager<T extends object = EventMap>(
 | 选项      | 类型                | 默认         | 说明                                                              | 版本  |
 | --------- | ------------------- | ------------ | ----------------------------------------------------------------- | ----- |
 | `manager` | `EventManager<any>` | 活跃 manager | 显式指定实例；不传时使用（或懒初始化）模块级活跃 manager          | 0.3.0 |
-| `isolate` | `boolean`           | `false`      | 只在传了 `manager` 时有意义。`true`：只 provide，不修改活跃指针   | 0.3.0 |
+| `isolate` | `boolean`           | `false`      | 不传 `manager` 时使用该值没有额外效果；`true`：只 provide，不修改活跃指针 | 0.3.0 |
 | `logger`  | `EventLogger`       | 无           | 安装时调用 `manager.setLogger(logger)`，替换 `console.error` 兜底 | 0.3.0 |
 
 安装顺序（与 `src/index.ts` 一致）：
@@ -228,7 +228,9 @@ interface EventLogger {
 - `useEvent` / `useEventOnce`：非法 handler 不注册；`manager` 为 `null` / `undefined` 用默认，非法对象回退活跃 manager 并告警。
 - `useEventManager`：`inject` 返回非法 manager 时回退活跃实例；`setActiveEventManager` 忽略非法值。
 - `EventPlugin.install`：`options` 为 `null` / 非对象按空对象处理；非 app 形态跳过安装并告警；非法 `manager` 回退活跃实例；`isolate` 仅严格 `true` 生效。
-- `EventPlugin` 的 `manager` 具备 `on` / `once` / `off` / `emit` 但缺少 `setLogger` 时，忽略 `logger` 选项并告警，不抛原生 `TypeError`。
+- 自 `0.6.1` 起，`EventPlugin` 的 `manager` 具备 `on` / `once` / `off` / `emit` 但缺少
+  `setLogger`（或读取 `setLogger` 抛错）时，忽略 `logger` 选项并输出 dev 告警
+  （生产构建静默），不抛原生 `TypeError`。
 - 自 `0.6.1` 起，形状守卫（`isEventManagerLike` / `isEventLogger` / `isAppLike`）与 options 读取对 Proxy / 抛错 getter 异常安全：读取抛错按非法值处理，静默兜底。
 - 事件名仍允许任意运行时 key（`Map` 语义）；`emit` 的 payload 按契约原样透传，不做类型校验。
 

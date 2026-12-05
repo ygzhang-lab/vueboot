@@ -177,7 +177,9 @@
     非字符串按空 UA 处理，能力探查结果保留。
   - `useEventListener` 对非空字符串 event + 函数 listener 之外的入参返回 noop，不抛错。
   - `useColorMode` 的 `storageKey` 非字符串 / 空串回落默认 key；自定义 `storage` 不是
-    Web Storage 形状时按不可用处理。
+    Web Storage 形状时按不可用处理；布尔选项只认严格 `boolean`，其余值回退默认。
+  - `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment` 在入口
+    拷贝白名单字段，Proxy / 抛错 getter 按「未提供」处理，后续不再触碰原输入对象。
   - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 options 按缺省处理。
 
 ## 测试

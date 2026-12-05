@@ -216,6 +216,8 @@ function useColorMode(
 - **选项校验**：`initialValue` 若不是 `"auto"` / `"light"` / `"dark"`（JS 调用方绕过类型时可能发生），
   回落到 `"auto"`，不会把非法值写进 storage。`storageKey` 非字符串或为空时回落到默认 key；
   `storage` 不是 Web Storage 形状（缺少 `getItem` / `setItem` / `removeItem`）时按不可用处理（`0.6.1`）。
+  布尔选项 `emitAuto` / `listenToStorageChanges` / `disableTransition` 只认严格 `boolean`，
+  其它值回退默认；`options` 属性读取抛错（Proxy）时按空配置处理（`0.6.1`）。
 - **read-time writeDefaults**：读取阶段若 key 不存在，会**同步**把 `initialValue` 写回 storage，
   在函数返回前完成；`useEnvironment` 的初始化回滚依赖这个时机。
 - **DOM 副作用**：只维护 `<html>` 上的 `.light` / `.dark`，不改 `data-*` 属性。

@@ -62,7 +62,7 @@
 - 未传 `instance` 且未传 `baseURL`。
 - `apiKey.transport === "authorization"` 与 JWT 注入同时启用（即未显式 `jwt: false`）。
 - 自 `0.5.0` 起，配置字段类型不符也会在装配期抛 `TypeError`：`options` 非对象、`baseURL` 非字符串、`timeout` / 毫秒配置非有限非负数（`0` 合法）、布尔开关非 `boolean`、`headers` 非普通对象、`instance` / `refreshInstance` 非 axios 实例、`adapter` / `refresh` / `refreshWhen` 非函数、`apiKey` / `logger` / `storage` 形状非法、拦截器插槽不是函数或 `{ onFulfilled, onRejected }`。校验失败信息会带出具体配置路径。
-- 自 `0.6.1` 起追加：`headers` 的每个值必须是字符串；`storage.key` / `storage.refreshKey` 必须是非空字符串；`storage.storage` 必须实现 `getItem` / `setItem` / `removeItem`；`unwrap.isSuccess` / `unwrap.adapter` 必须是函数，`unwrap.fields` 必须是对象，`code` / `message` / `data` 必须是字符串或字符串数组。
+- 自 `0.6.1` 起追加：`options` 及 `headers` 属性读取抛错（Proxy / 抛错 getter）转成带路径的 `TypeError`；`headers` 的每个名称非空且值必须是字符串；`storage.key` / `storage.refreshKey` 必须是非空字符串；`storage.storage` 必须实现 `getItem` / `setItem` / `removeItem`；`unwrap.isSuccess` / `unwrap.adapter` 必须是函数，`unwrap.fields` 必须是对象，`code` / `message` / `data` 必须是字符串或字符串数组。
 
 装配期开发警告（生产构建不输出，不改变注入行为）：
 
@@ -124,7 +124,7 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `toErrorText`         | 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"操作失败，请稍后重试"` | 0.3.0 |
 | `jsonTokenSerializer` | 默认 token 序列化器（`JSON.stringify` / `JSON.parse`）；`deserialize` 接收任意值，非字符串返回 `undefined`；`serialize` 始终返回字符串，无法序列化的值抛 `TypeError`（自 `0.6.1` 起） | 0.3.0 |
 
-类型导出包括 `CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventPayload`、`RestoreResult`、`RestoreOptions`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope*`、`ApiKeyOptions`、`ApiKeyTransport` 与拦截器相关类型。
+类型导出包括 `CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventType`、`SessionEventPayload`、`RestoreResult`、`RestoreOptions`、`RestoreStatus`、`RestoreRefresh`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`JsonTokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope*`、`ApiKeyOptions`、`ApiKeyTransport` 与拦截器相关类型。
 
 `createSessionStorage`、各 plugin 工厂函数、`resetDevWarnings` 属内部实现，不从入口导出。
 
@@ -142,7 +142,7 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | --------------------- | ------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `storage`             | `SessionStorage \| null` | `null`（纯内存） | 会话持久化适配器：由 `read()` / `write()` / `subscribe?()` 三个方法组成的 `SessionStorage` 接口，与浏览器 `localStorage` / `sessionStorage` 无关；默认 `null` 或省略即不持久化。`createHttp` 会按 `storage` 配置项构造适配器再传入 | 0.3.0 |
 | `refresh`             | `SessionRefresh`         | 无               | `(refreshToken, signal, reason) => Promise<AuthTokens>`，**位置参数**形式（`createHttp` 的 `refresh` 是对象参数形式，已被适配）                                                                                                    | 0.3.0 |
-| `cookieMode`          | `boolean`                | `false`          | refreshToken 只存在于 httpOnly cookie                                                                                                                                                                                              | 0.3.0 |
+| `cookieMode`          | `boolean`                | `false`          | refreshToken 只存在于 httpOnly cookie；只认严格 `true`，其它值按 `false`（`0.6.1`）                                                                                                                                                | 0.3.0 |
 | `refreshTimeoutMs`    | `number`                 | `10_000`         | 刷新超时；超时 abort `signal` 并以 `kind: "timeout"` 拒绝                                                                                                                                                                          | 0.3.0 |
 | `refreshCooldownMs`   | `number`                 | `10_000`         | `unauthorized` / `bootstrap` 失败冷却                                                                                                                                                                                              | 0.3.0 |
 | `proactiveCooldownMs` | `number`                 | `3_000`          | `proactive` 失败冷却                                                                                                                                                                                                               | 0.3.0 |
@@ -152,8 +152,9 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 
 `Session` 的入参兜底（自 `0.5.0` 起）：
 
-- 构造器：`options` 为 `null` / 非对象、`storage` 适配器缺少 `read` / `write`、`refresh` 不是函数时抛 `TypeError`；毫秒配置非法时回落默认值，避免负值导致立即超时。
-- `restore(null)` 按默认选项处理；`setTokens(tokens, null)` 按无选项处理；`updateTokens(null)` 抛 `TypeError`。
+- 构造器：`options` 为 `null` / 非对象（数组按非法对象）、读取属性抛错、`storage` 适配器缺少 `read` / `write`、`refresh` 不是函数时抛 `TypeError`；毫秒配置非法时回落默认值，避免负值导致立即超时。
+- `restore(null)` 按默认选项处理；`setTokens(tokens, null)` 按无选项处理；`updateTokens(null)` 先校验参数并抛 `TypeError`（与是否已有 token 无关）。
+- 自 `0.6.1` 起，`on` 的未知事件类型抛 `TypeError`；`setTokens` / `login` 的非对象 `tokens`（含数组）抛 `TypeError`；`cookieMode` 只认严格 `true`。
 - `on(type, listener)` 的 `listener` 非函数抛 `TypeError`；`reason` 非字符串回落默认原因。
 - 阈值 / `now` 参数非有限数时回落默认阈值 / 当前时间，避免状态被误判为 `valid`。
 
@@ -221,10 +222,10 @@ const session = new Session({
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `restore(options?: RestoreOptions): Promise<RestoreResult>`                                                 | 水合 + 安装跨 tab / 过期调度 + 按状态静默恢复；可重复调用，不抛错（存储 / 刷新失败折算成结果）。`dispose()` 后直接返回当前状态           | 0.3.0 |
 | `probe(): Promise<RestoreResult>`                                                                           | 等价于 `restore({ cookieProbe: true })`；`cookieProbe` 只在 `cookieMode` 且本地无 token 时才真正尝试刷新，其余情况等价于 `restore()`     | 0.3.0 |
-| `login(tokens: AuthTokens): TokenSnapshot`                                                                  | 登录成功写入 token，派发 `login`；`tokens` 非对象或 `accessToken` 为空抛 `TypeError`；负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError` | 0.3.0 / 0.6.1 |
+| `login(tokens: AuthTokens): TokenSnapshot`                                                                  | 登录成功写入 token，派发 `login`；`tokens` 非对象（数组按非法对象）或 `accessToken` 为空抛 `TypeError`；`disposed` 状态抛 `Error`；负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError` | 0.3.0 / 0.6.1 |
 | `logout(reason?: string): void`                                                                             | 本地清理，派发 `clear`（`reason` 默认 `"logout"`）                                                                                       | 0.3.0 |
 | `setTokens(tokens: AuthTokens, options?: { event?: "login" \| "refresh"; reason?: string }): TokenSnapshot` | `login` / 刷新的底层写入；`tokens` 非对象或缺少 `accessToken` 抛 `TypeError`，`disposed` 状态抛 `Error`；负数有效期抛 `RangeError` | 0.3.0 / 0.6.1 |
-| `updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot`                                | 局部更新（调试 / 外部续期）；无 `accessToken` 抛 `Error`，`tokenType` / `accessToken` 非字符串抛 `TypeError`；派发 `refresh`            | 0.3.0 / 0.6.1 |
+| `updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot`                                | 局部更新（调试 / 外部续期）；先校验参数，`null` / 非对象（含数组）抛 `TypeError`；无 `accessToken` 抛 `Error`；`tokenType` / `accessToken` 非字符串抛 `TypeError`；派发 `refresh` | 0.3.0 / 0.6.1 |
 | `clear(reason?: string): void`                                                                              | 清空本地状态并写 `null` 到存储（其他 tab 才能感知登出），派发 `clear`                                                                    | 0.3.0 |
 | `refresh(reason?: RefreshReason): Promise<TokenSnapshot>`                                                   | 刷新 token，`reason` 默认 `"proactive"`；并发调用共享同一个 inflight；冷却中 / 未配置回调 / 无凭据时以 `Error`（带 `kind`）拒绝          | 0.3.0 |
 | `markInvalid(reason?: string): void`                                                                        | 派发一次 `invalid`（不清理 token）。供内部与高级场景使用                                                                                 | 0.3.0 |

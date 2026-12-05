@@ -87,6 +87,20 @@ describe("parseUserAgent 入参校验", () => {
     expect(tablet.isMobile).toBe(false);
   });
 
+  it("input 的属性读取抛错时按空快照处理", () => {
+    const input = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("input getter boom");
+        },
+      },
+    );
+
+    expect(() => parseUserAgent(input as UserAgentInput)).not.toThrow();
+    expect(parseUserAgent(input as UserAgentInput).rawUserAgent).toBe("");
+  });
+
   it("clientHints 字段类型错误时忽略提示，不抛 TypeError", () => {
     const snapshot = parseUserAgent({
       userAgent: ANDROID_TABLET,
@@ -132,6 +146,24 @@ describe("resolveOrientation 入参校验", () => {
       resolveOrientation(
         undefined as unknown as Parameters<typeof resolveOrientation>[0],
       ),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
+  it("input 属性读取抛错时走 fallback", () => {
+    const input = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("orientation getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      resolveOrientation(input as Parameters<typeof resolveOrientation>[0]),
+    ).not.toThrow();
+    expect(
+      resolveOrientation(input as Parameters<typeof resolveOrientation>[0]),
     ).toEqual({ value: "portrait", source: "fallback" });
   });
 
@@ -236,6 +268,34 @@ describe("useColorMode 入参校验（SSR / 无 DOM）", () => {
     });
 
     expect(mode.value).toBe("light");
+  });
+
+  it("options 属性读取抛错时按默认配置启动", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      useColorMode(options as UseColorModeOptions),
+    ).not.toThrow();
+    expect(useColorMode(options as UseColorModeOptions).value).toBe("light");
+  });
+
+  it("布尔选项只认严格 boolean，非法值回退默认", () => {
+    const mode = useColorMode({
+      emitAuto: "false" as unknown as boolean,
+    });
+
+    // emitAuto 默认 false：非法值不能按真值处理返回 "auto"
+    expect(mode.value).toBe("light");
+    expect(
+      useColorMode({ emitAuto: false, initialValue: "dark" }).value,
+    ).toBe("dark");
   });
 
   it("自定义 storage 读取方法抛错时按不可用处理", () => {

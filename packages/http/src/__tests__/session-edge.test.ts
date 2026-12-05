@@ -1011,6 +1011,38 @@ describe("Session 入参校验与数值兜底", () => {
     ).toThrow(TypeError);
   });
 
+  it("匿名会话 updateTokens(null) 也先抛 TypeError（参数校验优先）", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    expect(() => session.updateTokens(null as never)).toThrow(TypeError);
+  });
+
+  it("cookieMode 只认严格 true", () => {
+    const off = track(
+      new Session({ refreshTimeoutMs: 0, cookieMode: "false" as never }),
+    );
+    const on = track(
+      new Session({ refreshTimeoutMs: 0, cookieMode: true }),
+    );
+
+    expect(off.cookieMode).toBe(false);
+    expect(on.cookieMode).toBe(true);
+  });
+
+  it("options 属性读取抛错时抛文档化 TypeError", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() => new Session(options as never)).toThrow(TypeError);
+    expect(() => new Session(options as never)).toThrow("options");
+  });
+
   it("updateTokens 传非有限数 expiresAt 时不清空已有过期时间", () => {
     const session = track(new Session({ refreshTimeoutMs: 0 }));
     session.login({ accessToken: "a", expiresIn: 3_600 });

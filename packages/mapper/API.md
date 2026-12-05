@@ -187,8 +187,9 @@ MapperQuery(api)
 `array` → `[]`、`record` → `{}`），合法值与引用保持不变。`oneOf` 的 `allowed`
 必须是数组且元素只能是 `string` / `number`，否则抛 `TypeError`。
 
-自 `0.6.1` 起，`options` 传数组抛 `TypeError`（数组不是选项对象）；`.default(v)`
-与构造器的 `defaultVal` 使用同一套归一化规则。
+自 `0.6.1` 起，`options` 传数组抛 `TypeError`（数组不是选项对象）；`options` 属性读取抛错
+（Proxy / 抛错 getter）时按未传选项处理；`.default(v)` 与构造器的 `defaultVal` 使用同一套
+归一化规则。
 
 ```ts
 class Mapper {
@@ -429,6 +430,9 @@ import {
   带出，不属于公共 API；不要从业务代码 import 或依赖其签名。
 - **`options` 必须是对象**：`null` / 原始值按省略处理；数组不是选项对象，自 `0.6.1` 起抛 `TypeError`。
 - **Symbol 键字段**：字段表按 `Object.keys()` 遍历，Symbol 键不属于 JSON 结构，解析时被忽略。
+- **`oneOf().optional().default(undefined)`**：类型层允许（`T | undefined`），但 `oneOf` 的
+  归一化器仍要求默认值在白名单内，运行时会抛 `TypeError`。`oneOf` 字段不要用 `undefined`
+  作为 `optional()` 之后的默认值。
 
 ## 原型安全与不可变性
 

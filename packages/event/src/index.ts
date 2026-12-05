@@ -10,7 +10,12 @@ import {
 
 /** Vue 未暴露挂载状态，读取内部字段仅用于 dev 警告，读取失败按未挂载处理 */
 function isAppMounted(app: App): boolean {
-  return Boolean((app as App & { _instance?: unknown })._instance)
+  try {
+    return Boolean((app as App & { _instance?: unknown })._instance)
+  } catch {
+    // Proxy / 抛错 getter：按未挂载处理，不能让安装崩溃
+    return false
+  }
 }
 
 /**

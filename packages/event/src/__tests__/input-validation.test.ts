@@ -425,6 +425,18 @@ describe("异常安全的形状守卫", () => {
     );
   });
 
+  it("app._instance 读取抛错时按未挂载处理", () => {
+    const app = {
+      provide: () => {},
+      config: { globalProperties: {} },
+      get _instance(): never {
+        throw new Error("_instance getter boom");
+      },
+    };
+
+    expect(() => EventPlugin.install(app as any)).not.toThrow();
+  });
+
   it("options 读取抛错时按空选项安装", () => {
     const app = testRenderer.createApp(
       defineComponent({ setup: () => () => h("div") }),

@@ -18,6 +18,8 @@
   非法输入抛文档化 `TypeError` 或回退零值，不得延迟到 `parse` 才因原生 `TypeError` 崩溃。
   新增校验不得改变已文档化的候选语义、required 聚合与原型安全。
   - `null` / 原始值 options 按省略处理；**数组不是 options**，`optionObject` 抛 `TypeError`。
+    `optionObject` 会把合法选项浅拷贝到普通对象，Proxy / 抛错 getter 在拷贝阶段按「未传」处理，
+    后续读取不得再触碰原对象。
   - `.default(v)` 必须走与构造器 `defaultVal` 相同的归一化器（`FieldConfig.normalizeDefault`）；
     基础类型注入 `normalize*Default`，`oneOf` 注入白名单断言，`raw` 不注入。
     `.map()` 改变输出域时必须清除归一化器。

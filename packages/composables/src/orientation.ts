@@ -75,8 +75,20 @@ function fromViewport(width: unknown, height: unknown): Orientation | undefined 
 export function resolveOrientation(
   input?: Partial<OrientationInput> | null,
 ): OrientationResult {
-  const source: Partial<OrientationInput> =
-    input !== null && typeof input === "object" ? input : {};
+  let source: Partial<OrientationInput> = {};
+  try {
+    if (input !== null && input !== undefined && typeof input === "object") {
+      source = {
+        screenType: input.screenType,
+        legacyWindowOrientation: input.legacyWindowOrientation,
+        width: input.width,
+        height: input.height,
+      };
+    }
+  } catch {
+    // Proxy / 抛错 getter：按全部读数不可用处理
+    source = {};
+  }
   const screenValue = fromScreenType(source.screenType);
   const legacyValue = fromLegacy(source.legacyWindowOrientation);
   const viewportValue = fromViewport(source.width, source.height);

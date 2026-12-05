@@ -429,14 +429,59 @@ function childLogger(
  * await client.session.restore();
  * ```
  */
+const CREATE_HTTP_OPTION_KEYS = [
+  "baseURL",
+  "timeout",
+  "headers",
+  "withCredentials",
+  "cookieMode",
+  "instance",
+  "refreshInstance",
+  "adapter",
+  "storage",
+  "jwt",
+  "allowCrossOriginAuth",
+  "retryOnUnauthorized",
+  "refresh",
+  "refreshWhen",
+  "refreshBeforeExpirationMs",
+  "refreshTimeoutMs",
+  "refreshCooldownMs",
+  "proactiveCooldownMs",
+  "apiKey",
+  "unwrap",
+  "logger",
+  "interceptors",
+  "refreshInterceptors",
+] as const;
+
+/**
+ * 一次性读取并浅拷贝配置：Proxy / 抛错 getter 在这里统一转成文档化 TypeError，
+ * 后续校验与装配不再直接触碰调用方对象。
+ */
+function readCreateHttpOptions(input: unknown): CreateHttpOptions {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("[createHttp] options 必须是对象");
+  }
+  try {
+    const source = input as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    // 无条件读取每个已知键：既完成拷贝，也让 Proxy / 抛错 getter 在这里暴露。
+    for (const key of CREATE_HTTP_OPTION_KEYS) {
+      result[key] = source[key];
+    }
+    return result as CreateHttpOptions;
+  } catch {
+    throw new TypeError("[createHttp] options 读取失败，请传普通对象");
+  }
+}
+
 export function createHttp(
-  options: CreateHttpOptions,
+  optionsInput: CreateHttpOptions,
 ): HttpClient {
   // 公共入口在实现前校验入参：JS 调用方传 null / 非对象时给出明确 TypeError，
   // 而不是在读取 options.storage 时抛出难以定位的原生 TypeError。
-  if (options === null || typeof options !== "object" || Array.isArray(options)) {
-    throw new TypeError("[createHttp] options 必须是对象");
-  }
+  const options = readCreateHttpOptions(optionsInput);
   if (options.baseURL !== undefined && typeof options.baseURL !== "string") {
     throw new TypeError("[createHttp] baseURL 必须是字符串");
   }
@@ -468,7 +513,16 @@ export function createHttp(
     if (!isRecord(options.headers)) {
       throw new TypeError("[createHttp] headers 必须是对象");
     }
-    for (const [name, value] of Object.entries(options.headers)) {
+    let entries: Array<[string, unknown]>;
+    try {
+      entries = Object.entries(options.headers);
+    } catch {
+      throw new TypeError("[createHttp] headers 读取失败，请传普通对象");
+    }
+    for (const [name, value] of entries) {
+      if (!name) {
+        throw new TypeError("[createHttp] headers 的名称不能为空");
+      }
       if (typeof value !== "string") {
         throw new TypeError(
           `[createHttp] headers["${name}"] 必须是字符串`,

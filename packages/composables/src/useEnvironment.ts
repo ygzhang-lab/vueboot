@@ -362,10 +362,24 @@ function ensureEnvironment(options?: EnvironmentOptions | null): void {
 
   // JS 调用方可能传 null / 非对象 / 字段类型错误：按缺省配置处理。
   // class 名本身仍原样交给 classList.toggle，这里只过滤非字符串 / 空值。
-  const opts: EnvironmentOptions =
-    options !== null && typeof options === "object" && !Array.isArray(options)
-      ? options
-      : {};
+  let opts: EnvironmentOptions = {};
+  try {
+    if (
+      options !== null &&
+      options !== undefined &&
+      typeof options === "object" &&
+      !Array.isArray(options)
+    ) {
+      opts = {
+        storageKey: options.storageKey,
+        darkClass: options.darkClass,
+        lightClass: options.lightClass,
+      };
+    }
+  } catch {
+    // Proxy / 抛错 getter：按缺省配置处理
+    opts = {};
+  }
   const rt = getRuntime();
   const storageKey =
     typeof opts.storageKey === "string" && opts.storageKey

@@ -590,6 +590,8 @@ function toVersionSegments(version: VersionInput): number[] {
 /**
  * 比较两个版本号（按 `.` / `_` / `-` / `+` 分段做数值比较，缺位按 0 处理）。
  *
+ * @param a 左版本（字符串 / 数字 / null / undefined）
+ * @param b 右版本（字符串 / 数字 / null / undefined）
  * @returns a > b 返回 1，相等返回 0，a < b 返回 -1；`null` / `undefined` / 空串视为 0
  *
  * 注意：分段只做数值比较，不实现 SemVer 的预发布语义，
@@ -662,9 +664,15 @@ function resolveAndroidVersion(
   hints: UserAgentClientHints | undefined,
 ): string | null {
   if (!hints || typeof hints !== "object") return null;
-  const platformVersion = hints.platformVersion;
+  let platformVersion: unknown;
+  let platform: unknown;
+  try {
+    platformVersion = hints.platformVersion;
+    platform = hints.platform;
+  } catch {
+    return null;
+  }
   if (typeof platformVersion !== "string" || !platformVersion) return null;
-  const platform = hints.platform;
   if (platform !== undefined) {
     // 平台字段存在但不是字符串：按非 Android 处理，不把未知平台当 Android
     if (typeof platform !== "string" || !/^Android$/i.test(platform)) {
@@ -970,9 +978,23 @@ export function parseUserAgent(
   input?: UserAgentInput | null,
 ): UserAgentSnapshot {
   // JS 调用方可能传 null / 非对象 / 字段类型错误：只读白名单字段并按「未知」处理，
-  // 不能让 UA 解析因为错误入参抛出 TypeError。
-  const source: Partial<UserAgentInput> =
-    input !== null && typeof input === "object" ? input : {};
+  // 不能让 UA 解析因为错误入参抛出 TypeError。Proxy / 抛错 getter 在拷贝时消化。
+  let source: Partial<UserAgentInput> = {};
+  try {
+    if (input !== null && input !== undefined && typeof input === "object") {
+      source = {
+        userAgent: input.userAgent,
+        maxTouchPoints: input.maxTouchPoints,
+        touch: input.touch,
+        hasIOSStandalone: input.hasIOSStandalone,
+        screenShortSide: input.screenShortSide,
+        hasWeixinBridge: input.hasWeixinBridge,
+        clientHints: input.clientHints,
+      };
+    }
+  } catch {
+    source = {};
+  }
   const ua = typeof source.userAgent === "string" ? source.userAgent : "";
   const maxTouchPoints = toFiniteNumber(source.maxTouchPoints);
   // touch 只认布尔值；字符串 / 数字等错误类型回落到 maxTouchPoints 推断，避免泄漏非布尔值

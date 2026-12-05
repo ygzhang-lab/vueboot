@@ -169,9 +169,18 @@ export function optionObject<T extends object>(value: unknown): Partial<T> {
   if (Array.isArray(value)) {
     throw new TypeError("[mapper] options 必须是普通对象");
   }
-  return value !== null && typeof value === "object"
-    ? (value as Partial<T>)
-    : {};
+  if (value === null || typeof value !== "object") return {};
+  // 浅拷贝到普通对象：Proxy / 抛错 getter 在读取阶段一次性消化，
+  // 后续 `opts.trim` / `opts.coerce` 不会再穿透。
+  try {
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      result[key] = (value as Record<string, unknown>)[key];
+    }
+    return result as Partial<T>;
+  } catch {
+    return {};
+  }
 }
 
 /** 字符串集合选项：非数组（含 `null` / `undefined`）时回退默认集合 */

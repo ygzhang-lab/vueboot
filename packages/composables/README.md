@@ -80,6 +80,7 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 import { createApp } from "vue";
 import { ComposablesPlugin } from "@vueboot/composables";
 
+// App 为你的根组件
 const app = createApp(App);
 app.use(ComposablesPlugin, {
   storageKey: "my-app-color-mode",
@@ -231,7 +232,7 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.63% | 93.77% | 98.55% | 98.12% |
+| 96.45% | 93.68% | 98.55% | 97.86% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

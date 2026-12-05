@@ -127,15 +127,31 @@ export function useColorMode(
   if (getCurrentInstance()) warnComponentScope();
 
   // JS 调用方可能传 null / 非对象：按空配置处理（与不传 options 等价），
-  // 不让解构直接抛 TypeError。
-  const opts: UseColorModeOptions =
-    options !== null && typeof options === "object" ? options : {};
-  const {
-    initialValue: initialValueOption,
-    emitAuto = false,
-    listenToStorageChanges = true,
-    disableTransition = true,
-  } = opts;
+  // 不让解构直接抛 TypeError。Proxy / 抛错 getter 在拷贝时消化。
+  let opts: UseColorModeOptions = {};
+  try {
+    if (options !== null && options !== undefined && typeof options === "object" && !Array.isArray(options)) {
+      opts = {
+        storageKey: options.storageKey,
+        initialValue: options.initialValue,
+        emitAuto: options.emitAuto,
+        storage: options.storage,
+        listenToStorageChanges: options.listenToStorageChanges,
+        disableTransition: options.disableTransition,
+      };
+    }
+  } catch {
+    opts = {};
+  }
+  const initialValueOption = opts.initialValue;
+  // 布尔选项只认严格 boolean，非法值回退默认，避免 "false" 被当成 true
+  const emitAuto = typeof opts.emitAuto === "boolean" ? opts.emitAuto : false;
+  const listenToStorageChanges =
+    typeof opts.listenToStorageChanges === "boolean"
+      ? opts.listenToStorageChanges
+      : true;
+  const disableTransition =
+    typeof opts.disableTransition === "boolean" ? opts.disableTransition : true;
   // 非字符串 / 空字符串 key 回落到默认值，避免把非法 key 写进 storage
   const storageKey =
     typeof opts.storageKey === "string" && opts.storageKey

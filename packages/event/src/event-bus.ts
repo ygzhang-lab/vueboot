@@ -169,9 +169,10 @@ function resolveManager<T extends object>(
  * 一方卸载不会带走另一方的监听（`manager.on` 按引用去重，直接传原函数会有这个坑）。
  * 代价是 `manager.off(event, 原 handler)` 无法卸载 useEvent 注册的监听，请使用返回值。
  *
+ * @param event 事件名
+ * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数。
  * @param manager 可选，显式指定（测试 / 局部覆盖）；传入类型化 manager 时 handler 参数自动推导。
  *   `undefined` / `null` 走默认 inject / 活跃实例；其余非法值回退活跃实例并输出 dev 警告。
- * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数。
  * @returns 卸载函数，支持手动提前卸载
  */
 export function useEvent<
@@ -203,6 +204,11 @@ export function useEvent<
 /**
  * 同 useEvent，但只触发一次；同样是独立包装，多个使用方各自触发一次。
  * handler / manager 的非法入参兜底与 useEvent 一致。
+ *
+ * @param event 事件名
+ * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数
+ * @param manager 可选，显式指定；非法值回退活跃实例并输出 dev 警告
+ * @returns 卸载函数，支持手动提前卸载
  */
 export function useEventOnce<
   T extends object = EventMap,

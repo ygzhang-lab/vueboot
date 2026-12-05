@@ -1499,13 +1499,28 @@ describe("createHttp 入参校验", () => {
     expect(invalid({ ...base, unwrap: "x" })).toThrow("unwrap");
   });
 
-  it("headers 的值必须都是字符串", () => {
+  it("headers 的值必须都是字符串，名称不能为空", () => {
     expect(
       invalid({ ...base, headers: { "X-Trace": 1 as never } }),
     ).toThrow("headers");
     expect(
       invalid({ ...base, headers: { "X-Trace": null as never } }),
     ).toThrow("headers");
+    expect(invalid({ ...base, headers: { "": "x" } })).toThrow("headers");
+  });
+
+  it("options 属性读取抛错时抛文档化 TypeError", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(invalid(options)).toThrow(TypeError);
+    expect(invalid(options)).toThrow("options");
   });
 
   it("unwrap 的回调 / 字段适配类型不符时在装配期抛出 TypeError", () => {

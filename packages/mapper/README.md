@@ -19,6 +19,7 @@ pnpm add @vueboot/mapper
 ```ts
 import { MapperQuery } from "@vueboot/mapper";
 
+// api 为接口返回的原始对象
 const name = MapperQuery(api)
   .keys("nickname", "name", ["user", "displayName"])
   .string("匿名", { emptyAsInvalid: true });
@@ -45,7 +46,7 @@ import { Mapper, type Infer } from "@vueboot/mapper";
 
 const card = Mapper.define({
   cardId: Mapper.int().required(),
-  periodStartAt: Mapper.string().map(toDayjs), // 输出类型变为 Dayjs
+  periodStartAt: Mapper.string().map(toDayjs), // toDayjs 为业务转换函数；输出类型变为 Dayjs
   remark: Mapper.string().optional(), // 缺失时为 undefined
   notices: Mapper.array(
     Mapper.record({
@@ -161,7 +162,7 @@ try {
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.39% | 98.16% | 98.95% | 99.66% |
+| 99.11% | 98.16% | 98.95% | 99.33% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

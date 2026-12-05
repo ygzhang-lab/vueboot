@@ -46,6 +46,11 @@ export interface FieldConfig<T> {
   readonly defaultVal: T;
   /** 命中值后依次应用的转换函数 */
   readonly transforms: readonly ((value: unknown) => unknown)[];
+  /**
+   * `.default(value)` 的运行时归一化器；由基础类型构造器注入。
+   * `.map()` 改变输出域后会清除，避免把旧域规则套到新域默认值上。
+   */
+  readonly normalizeDefault?: (value: unknown) => T;
 }
 
 /**
@@ -69,7 +74,14 @@ export interface Field<T> {
   /** 标记可缺省：缺失时结果为 `undefined`（类型变为 `T | undefined`） */
   optional(): Field<T | undefined>;
 
-  /** 设置缺失时的兜底值（等价于构造器的 `defaultVal` 参数） */
+  /**
+   * 设置缺失时的兜底值（等价于构造器的 `defaultVal` 参数）。
+   *
+   * 基础类型字段会按构造器相同的规则归一化：非法值回退零值
+   * （`""` / `0` / `false` / `[]` / `{}`）；`oneOf` 默认值必须在白名单内。
+   *
+   * @throws {TypeError} `oneOf` 字段的默认值不在白名单内
+   */
   default(value: T): Field<T>;
 
   /**
@@ -110,10 +122,13 @@ export class FieldImpl<T> implements Field<T> {
   }
 
   default(value: T): Field<T> {
+    const normalized = this.config.normalizeDefault
+      ? this.config.normalizeDefault(value)
+      : value;
     return new FieldImpl(this.core, {
       ...this.config,
       mode: "default",
-      defaultVal: value,
+      defaultVal: normalized,
     });
   }
 
@@ -131,6 +146,8 @@ export class FieldImpl<T> implements Field<T> {
         ...this.config,
         defaultVal: fn(this.config.defaultVal),
         transforms,
+        // 输出域已改变，旧域的归一化规则不再适用。
+        normalizeDefault: undefined,
       } as FieldConfig<U>,
     );
   }
@@ -141,13 +158,24 @@ export function isField(value: unknown): value is Field<unknown> {
   return value instanceof FieldImpl;
 }
 
-/** 用核心与默认值创建字段 */
-export function createField<T>(core: FieldCore<T>, defaultVal: T): Field<T> {
+/**
+ * 用核心与默认值创建字段。
+ *
+ * @param core 字段解析核心
+ * @param defaultVal 已归一化的默认值
+ * @param normalizeDefault `.default(value)` 使用的归一化器；省略时原样接受
+ */
+export function createField<T>(
+  core: FieldCore<T>,
+  defaultVal: T,
+  normalizeDefault?: (value: unknown) => T,
+): Field<T> {
   return new FieldImpl<T>(core, {
     paths: [],
     mode: "default",
     defaultVal,
     transforms: [],
+    normalizeDefault,
   });
 }
 

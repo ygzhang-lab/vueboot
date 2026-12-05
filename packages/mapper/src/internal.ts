@@ -161,9 +161,14 @@ export function normalizeKeys(
 
 /**
  * 把可能为 `null` / `undefined` / 错误类型的选项归一化为可安全读取的对象。
- * 非对象（含原始值、函数）一律视为「未传选项」。
+ * 非对象（含原始值、函数）一律视为「未传选项」；数组不是选项对象，显式拒绝。
+ *
+ * @throws {TypeError} 传入数组
  */
 export function optionObject<T extends object>(value: unknown): Partial<T> {
+  if (Array.isArray(value)) {
+    throw new TypeError("[mapper] options 必须是普通对象");
+  }
   return value !== null && typeof value === "object"
     ? (value as Partial<T>)
     : {};

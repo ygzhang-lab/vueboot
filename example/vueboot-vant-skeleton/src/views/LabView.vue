@@ -2,6 +2,19 @@
 import { useEnvironment, useUserAgent } from '@vueboot/composables'
 import { isVersionAtLeast, isVersionKnown } from '@vueboot/composables/user-agent'
 import { eventBus, useEventManager } from '@vueboot/event'
+import {
+  adjustLightness,
+  assertRecord,
+  colorToHex,
+  colorToRgb,
+  getContrastRatio,
+  getDeltaE,
+  invertColor,
+  isHex,
+  isValidColor,
+  parseInteger,
+  rgbToOklch,
+} from '@vueboot/helper'
 import { toErrorText } from '@vueboot/http'
 import { showToast } from 'vant'
 import 'vant/es/toast/style'
@@ -16,6 +29,9 @@ import {
   fetchPublicHealth,
   fetchSecret,
   isMapperError,
+  parseRequiredToken,
+  probeCrossOriginAuth,
+  type CrossOriginProbe,
 } from '@/api/lab'
 import { clearHttpLogs, httpLogs } from '@/api/logger'
 import { sessionEvents, useAuthStore } from '@/stores/auth'
@@ -206,6 +222,35 @@ async function parseBroken() {
   }
 }
 
+// ---------- 5b) MapperQuery required / map ----------
+const requiredLoading = shallowRef(false)
+const requiredIssue = shallowRef<MapperView | null>(null)
+const requiredError = shallowRef('')
+
+async function parseRequired() {
+  requiredLoading.value = true
+  requiredIssue.value = null
+  requiredError.value = ''
+  try {
+    const token = await parseRequiredToken()
+    requiredError.value = `意外成功：${token}`
+  } catch (cause) {
+    if (isMapperError(cause)) {
+      requiredIssue.value = {
+        api: cause.api ?? '<query>',
+        issues: cause.issues.map((issue) => ({
+          path: issue.path,
+          message: issue.message,
+        })),
+      }
+    } else {
+      requiredError.value = toErrorText(cause)
+    }
+  } finally {
+    requiredLoading.value = false
+  }
+}
+
 // ---------- 6) 会话面板 ----------
 const sessionBusy = shallowRef(false)
 
@@ -320,6 +365,82 @@ async function refreshUserAgent() {
   } finally {
     uaRefreshing.value = false
   }
+}
+
+// ---------- 10) 跨域认证放行 ----------
+const crossOriginLoading = shallowRef(false)
+const crossOriginResult = shallowRef<CrossOriginProbe | null>(null)
+const crossOriginError = shallowRef('')
+
+async function probeCrossOrigin(allowCrossOriginAuth: boolean) {
+  crossOriginLoading.value = true
+  crossOriginError.value = ''
+  try {
+    crossOriginResult.value = await probeCrossOriginAuth(allowCrossOriginAuth)
+  } catch (cause) {
+    crossOriginError.value = toErrorText(cause)
+  } finally {
+    crossOriginLoading.value = false
+  }
+}
+
+// ---------- 11) Helper 工具与颜色 ----------
+const helperColor = shallowRef('#3b82f6')
+const assertOutput = shallowRef('')
+
+interface ColorView {
+  hex: string
+  rgb: string
+  oklch: string
+  lighter: string
+  darker: string
+  inverted: string
+  contrastWhite: string
+  contrastBlack: string
+  deltaE: string
+}
+
+const colorView = computed<ColorView | null>(() => {
+  const input = helperColor.value.trim()
+  if (!isValidColor(input)) return null
+  const rgb = colorToRgb(input)
+  const oklch = rgbToOklch(rgb)
+  const darker = adjustLightness(input, -20)
+  return {
+    hex: colorToHex(input),
+    rgb: `${rgb.r}, ${rgb.g}, ${rgb.b}`,
+    oklch: `${oklch.l.toFixed(3)} / ${oklch.c.toFixed(3)} / ${oklch.h.toFixed(1)}`,
+    lighter: adjustLightness(input, 20),
+    darker,
+    inverted: invertColor(input),
+    contrastWhite: (getContrastRatio(input, '#ffffff') ?? 0).toFixed(2),
+    contrastBlack: (getContrastRatio(input, '#000000') ?? 0).toFixed(2),
+    deltaE: (getDeltaE(input, darker) ?? 0).toFixed(2),
+  }
+})
+
+const helperSamples = computed(() => ({
+  isHex: isHex('0x1f'),
+  parseInteger: parseInteger('0x1F', 16),
+}))
+
+function runAssertDemo() {
+  const attempts = [
+    () => assertRecord([], { from: 'lab.assertRecord' }),
+    () => assertRecord({}, { from: 'lab.assertRecord', allowEmpty: false }),
+  ]
+  assertOutput.value = attempts
+    .map((attempt) => {
+      try {
+        attempt()
+        return '意外通过'
+      } catch (cause) {
+        const name = cause instanceof Error ? cause.name : 'UnknownError'
+        const message = cause instanceof Error ? cause.message : String(cause)
+        return `${name}: ${message}`
+      }
+    })
+    .join('\n')
 }
 </script>
 
@@ -524,6 +645,43 @@ async function refreshUserAgent() {
 
     <section class="vb-panel">
       <header class="panel-head">
+        <h2>MapperQuery required / map</h2>
+        <span>0.4.1+</span>
+      </header>
+      <div class="lab-actions">
+        <van-button
+          size="small"
+          type="primary"
+          :loading="requiredLoading"
+          @click="parseRequired"
+        >
+          解析必填缺失的 token
+        </van-button>
+      </div>
+      <p class="lab-note">
+        刷新链路已改用 <code>MapperQuery(...).required()</code>：所有候选缺失时终结器直接抛
+        <code>MapperError</code>，不需要手写非空判断；有效期再用 <code>{ map }</code>
+        把负数归一为 0。
+      </p>
+      <template v-if="requiredIssue">
+        <dl class="lab-fields">
+          <div>
+            <dt>api</dt>
+            <dd>{{ requiredIssue.api }}</dd>
+          </div>
+        </dl>
+        <ul class="log-list">
+          <li v-for="issue in requiredIssue.issues" :key="issue.path" class="log-row">
+            <code>{{ issue.path }}</code>
+            <span class="log-message">{{ issue.message }}</span>
+          </li>
+        </ul>
+      </template>
+      <p v-if="requiredError" class="lab-error">{{ requiredError }}</p>
+    </section>
+
+    <section class="vb-panel">
+      <header class="panel-head">
         <h2>会话面板</h2>
         <span>{{ auth.tokenStatus }}</span>
       </header>
@@ -682,6 +840,128 @@ async function refreshUserAgent() {
         版本工具从子路径 <code>@vueboot/composables/user-agent</code> 导入，避免整包求值。
       </p>
     </section>
+
+    <section class="vb-panel">
+      <header class="panel-head">
+        <h2>跨域认证放行</h2>
+        <span>allowCrossOriginAuth</span>
+      </header>
+      <div class="lab-actions">
+        <van-button
+          size="small"
+          type="primary"
+          :loading="crossOriginLoading"
+          @click="probeCrossOrigin(false)"
+        >
+          默认（不放行）
+        </van-button>
+        <van-button
+          size="small"
+          plain
+          type="primary"
+          :loading="crossOriginLoading"
+          @click="probeCrossOrigin(true)"
+        >
+          请求级放行
+        </van-button>
+      </div>
+      <dl v-if="crossOriginResult" class="lab-fields">
+        <div>
+          <dt>url</dt>
+          <dd>{{ crossOriginResult.url }}</dd>
+        </div>
+        <div>
+          <dt>allowCrossOriginAuth</dt>
+          <dd>{{ crossOriginResult.allowCrossOriginAuth ? 'true' : 'false' }}</dd>
+        </div>
+        <div>
+          <dt>Authorization</dt>
+          <dd>{{ crossOriginResult.authorization ?? '（未注入）' }}</dd>
+        </div>
+        <div>
+          <dt>X-Trace-Id</dt>
+          <dd>{{ crossOriginResult.traceId ?? '（未注入）' }}</dd>
+        </div>
+      </dl>
+      <p v-if="crossOriginError" class="lab-error">{{ crossOriginError }}</p>
+      <p class="lab-note">
+        请求经请求级 adapter 在本地捕获请求头，不访问网络。登录后对比两个按钮：
+        跨域绝对 URL 默认不注入 <code>Authorization</code>，请求级
+        <code>allowCrossOriginAuth: true</code> 才会放行；<code>X-Trace-Id</code>
+        来自 <code>beforeAuth</code> 插槽，两种情况下都存在。
+      </p>
+    </section>
+
+    <section class="vb-panel">
+      <header class="panel-head">
+        <h2>Helper 工具与颜色</h2>
+        <span>@vueboot/helper</span>
+      </header>
+      <van-field
+        v-model="helperColor"
+        label="颜色"
+        placeholder="#3b82f6 / rgb(59, 130, 246)"
+      />
+      <template v-if="colorView">
+        <div class="color-swatches">
+          <div class="color-chip" :style="{ background: colorView.lighter }">
+            <span>+20 亮度</span>
+          </div>
+          <div class="color-chip" :style="{ background: colorView.hex }">
+            <span>原色</span>
+          </div>
+          <div class="color-chip" :style="{ background: colorView.darker }">
+            <span>-20 亮度</span>
+          </div>
+          <div class="color-chip" :style="{ background: colorView.inverted }">
+            <span>反色</span>
+          </div>
+        </div>
+        <dl class="lab-fields">
+          <div>
+            <dt>colorToHex</dt>
+            <dd>{{ colorView.hex }}</dd>
+          </div>
+          <div>
+            <dt>colorToRgb</dt>
+            <dd>{{ colorView.rgb }}</dd>
+          </div>
+          <div>
+            <dt>rgbToOklch</dt>
+            <dd>{{ colorView.oklch }}</dd>
+          </div>
+          <div>
+            <dt>对比度 / 白</dt>
+            <dd>{{ colorView.contrastWhite }}</dd>
+          </div>
+          <div>
+            <dt>对比度 / 黑</dt>
+            <dd>{{ colorView.contrastBlack }}</dd>
+          </div>
+          <div>
+            <dt>ΔE00（原色 vs -20）</dt>
+            <dd>{{ colorView.deltaE }}</dd>
+          </div>
+        </dl>
+      </template>
+      <p v-else class="lab-error">无法解析该颜色（支持 HEX 与 rgb()/rgba()）。</p>
+
+      <div class="lab-actions helper-actions">
+        <van-button size="small" plain type="primary" @click="runAssertDemo">
+          运行断言演示
+        </van-button>
+        <span class="lab-note">
+          isHex(0x1f) = {{ helperSamples.isHex ? 'true' : 'false' }} ·
+          parseInteger(0x1F, 16) = {{ helperSamples.parseInteger }}
+        </span>
+      </div>
+      <pre v-if="assertOutput" class="lab-result">{{ assertOutput }}</pre>
+      <p class="lab-note">
+        断言选项自 0.6.0 起统一为 <code>{ from, message, allowEmpty }</code>：类型不符抛
+        <code>TypeError</code>，空值约束抛 <code>RangeError</code>。颜色函数自 0.5.0
+        提供，非法输入按文档兜底、不抛错。
+      </p>
+    </section>
   </main>
 </template>
 
@@ -691,6 +971,39 @@ async function refreshUserAgent() {
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.helper-actions {
+  align-items: center;
+  margin-top: 14px;
+}
+
+.color-swatches {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.color-chip {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 58px;
+  padding-bottom: 5px;
+  color: var(--vb-muted);
+  font-size: 10.5px;
+  background: var(--vb-primary-soft);
+  border: 1px solid var(--vb-line);
+  border-radius: 10px;
+}
+
+.color-chip span {
+  padding: 1px 5px;
+  color: var(--vb-ink);
+  background: rgb(255 255 255 / 72%);
+  border-radius: 5px;
 }
 
 .lab-fields {

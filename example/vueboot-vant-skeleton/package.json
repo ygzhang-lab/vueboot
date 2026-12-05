@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "VueBoot 0.4.x + Vite 7 + Vue 3 + Vant 4 移动端骨架示例",
+  "description": "VueBoot 0.6.x + Vite 7 + Vue 3 + Vant 4 移动端骨架示例",
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=20.19.0"
@@ -15,10 +15,11 @@
     "typecheck": "vue-tsc -b"
   },
   "dependencies": {
-    "@vueboot/composables": "^0.4.0",
-    "@vueboot/event": "^0.4.0",
-    "@vueboot/http": "^0.4.0",
-    "@vueboot/mapper": "^0.4.0",
+    "@vueboot/composables": "^0.6.1",
+    "@vueboot/event": "^0.6.1",
+    "@vueboot/helper": "^0.6.1",
+    "@vueboot/http": "^0.6.1",
+    "@vueboot/mapper": "^0.6.1",
     "@vueuse/core": "^15.0.0",
     "axios": "^1.7.0",
     "pinia": "^3.0.0",

@@ -1,4 +1,5 @@
 import { MapperError, MapperQuery, type Infer } from '@vueboot/mapper'
+import type { AxiosAdapter, AxiosResponse } from 'axios'
 import { http, refreshHttp } from './http'
 import { brokenNoticeSchema, healthSchema, secureSchema } from './schemas'
 
@@ -71,4 +72,55 @@ export async function fetchPublicHealth(): Promise<{
 /** 安全收窄：视图里据此读取 error.api 与 error.issues */
 export function isMapperError(error: unknown): error is MapperError {
   return error instanceof MapperError
+}
+
+/**
+ * MapperQuery 链式 required（0.4.1+）：
+ * health 响应里没有 token 字段，required().string() 的终结调用会抛 MapperError。
+ */
+export async function parseRequiredToken(): Promise<string> {
+  const { data } = await http.get<unknown>('/meta/health')
+  return MapperQuery(data)
+    .keys('access_token', 'accessToken', 'token')
+    .required()
+    .string('')
+}
+
+/** 跨域认证放行演示：用请求级 adapter 捕获真正发出的请求头，不访问网络 */
+export interface CrossOriginProbe {
+  url: string
+  allowCrossOriginAuth: boolean
+  authorization: string | null
+  traceId: string | null
+}
+
+const CROSS_ORIGIN_URL = 'https://cross-origin.vueboot.example/api/secure/secret'
+
+export async function probeCrossOriginAuth(
+  allowCrossOriginAuth: boolean,
+): Promise<CrossOriginProbe> {
+  let authorization: string | null = null
+  let traceId: string | null = null
+
+  // 请求级 adapter 在拦截器之后执行，能拿到认证插件最终写入的头。
+  const adapter: AxiosAdapter = async (config) => {
+    authorization = config.headers.get('Authorization')?.toString() ?? null
+    traceId = config.headers.get('X-Trace-Id')?.toString() ?? null
+    return {
+      data: { code: 0, message: 'ok', data: { crossOrigin: true } },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    } as AxiosResponse
+  }
+
+  await http.get(CROSS_ORIGIN_URL, { adapter, allowCrossOriginAuth })
+
+  return {
+    url: CROSS_ORIGIN_URL,
+    allowCrossOriginAuth,
+    authorization,
+    traceId,
+  }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useEnvironment, useUserAgent } from '@vueboot/composables'
+import { maskSensitive } from '@vueboot/helper'
 import type { TokenStatus } from '@vueboot/http'
 import { showConfirmDialog, showToast } from 'vant'
 import 'vant/es/dialog/style'
@@ -25,6 +26,10 @@ const statusLabels: Record<TokenStatus, string> = {
 
 const user = computed(() => auth.user)
 const initial = computed(() => (user.value?.name ?? '访客').slice(0, 1))
+// @vueboot/helper：手机号保留前 3 后 4，其余打码
+const maskedPhone = computed(() =>
+  user.value?.phone ? maskSensitive(user.value.phone) : '未绑定手机',
+)
 const tokenExpiry = computed(() => {
   if (!auth.tokenExpiresAt) return '—'
   return new Date(auth.tokenExpiresAt * 1000).toLocaleString('zh-CN', { hour12: false })
@@ -73,7 +78,7 @@ onMounted(() => auth.loadProfile())
       <div class="profile-identity">
         <h1>{{ user?.name ?? '访客' }}</h1>
         <p>
-          {{ user ? `${user.role} · ${user.phone || '未绑定手机'}` : '登录后查看会话与设备信息' }}
+          {{ user ? `${user.role} · ${maskedPhone}` : '登录后查看会话与设备信息' }}
         </p>
       </div>
     </header>

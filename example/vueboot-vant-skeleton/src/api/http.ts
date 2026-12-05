@@ -105,19 +105,22 @@ export const { http, refreshHttp, session } = createHttp({
       refreshToken ? { refresh_token: refreshToken } : {},
       { signal, skipAuth: true },
     )
+    // 0.4.1+ 的链式 required：所有候选都缺失时终结器直接抛 MapperError，
+    // 不需要再手写 `if (!accessToken) throw`。
     const accessToken = MapperQuery(data)
       .keys('access_token', 'accessToken', 'token')
+      .required()
       .string('', { emptyAsInvalid: true })
     const nextRefreshToken = MapperQuery(data)
       .keys('refresh_token', 'refreshToken')
       .string('')
+    // 0.4.1+ 的终结器 map：解析后统一把负数有效期归一为 0（兜底值也会经过 map）
     const expiresIn = MapperQuery(data)
       .keys('expires_in', 'expiresIn')
-      .int(0, true)
+      .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
     const refreshExpiresIn = MapperQuery(data)
       .keys('refresh_expires_in', 'refreshExpiresIn')
-      .int(0, true)
-    if (!accessToken) throw new Error('[refresh] 响应缺少 accessToken')
+      .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
     return {
       accessToken,
       refreshToken: nextRefreshToken || undefined,

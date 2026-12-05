@@ -96,6 +96,23 @@ time {
   padding: 8px 16px calc(84px + env(safe-area-inset-bottom));
 }
 
+/* 页面 nav-bar 贴在页头并吸顶：抵消页面左右 / 顶部内边距，保持手机列宽铺满 */
+.vb-page > .van-nav-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: -8px -16px 12px;
+  background: var(--vb-canvas);
+}
+
+/* 登录页没有页面内边距，只需吸顶与不透明背景 */
+.login-page > .van-nav-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--vb-canvas);
+}
+
 .vb-panel {
   padding: 16px;
   margin-bottom: 14px;

@@ -60,6 +60,7 @@ const checks = computed(() => [
     value: `${env.colorTheme} · ${env.isPortrait ? '竖屏' : '横屏'}`,
   },
   { pkg: '@vueboot/mapper', value: '通知页实时映射' },
+  { pkg: '@vueboot/helper', value: '脱敏 / 颜色 / 断言' },
 ])
 
 function openAccount() {
@@ -99,7 +100,7 @@ function openAccount() {
     <section class="vb-panel">
       <header class="panel-head">
         <h2>能力自检</h2>
-        <span>npm 0.4.x</span>
+        <span>npm 0.6.x</span>
       </header>
       <ul class="check-list">
         <li v-for="item in checks" :key="item.pkg" class="check-row">

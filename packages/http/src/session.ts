@@ -45,6 +45,25 @@ export type SessionEventType =
   | "clear"
   | "refresh-failed";
 
+/** 已知会话事件集合：on 对未知类型抛错，off 静默忽略 */
+const SESSION_EVENT_TYPES: ReadonlySet<SessionEventType> = new Set([
+  "change",
+  "hydrate",
+  "login",
+  "refresh",
+  "expire",
+  "invalid",
+  "clear",
+  "refresh-failed",
+]);
+
+/** 负数秒数是非法的有效期；非数字仍按「未提供」处理，保持既有兜底语义 */
+function assertNonNegativeSeconds(value: unknown, label: string): void {
+  if (typeof value === "number" && Number.isFinite(value) && value < 0) {
+    throw new RangeError(`[session] ${label} 不能为负数`);
+  }
+}
+
 export type RestoreStatus =
   | "anonymous"
   | "authenticated"
@@ -216,6 +235,13 @@ function refreshError(kind: "timeout" | "unknown", message: string): Error {
   return error;
 }
 
+/**
+ * 会话核心：token 的唯一数据源，负责状态、事件、持久化、刷新与启动恢复。
+ *
+ * 业务层通常通过 `createHttp(...).session` 使用；也可以在测试中单独实例化。
+ * 所有 `expiresAt` / `expiresIn` / `refreshExpiresAt` / `refreshExpiresIn`
+ * 的单位都是**秒**，毫秒配置项以 `Ms` 结尾。
+ */
 export class Session {
   private state: TokenSnapshot = { ...EMPTY };
   private hydrated = false;
@@ -283,6 +309,9 @@ export class Session {
    *
    * `status` 只表示身份是否可用；刷新是否尝试/成功看 `refresh`，
    * 判断能否访问受保护页面请用 `authenticated`（或 isAuthenticated()）。
+   *
+   * @param options 恢复选项；`null` / 非对象按默认值处理
+   * @returns 身份状态、刷新结果与是否已认证
    */
   async restore(options: RestoreOptions = {}): Promise<RestoreResult> {
     // dispose 是终态：不再水合、不重新安装订阅
@@ -475,23 +504,46 @@ export class Session {
 
   // ───────────────────────── 业务入口 ─────────────────────────
 
-  /** 登录成功：业务完成 token 适配后按契约交进来 */
+  /**
+   * 登录成功：业务完成 token 适配后按契约交进来。
+   *
+   * @param tokens 标准 token 信封；`accessToken` 必填
+   * @returns 写入后的快照
+   * @throws {TypeError} `tokens` 非对象或 `accessToken` 缺失 / 非字符串
+   * @throws {RangeError} `expiresIn` / `refreshExpiresIn` 为负数
+   */
   login(tokens: AuthTokens): TokenSnapshot {
     return this.setTokens(tokens, { event: "login" });
   }
 
-  /** 本地登出；是否调用退出接口由业务决定 */
+  /**
+   * 本地登出；是否调用退出接口由业务决定。
+   *
+   * @param reason 事件原因，默认 `"logout"`
+   */
   logout(reason = "logout"): void {
     this.clear(toReason(reason) ?? "logout");
   }
 
+  /**
+   * 写入 token 并派发 `login` / `refresh` 事件。
+   *
+   * @param tokens 标准 token 信封；`accessToken` 必填
+   * @param options 事件类型与原因；`null` / 非对象按默认事件类型处理
+   * @returns 写入后的快照
+   * @throws {TypeError} `tokens` 非对象、`accessToken` 非法，或会话已 dispose
+   * @throws {RangeError} `expiresIn` / `refreshExpiresIn` 为负数
+   */
   setTokens(
     tokens: AuthTokens,
     options: { event?: "login" | "refresh"; reason?: string } = {},
   ): TokenSnapshot {
     if (this.disposed) throw new Error("[session] disposed");
-    if (typeof tokens?.accessToken !== "string" || !tokens.accessToken) {
-      throw new Error("[session] accessToken is required");
+    if (tokens === null || typeof tokens !== "object" || Array.isArray(tokens)) {
+      throw new TypeError("[session] tokens 必须是对象");
+    }
+    if (typeof tokens.accessToken !== "string" || !tokens.accessToken) {
+      throw new TypeError("[session] accessToken is required");
     }
     const previous = this.getSnapshot();
     const now = Date.now();
@@ -499,6 +551,7 @@ export class Session {
       typeof tokens.expiresAt === "number" && Number.isFinite(tokens.expiresAt)
         ? tokens.expiresAt
         : undefined;
+    assertNonNegativeSeconds(tokens.expiresIn, "expiresIn");
     const rawExpiresIn =
       typeof tokens.expiresIn === "number" && Number.isFinite(tokens.expiresIn)
         ? tokens.expiresIn
@@ -518,6 +571,7 @@ export class Session {
       Number.isFinite(tokens.refreshExpiresAt)
         ? tokens.refreshExpiresAt
         : undefined;
+    assertNonNegativeSeconds(tokens.refreshExpiresIn, "refreshExpiresIn");
     const rawRefreshExpiresIn =
       typeof tokens.refreshExpiresIn === "number" &&
       Number.isFinite(tokens.refreshExpiresIn)
@@ -573,6 +627,15 @@ export class Session {
     return this.getSnapshot();
   }
 
+  /**
+   * 局部更新已有 token，派发 `refresh` 事件（不会生成新会话标识）。
+   *
+   * @param partial 要更新的字段；`tokenType` / `accessToken` 必须是字符串
+   * @param reason 事件原因
+   * @returns 更新后的快照
+   * @throws {TypeError} 参数非对象、字段类型非法，或当前没有 accessToken
+   * @throws {RangeError} `expiresIn` / `refreshExpiresIn` 为负数
+   */
   updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot {
     if (!this.state.accessToken) {
       throw new Error("[session] updateTokens requires existing token");
@@ -585,6 +648,12 @@ export class Session {
       typeof partial.accessToken !== "string"
     ) {
       throw new TypeError("[session] updateTokens accessToken 必须是字符串");
+    }
+    if (
+      partial.tokenType !== undefined &&
+      typeof partial.tokenType !== "string"
+    ) {
+      throw new TypeError("[session] updateTokens tokenType 必须是字符串");
     }
     const previous = this.state;
     const accessToken = partial.accessToken ?? previous.accessToken;
@@ -619,6 +688,11 @@ export class Session {
     );
   }
 
+  /**
+   * 清空 token 并派发 `clear` 事件。
+   *
+   * @param reason 事件原因，默认 `"logout"`
+   */
   clear(reason = "logout"): void {
     const resolvedReason = toReason(reason) ?? "logout";
     const previous = this.getSnapshot();
@@ -843,6 +917,12 @@ export class Session {
     return this.state.sessionId;
   }
 
+  /**
+   * 当前状态快照。
+   *
+   * @returns 浅拷贝：字段都是原始值（string / number），修改返回对象不会影响会话；
+   *   这不是深拷贝，也没有嵌套业务对象
+   */
   getSnapshot(): TokenSnapshot {
     return { ...this.state };
   }
@@ -919,7 +999,18 @@ export class Session {
 
   // ───────────────────────── 事件 ─────────────────────────
 
+  /**
+   * 订阅会话事件。
+   *
+   * @param type 已知的会话事件类型
+   * @param listener 事件回调
+   * @returns 取消订阅函数
+   * @throws {TypeError} 事件类型未知或 listener 不是函数
+   */
   on(type: SessionEventType, listener: Listener): () => void {
+    if (!SESSION_EVENT_TYPES.has(type)) {
+      throw new TypeError("[session] 未知的会话事件类型");
+    }
     if (typeof listener !== "function") {
       throw new TypeError("[session] listener 必须是函数");
     }
@@ -932,7 +1023,15 @@ export class Session {
     return () => this.off(type, listener);
   }
 
+  /**
+   * 取消订阅；未知事件类型或非法 listener 静默忽略。
+   *
+   * @param type 会话事件类型
+   * @param listener 之前注册的回调
+   */
   off(type: SessionEventType, listener: Listener): void {
+    if (!SESSION_EVENT_TYPES.has(type)) return;
+    if (typeof listener !== "function") return;
     this.listeners.get(type)?.delete(listener);
   }
 

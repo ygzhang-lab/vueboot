@@ -1037,6 +1037,45 @@ describe("Session 入参校验与数值兜底", () => {
     expect(() => session.on("login", null as never)).toThrow(TypeError);
   });
 
+  it("on / off 的未知事件类型分别抛 TypeError / 静默忽略", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    expect(() => session.on("nope" as never, () => {})).toThrow(TypeError);
+    expect(() => session.off("nope" as never, () => {})).not.toThrow();
+    expect(() => session.off("login", null as never)).not.toThrow();
+  });
+
+  it("login / setTokens 传入 null 或非对象时抛 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    expect(() => session.login(null as never)).toThrow(TypeError);
+    expect(() => session.setTokens([] as never)).toThrow(TypeError);
+    expect(() => session.setTokens("x" as never)).toThrow(TypeError);
+    expect(() => session.setTokens({ accessToken: "" })).toThrow(
+      "[session] accessToken is required",
+    );
+  });
+
+  it("updateTokens 的 tokenType 非字符串时抛 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(() =>
+      session.updateTokens({ tokenType: 1 as never }),
+    ).toThrow(TypeError);
+  });
+
+  it("负数 expiresIn / refreshExpiresIn 抛 RangeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    expect(() => session.login({ accessToken: "a", expiresIn: -1 })).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      session.login({ accessToken: "a", refreshExpiresIn: -1 }),
+    ).toThrow(RangeError);
+  });
+
   it("refresh 的非法 reason 按 proactive 处理", async () => {
     const seen: string[] = [];
     const session = track(

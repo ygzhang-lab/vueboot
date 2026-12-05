@@ -232,6 +232,57 @@ function assertAxiosInstance(value: unknown, label: string): void {
   }
 }
 
+/** 原生 Web Storage 形状：三个方法都是函数；属性读取异常按非法处理 */
+function isStorageLike(value: unknown): value is Storage {
+  if (value === null || typeof value !== "object") return false;
+  try {
+    const store = value as Partial<Storage>;
+    return (
+      typeof store.getItem === "function" &&
+      typeof store.setItem === "function" &&
+      typeof store.removeItem === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 信封适配选项：回调和字段形状在装配期校验，避免响应阶段才炸 */
+function assertUnwrapOptions(value: unknown): void {
+  if (!isObjectLike(value)) {
+    throw new TypeError("[createHttp] unwrap 必须是对象");
+  }
+  const options = value as {
+    isSuccess?: unknown;
+    adapter?: unknown;
+    fields?: unknown;
+  };
+  if (options.isSuccess !== undefined && typeof options.isSuccess !== "function") {
+    throw new TypeError("[createHttp] unwrap.isSuccess 必须是函数");
+  }
+  if (options.adapter !== undefined && typeof options.adapter !== "function") {
+    throw new TypeError("[createHttp] unwrap.adapter 必须是函数");
+  }
+  if (options.fields !== undefined) {
+    if (!isRecord(options.fields)) {
+      throw new TypeError("[createHttp] unwrap.fields 必须是对象");
+    }
+    for (const key of ["code", "message", "data"] as const) {
+      const field = options.fields[key];
+      if (field === undefined) continue;
+      const valid =
+        typeof field === "string" ||
+        (Array.isArray(field) &&
+          field.every((item) => typeof item === "string"));
+      if (!valid) {
+        throw new TypeError(
+          `[createHttp] unwrap.fields.${key} 必须是字符串或字符串数组`,
+        );
+      }
+    }
+  }
+}
+
 function assertStorageOptions(value: unknown): void {
   const options = value as {
     key?: unknown;
@@ -239,15 +290,30 @@ function assertStorageOptions(value: unknown): void {
     maxAgeMs?: unknown;
     strategy?: unknown;
     serializer?: unknown;
+    storage?: unknown;
   };
   if (options.key !== undefined && typeof options.key !== "string") {
     throw new TypeError("[createHttp] storage.key 必须是字符串");
+  }
+  if (typeof options.key === "string" && options.key.length === 0) {
+    throw new TypeError("[createHttp] storage.key 必须是非空字符串");
   }
   if (
     options.refreshKey !== undefined &&
     typeof options.refreshKey !== "string"
   ) {
     throw new TypeError("[createHttp] storage.refreshKey 必须是字符串");
+  }
+  if (
+    typeof options.refreshKey === "string" &&
+    options.refreshKey.length === 0
+  ) {
+    throw new TypeError("[createHttp] storage.refreshKey 必须是非空字符串");
+  }
+  if (options.storage !== undefined && !isStorageLike(options.storage)) {
+    throw new TypeError(
+      "[createHttp] storage.storage 必须实现 getItem / setItem / removeItem",
+    );
   }
   if (
     options.maxAgeMs !== undefined &&
@@ -341,6 +407,28 @@ function childLogger(
   return logger.child ? logger.child(scope) : logger;
 }
 
+/**
+ * 装配会话化 HTTP 客户端。
+ *
+ * 一次创建会话核心、主实例、刷新实例，并按固定顺序注册插件与业务拦截器。
+ *
+ * @param options 客户端配置；必须是对象，非法字段在装配期抛带路径的 `TypeError`
+ * @returns `{ http, refreshHttp, session, dispose }`
+ * @throws {TypeError} options / headers 值 / 插槽 / unwrap / storage 等配置非法
+ * @throws {Error} 未提供 `instance` 且缺少 `baseURL`，或认证插件组合冲突
+ *
+ * @example
+ * ```ts
+ * const client = createHttp({
+ *   baseURL: "/api",
+ *   refresh: async ({ http, refreshToken }) => {
+ *     const { data } = await http.post("/auth/refresh", { refreshToken });
+ *     return data;
+ *   },
+ * });
+ * await client.session.restore();
+ * ```
+ */
 export function createHttp(
   options: CreateHttpOptions,
 ): HttpClient {
@@ -376,8 +464,17 @@ export function createHttp(
       throw new TypeError(`[createHttp] ${key} 必须是布尔值`);
     }
   }
-  if (options.headers !== undefined && !isObjectLike(options.headers)) {
-    throw new TypeError("[createHttp] headers 必须是对象");
+  if (options.headers !== undefined) {
+    if (!isRecord(options.headers)) {
+      throw new TypeError("[createHttp] headers 必须是对象");
+    }
+    for (const [name, value] of Object.entries(options.headers)) {
+      if (typeof value !== "string") {
+        throw new TypeError(
+          `[createHttp] headers["${name}"] 必须是字符串`,
+        );
+      }
+    }
   }
   if (options.instance !== undefined) {
     assertAxiosInstance(options.instance, "instance");
@@ -422,9 +519,7 @@ export function createHttp(
       );
     }
   }
-  if (options.unwrap !== undefined && !isObjectLike(options.unwrap)) {
-    throw new TypeError("[createHttp] unwrap 必须是对象");
-  }
+  if (options.unwrap !== undefined) assertUnwrapOptions(options.unwrap);
   if (options.storage !== undefined && options.storage !== false) {
     if (!isObjectLike(options.storage)) {
       throw new TypeError(
@@ -591,8 +686,20 @@ export function createHttp(
   if (options.instance) {
     if (options.adapter) options.instance.defaults.adapter = options.adapter;
     if (options.headers) {
+      // 自定义实例可能没有 defaults.headers / headers.common；
+      // 直接 Object.assign 会在装配期抛原生 TypeError。
+      const defaults = options.instance.defaults as typeof options.instance.defaults & {
+        headers?: unknown;
+      };
+      if (!isRecord(defaults.headers)) {
+        (defaults as { headers: unknown }).headers = {};
+      }
+      const headers = defaults.headers as { common?: unknown };
+      if (!isRecord(headers.common)) {
+        (headers as { common: unknown }).common = {};
+      }
       Object.assign(
-        options.instance.defaults.headers.common,
+        headers.common as Record<string, string>,
         options.headers,
       );
     }

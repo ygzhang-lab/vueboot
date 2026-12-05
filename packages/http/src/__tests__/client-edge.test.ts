@@ -1499,6 +1499,75 @@ describe("createHttp 入参校验", () => {
     expect(invalid({ ...base, unwrap: "x" })).toThrow("unwrap");
   });
 
+  it("headers 的值必须都是字符串", () => {
+    expect(
+      invalid({ ...base, headers: { "X-Trace": 1 as never } }),
+    ).toThrow("headers");
+    expect(
+      invalid({ ...base, headers: { "X-Trace": null as never } }),
+    ).toThrow("headers");
+  });
+
+  it("unwrap 的回调 / 字段适配类型不符时在装配期抛出 TypeError", () => {
+    expect(
+      invalid({ ...base, unwrap: { isSuccess: "x" as never } }),
+    ).toThrow("unwrap.isSuccess");
+    expect(invalid({ ...base, unwrap: { adapter: 1 as never } })).toThrow(
+      "unwrap.adapter",
+    );
+    expect(invalid({ ...base, unwrap: { fields: [] as never } })).toThrow(
+      "unwrap.fields",
+    );
+    expect(
+      invalid({ ...base, unwrap: { fields: { code: 1 as never } } }),
+    ).toThrow("unwrap.fields.code");
+    expect(
+      invalid({
+        ...base,
+        unwrap: { fields: { message: [1] as never } },
+      }),
+    ).toThrow("unwrap.fields.message");
+  });
+
+  it("storage.key / refreshKey 必须是非空字符串，storage.storage 必须是 Storage", () => {
+    expect(invalid({ ...base, storage: { key: "" } })).toThrow("key");
+    expect(invalid({ ...base, storage: { refreshKey: "" } })).toThrow(
+      "refreshKey",
+    );
+    expect(invalid({ ...base, storage: { storage: {} as never } })).toThrow(
+      "storage.storage",
+    );
+    expect(
+      invalid({
+        ...base,
+        storage: {
+          storage: {
+            getItem: () => null,
+            setItem: () => {},
+          } as never,
+        },
+      }),
+    ).toThrow("storage.storage");
+  });
+
+  it("自定义 instance 缺少 defaults.headers 时安全合并静态头", () => {
+    const instance = axios.create({ baseURL: "/api" });
+    (instance.defaults as { headers?: unknown }).headers = undefined;
+
+    const client = createHttp({
+      instance,
+      headers: { "X-Static": "1" },
+      storage: false,
+    });
+    clients.push(client);
+
+    expect(
+      (instance.defaults.headers as { common: Record<string, string> }).common[
+        "X-Static"
+      ],
+    ).toBe("1");
+  });
+
   it("布尔开关与毫秒配置的类型 / 边界校验", () => {
     expect(invalid({ ...base, withCredentials: "false" })).toThrow(
       "withCredentials",

@@ -91,6 +91,10 @@
 - `restore()` 的 `status` 只表示身份：`authenticated` 允许“刷新失败但 token 仍可用”；
   刷新结果看 `refresh`，业务判断用 `authenticated` / `isAuthenticated()`，不要用 `status === "expired"` 推断刷新失败。
 - token / snapshot 脏数据在入口归一化：空字符串视为缺失，`version` 必须是非负有限数。
+- `setTokens` / `login` 对非对象 `tokens` 抛 `TypeError`；负数 `expiresIn` / `refreshExpiresIn`
+  抛 `RangeError`（非数字仍按未提供处理）。`updateTokens.tokenType` 非字符串抛 `TypeError`。
+- `Session.on` 对未知事件类型抛 `TypeError`；`off` 对未知类型 / 非函数 listener 静默忽略。
+- `getSnapshot()` 是浅拷贝（字段均为原始值），文档不得写成深拷贝。
 
 ## 存储
 
@@ -106,6 +110,14 @@
 - 订阅按 `event.storageArea` 过滤：localStorage / sessionStorage 同名 key 不能互相触发。
 - 存储不可用、配额满、序列化失败都要静默降级，不能影响内存态。
 - `serializer` 必须 **同步**（storage 事件回调里同步反序列化）。
+- 装配期校验：`headers` 每个值必须是字符串；`storage.key` / `refreshKey` 必须非空；
+  `storage.storage` 必须实现 `getItem` / `setItem` / `removeItem`；`unwrap.isSuccess` /
+  `adapter` 必须是函数，`fields` 各字段必须是字符串或字符串数组。
+- 自定义 `instance` 的 `defaults.headers` / `headers.common` 可能缺失，写静态头前必须
+  安全初始化，直接 `Object.assign` 会抛原生 `TypeError`。
+- 内置 `jsonTokenSerializer.serialize` 必须保证返回 `string`：`JSON.stringify` 返回
+  `undefined` 的情况要显式抛 `TypeError`。`deserialize` 的放宽签名只加在
+  `JsonTokenSerializer` 上，`TokenSerializer` 接口仍收 `string`，避免破坏自定义实现。
 
 ## 错误与日志
 

@@ -23,7 +23,13 @@ beforeAll(async () => {
   ({ useEnvironment, setupEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => {
+afterAll(async () => {
+  try {
+    useEnvironment().setThemeMode("auto");
+    await nextTick();
+  } catch {
+    /* 初始化可能仍处于失败态：无需还原主题 */
+  }
   documentStub.querySelector = originalQuerySelector;
   dom.restore();
 });

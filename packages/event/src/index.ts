@@ -10,7 +10,12 @@ import {
 
 /** Vue 未暴露挂载状态，读取内部字段仅用于 dev 警告，读取失败按未挂载处理 */
 function isAppMounted(app: App): boolean {
-  return Boolean((app as App & { _instance?: unknown })._instance)
+  try {
+    return Boolean((app as App & { _instance?: unknown })._instance)
+  } catch {
+    // Proxy / 抛错 getter：按未挂载处理，不能让安装崩溃
+    return false
+  }
 }
 
 /**
@@ -20,14 +25,19 @@ function isAppMounted(app: App): boolean {
  */
 function isAppLike(app: unknown): app is App {
   if (app === null || typeof app !== 'object') return false
-  const candidate = app as App
-  return (
-    typeof candidate.provide === 'function' &&
-    candidate.config != null &&
-    typeof candidate.config === 'object' &&
-    candidate.config.globalProperties != null &&
-    typeof candidate.config.globalProperties === 'object'
-  )
+  try {
+    const candidate = app as App
+    return (
+      typeof candidate.provide === 'function' &&
+      candidate.config != null &&
+      typeof candidate.config === 'object' &&
+      candidate.config.globalProperties != null &&
+      typeof candidate.config.globalProperties === 'object'
+    )
+  } catch {
+    // Proxy / 抛错 getter：形状不可判定，按非法 app 处理
+    return false
+  }
 }
 
 /** 模块加载时判断一次即可：SSR / Node 下没有 window */
@@ -50,25 +60,62 @@ export interface EventPluginOptions {
    * 默认 `false`。
    */
   isolate?: boolean
-  /** 可选日志实例；传入后替换默认 console.error，事件管理器会实时感知 setLogger 变化 */
+  /**
+   * 可选日志实例；仅在安装时调用一次 `manager.setLogger(logger)`。
+   * manager 缺少 `setLogger` 时忽略该选项并输出 dev 警告。
+   */
   logger?: EventLogger
 }
 
+/**
+ * Vue 插件：在 `app.mount()` 之前 `app.use(EventPlugin)` 安装。
+ *
+ * - 默认把 manager 设为全局活跃实例，`eventBus` 与组件注入共用；
+ * - `{ manager, isolate: true }` 只 provide、不修改活跃指针，供 SSR / 多 app 隔离；
+ * - 安装前后的非法入参均静默兜底并输出 dev 警告，不抛原生 `TypeError`。
+ *
+ * @example
+ * ```ts
+ * app.use(EventPlugin, {
+ *   manager: createEventManager<AppEvents>(),
+ *   isolate: true,
+ * });
+ * ```
+ */
 export const EventPlugin = {
+  /**
+   * 安装插件。
+   *
+   * @param app Vue 应用实例；缺少 `provide` / `config` 时跳过安装并告警
+   * @param options 插件选项；`null` / 非对象按默认选项处理
+   */
   install(app: App, options: EventPluginOptions = {}) {
     if (!isAppLike(app)) {
       warnDev('EventPlugin 安装失败：app 参数无效，已跳过安装。')
       return
     }
 
-    // options 为 null / 非对象时按默认选项处理，避免读取属性抛 TypeError
-    const opts = (options ?? {}) as EventPluginOptions
+    // options 为 null / 非对象时按默认选项处理；读取属性本身也可能来自
+    // Proxy / 抛错 getter，整体兜底为「未提供选项」。
+    let managerOption: unknown
+    let loggerOption: unknown
+    let isolateOption: unknown
+    try {
+      const opts = (options ?? {}) as EventPluginOptions
+      managerOption = opts.manager
+      loggerOption = opts.logger
+      isolateOption = opts.isolate
+    } catch {
+      managerOption = undefined
+      loggerOption = undefined
+      isolateOption = undefined
+    }
 
     let manager: EventManager<any>
-    if (opts.manager === undefined || opts.manager === null) {
+    if (managerOption === undefined || managerOption === null) {
       manager = getActiveEventManager()
-    } else if (isEventManagerLike(opts.manager)) {
-      manager = opts.manager
+    } else if (isEventManagerLike(managerOption)) {
+      manager = managerOption
     } else {
       // 非法 manager 若继续使用，会在 setLogger / provide 之后的调用点抛 TypeError
       warnDev(
@@ -77,11 +124,31 @@ export const EventPlugin = {
       manager = getActiveEventManager()
     }
 
-    // setLogger 内部会忽略非法 logger，保持当前配置
-    if (opts.logger != null) manager.setLogger(opts.logger)
+    // 形状像 manager 的对象不一定有 setLogger（自定义适配器常见）；
+    // 缺少时忽略 logger 选项，不要让插件安装抛原生 TypeError。
+    if (loggerOption != null) {
+      let canSetLogger = false
+      try {
+        canSetLogger =
+          typeof (manager as { setLogger?: unknown }).setLogger === 'function'
+      } catch {
+        canSetLogger = false
+      }
+      if (canSetLogger) {
+        try {
+          manager.setLogger(loggerOption as EventLogger)
+        } catch {
+          // logger 适配器自身抛错也不能中断安装
+        }
+      } else {
+        warnDev(
+          'EventPlugin 的 manager 缺少 setLogger 方法，已忽略 logger 选项。',
+        )
+      }
+    }
 
     // 只把明确的 true 视为隔离，避免 "false" 之类非布尔真值造成误导
-    const isolate = opts.isolate === true
+    const isolate = isolateOption === true
 
     if (!isBrowser && !isolate) {
       warnDev(

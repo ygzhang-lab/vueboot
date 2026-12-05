@@ -21,6 +21,12 @@
 `./user-agent` 与 `./orientation` 的语义均不变。`canUseDOM` 仍在模块加载时确定（SSR 判定不变），
 变化的只是「不再在 import 时读 DOM / 装监听」。
 
+`0.6.1` 起：`parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment`
+以及 `ComposablesPlugin.install` 的签名放宽到与运行时兜底一致（允许 `null` / 省略尺寸）；
+`detectTouchSupport` 对字符串 `maxTouchPoints` 使用与能力探查相同的归一化；
+`useEventListener` 对非法 event / listener / 抛错 getter 的 target 返回 noop；
+`readUserAgentSnapshot` 对抛错的 `userAgent` getter 按空 UA 处理。
+
 ## 入口清单
 
 | 入口                                  | 导出                                                                                                    | 说明                                             | 版本  |
@@ -92,7 +98,7 @@
 ## setupEnvironment / useEnvironment
 
 ```ts
-function setupEnvironment(options?: EnvironmentOptions): void;
+function setupEnvironment(options?: EnvironmentOptions | null): void;
 function useEnvironment(): EnvironmentState;
 ```
 
@@ -108,7 +114,7 @@ function useEnvironment(): EnvironmentState;
 
 | 字段         | 类型             | 默认值                 | 说明                                                                             | 版本  |
 | ------------ | ---------------- | ---------------------- | -------------------------------------------------------------------------------- | ----- |
-| `storageKey` | `string`         | `"vueboot-color-mode"` | 主题持久化 key；同 origin 多应用应各用不同 key，兼容旧版本可传 `"h5.color-mode"` | 0.3.0 |
+| `storageKey` | `string`         | `"vueboot-color-mode"` | 主题持久化 key；同 origin 多应用应各用不同 key，兼容旧版本可传 `"h5.color-mode"`；非字符串 / 空串回落默认值（0.6.1） | 0.3.0 |
 | `lightClass` | `string \| null` | 不写                   | 额外写的第三方 UI 亮色 class（如 `van-theme-light`）；仅支持单个 class 名        | 0.3.0 |
 | `darkClass`  | `string \| null` | 不写                   | 额外写的第三方 UI 暗色 class（如 `van-theme-dark`）；仅支持单个 class 名，不应与 `lightClass` 相同 | 0.3.0 |
 
@@ -118,7 +124,9 @@ function useEnvironment(): EnvironmentState;
   类名 `.van-theme-dark`，CSS 选择器 `.van-theme-dark` 匹配不到。
 - 不能包含空格、逗号、制表符、换行等空白 / 分隔字符：`classList` 不会拆分或规范化，
   带空白字符时直接抛 `InvalidCharacterError`，逗号则会成为类名的一部分。
-- 该值在首次初始化时原样使用，本包不做校验、裁剪或修正；非法值不会被自动纠正。
+- 合法的字符串 class 名在首次初始化时原样使用，本包不做 trim、拆分或格式修正；
+  带空白 / 前导 `.` 等格式问题不会被自动纠正。自 `0.6.1` 起，非字符串或空字符串值
+  会被忽略（视为未配置），不再传给 `classList.toggle()`。
 
 `.light` / `.dark` 始终由 `useColorMode` 维护，不受上面两个 class 配置影响。
 
@@ -152,7 +160,7 @@ function useEnvironment(): EnvironmentState;
 
 ```ts
 interface ComposablesPlugin {
-  install(app: App, options?: EnvironmentOptions): void;
+  install(app: App, options?: EnvironmentOptions | null): void;
   useColorMode: typeof useColorMode;
   usePreferredDark: typeof usePreferredDark;
   useEventListener: typeof useEventListener;
@@ -165,7 +173,8 @@ interface ComposablesPlugin {
 `setupEnvironment(options)`，随后把 `useEnvironment()` 的返回值挂到
 `app.config.globalProperties.$env`：
 
-- `options` 与 `EnvironmentOptions` 相同；不传时交给 `useEnvironment()` 的懒初始化用默认配置。
+- `options` 与 `EnvironmentOptions` 相同；不传 / `null` / 非对象时交给 `useEnvironment()` 的懒初始化用默认配置。
+- `app` 缺少 `config.globalProperties`（含抛错 getter 的 Proxy）时跳过安装并输出 dev 告警，不抛原生 `TypeError`（`0.6.1`）。
 - **安装即初始化**：`options` 只能在 `app.use()` 时给；初始化之后再调用带 `options` 的
   `setupEnvironment()` 不会生效；**dev 构建**下会 `console.warn` 提示，生产构建静默。
 - `$env` 的类型经 `ComponentCustomProperties` 增强声明，模板与选项式 API 中既可写
@@ -178,7 +187,7 @@ interface ComposablesPlugin {
 ```ts
 type ColorMode = "auto" | "light" | "dark";
 function useColorMode(
-  options?: UseColorModeOptions,
+  options?: UseColorModeOptions | null,
 ): WritableComputedRef<ColorMode>;
 ```
 
@@ -205,7 +214,10 @@ function useColorMode(
 - **持久化格式**：storage 里存原始字符串 `"auto"` / `"light"` / `"dark"`，不做 JSON 序列化；
   读取时按三值校验，非法存量值回落到 `initialValue`（见下）。
 - **选项校验**：`initialValue` 若不是 `"auto"` / `"light"` / `"dark"`（JS 调用方绕过类型时可能发生），
-  回落到 `"auto"`，不会把非法值写进 storage。
+  回落到 `"auto"`，不会把非法值写进 storage。`storageKey` 非字符串或为空时回落到默认 key；
+  `storage` 不是 Web Storage 形状（缺少 `getItem` / `setItem` / `removeItem`）时按不可用处理（`0.6.1`）。
+  布尔选项 `emitAuto` / `listenToStorageChanges` / `disableTransition` 只认严格 `boolean`，
+  其它值回退默认；`options` 属性读取抛错（Proxy）时按空配置处理（`0.6.1`）。
 - **read-time writeDefaults**：读取阶段若 key 不存在，会**同步**把 `initialValue` 写回 storage，
   在函数返回前完成；`useEnvironment` 的初始化回滚依赖这个时机。
 - **DOM 副作用**：只维护 `<html>` 上的 `.light` / `.dark`，不改 `data-*` 属性。
@@ -256,7 +268,9 @@ function useEventListener<E extends Event = Event>(
 - **返回值**：幂等的 `stop()`，重复调用只移除一次监听。
 - **scope 自动清理**：有活跃 `effectScope` 时随 scope 释放自动摘除；没有 scope 时只依赖手动
   `stop()`。
-- **降级**：空 target、target 不可注册或注册抛错时返回 noop，从不抛错。
+- **降级**：空 target、`event` 不是非空字符串、`listener` 不是函数、target 不可注册、
+  target 属性读取抛错（Proxy / 抛错 getter）或注册抛错时返回 noop，从不抛错
+  （显式守卫自 `0.6.1` 起）。
 
 ## 与 VueUse 的差异
 
@@ -299,7 +313,7 @@ function useEventListener<E extends Event = Event>(
   `effectScope(true)` 里，生命周期属于模块而不是首次调用方。在组件 `setup()` 里首次调用
   后，组件卸载（路由切换、`v-if`、HMR）不会停止 DOM 同步。
 - **初始化失败可重试**：初始化包在 `try/catch` 中；失败时停止并清空 detached scope 与内部状态，**不置位**初始化标记，然后原样抛出该错误。环境恢复后再调用一次 `useEnvironment()` 会重新初始化。（0.3.0 变更）
-- **失败回滚清理存储**：初始化前先快照 `storageKey` 的原值，失败时只删除「初始化前不存在、失败后出现」的那条记录（`useStorage` 的 `writeDefaults` 在读取阶段会写入 `initialValue`）；初始化前已有值或读不到（Safari 隐私模式 / SSR）时一律不删。（0.3.0 变更）
+- **失败回滚清理存储**：初始化前先快照 `storageKey` 的原值，失败时只删除「初始化前不存在、失败后出现」的那条记录（`useColorMode` 的 read-time writeDefaults 在读取阶段会写入 `initialValue`）；初始化前已有值或读不到（Safari 隐私模式 / SSR）时一律不删。（0.3.0 变更）
 - **HMR**：`hot.dispose` 移除监听、清理定时器与 rAF、停止环境 watcher 与 detached scope。
 
 ### 方向判定规则
@@ -318,7 +332,9 @@ function useEventListener<E extends Event = Event>(
 
 入参兜底（自 `0.5.0` 起）：`input` 为 `null` / 非对象时按空对象处理；`width` / `height`
 非有限数时视为 viewport 不可用，继续回退 orientation API 或 `fallback`，不会把
-`landscape` 误判成 `portrait`。
+`landscape` 误判成 `portrait`。自 `0.6.1` 起签名放宽为
+`resolveOrientation(input?: Partial<OrientationInput> | null)`，调用方可以省略尺寸，
+只传 `screenType` / `legacyWindowOrientation`。
 
 ### SSR 降级
 
@@ -360,7 +376,7 @@ function useUserAgent(): UserAgentState;
 - **三形态互斥但不覆盖未知**：`isMobile` / `isTablet` / `isDesktop` 至多一个为 true；
   平台无法识别时（`curl`、`Node.js/22`、爬虫、裁剪过的 UA）三者都为 `false`，未知不会被
   当成桌面。屏幕短边 < 768 会把缺 `Mobile` 段的手机 UA 纠正回手机。
-- **`isTouch` 是能力检查**：按 `maxTouchPoints` → `ontouchstart` → `(pointer: coarse)` 依次判断，不由 UA 推断；桌面触屏设备同样为 `true`，SSR 下为 `false`。
+- **`isTouch` 是能力检查**：按 `maxTouchPoints` → `ontouchstart` → `(pointer: coarse)` 依次判断，不由 UA 推断；桌面触屏设备同样为 `true`，SSR 下为 `false`。自 `0.6.1` 起 `detectTouchSupport()` 对 `maxTouchPoints` 使用与 `detectDeviceCapabilities()` 相同的有限数归一化，字符串 / `NaN` / `Infinity` 不再被隐式转换当成有触屏。
 - **品牌 vs 内核**：`isChrome` / `isEdge` / `isSafari` / `isFirefox` 是品牌布尔；内核看
   `isWebKit` / `isBlink` / `isGecko` / `isChromium`。iOS 上 Chrome / Edge / Firefox 都是
   WebKit；`isChromium` 与品牌布尔不冲突（Chromium 系都以 Blink 渲染，当前恒等于 `isBlink`）。
@@ -375,13 +391,17 @@ function useUserAgent(): UserAgentState;
 
 - `readUserAgentSnapshot()` 要求**真实浏览器环境**（`window` + `document` 同时存在）。
   Node 21+ / Deno / Bun 自带 `navigator`，但仍返回空快照（全部 `false` / `null`），不会把
-  `Node.js/22` 当成桌面浏览器。
+  `Node.js/22` 当成桌面浏览器。`navigator.userAgent` getter 抛错或返回非字符串时同样按空 UA
+  处理（`0.6.1`），能力探查结果仍然保留。
 - 服务端按请求头判断时，显式调用纯函数：
 
   ```ts
   import { parseUserAgent } from "@vueboot/composables/user-agent";
 
-  const ua = parseUserAgent({ userAgent: req.headers["user-agent"] ?? "" });
+  const rawHeader = req.headers["user-agent"];
+  const ua = parseUserAgent({
+    userAgent: Array.isArray(rawHeader) ? rawHeader[0] ?? "" : rawHeader ?? "",
+  });
   ```
 
   `parseUserAgent(input)` 不读运行时环境，同一份输入永远得到同一份结果；辅助输入可选
@@ -391,6 +411,7 @@ function useUserAgent(): UserAgentState;
   入参兜底（自 `0.5.0` 起）：`input` 为 `null` / 非对象时按空快照处理；`userAgent`
   非字符串按空 UA；`touch` 仅接受布尔；`maxTouchPoints` / `screenShortSide` 非有限数
   按不可用处理；`clientHints` 非对象或字段类型不符时视为拿不到版本。
+  自 `0.6.1` 起签名放宽为 `parseUserAgent(input?: UserAgentInput | null)`，可以省略参数。
 
 - 首屏不要依赖 `isMobile` 决定渲染分支，否则会出现 hydration 不一致。
 - 模块级状态在同一 Node 进程内共享，不是每请求隔离；需要请求级主题时不要依赖本模块。

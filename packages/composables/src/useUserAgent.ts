@@ -85,7 +85,7 @@ function refreshUserAgent(): Promise<void> {
 }
 
 /**
- * 环境状态。
+ * UA 状态。
  *
  * 用 `reactive` 包一层：内部 `computed` 在属性访问时自动解包，
  * 所以 `userAgent.isWeChat` 直接拿到 boolean，模板里写 `userAgent.isWeChat` 即可，
@@ -171,6 +171,8 @@ function getState(): UserAgentState {
  *
  * // 属性是解包后的值，不要解构、不要再写 .value；
  * // watch 必须传 getter：watch(() => userAgent.isWeChat, cb)
+ *
+ * @returns 模块级只读 UA 状态单例（多次调用返回同一对象）
  */
 export function useUserAgent(): UserAgentState {
   return getState();

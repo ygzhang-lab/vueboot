@@ -17,6 +17,13 @@
 - **入参兜底**：公开入口对非法 keys / options / defaultVal / map / oneOf / 字段表必须显式校验；
   非法输入抛文档化 `TypeError` 或回退零值，不得延迟到 `parse` 才因原生 `TypeError` 崩溃。
   新增校验不得改变已文档化的候选语义、required 聚合与原型安全。
+  - `null` / 原始值 options 按省略处理；**数组不是 options**，`optionObject` 抛 `TypeError`。
+    `optionObject` 会把合法选项浅拷贝到普通对象，Proxy / 抛错 getter 在拷贝阶段按「未传」处理，
+    后续读取不得再触碰原对象。
+  - `.default(v)` 必须走与构造器 `defaultVal` 相同的归一化器（`FieldConfig.normalizeDefault`）；
+    基础类型注入 `normalize*Default`，`oneOf` 注入白名单断言，`raw` 不注入。
+    `.map()` 改变输出域时必须清除归一化器。
+  - `FieldCore` / `FieldConfig` / `createField` 的扩展只能是可选参数，保持既有调用兼容。
 - **不可变**：`.keys()` / `.required()` / `.optional()` / `.default()` / `.map()` 都返回新实例，
   不得原地修改；链式对象可安全缓存复用。
 - **候选语义**：`string` 是一级键名，`string[]` 是多级路径；按声明顺序尝试，
@@ -54,8 +61,10 @@
 ## 扩展指引
 
 - 新终止类型：在 `types.ts` 加选项、`query.ts` 加终结器、`field.ts` 加 core、
-  `index.ts` 加 `Mapper.xxx`，四处签名保持一致（`defaultVal` 在前、`options` 在后）；
-  链式终结器还要接受 `MapperMapOption<T>` 并走 `resolve(..., map)`。
+  `index.ts` 加 `Mapper.xxx`。基础类型保持 `defaultVal` 在前、`options` 在后；
+  `array` / `record` / `oneOf` 按各自语义定义参数。声明式构造器必须给
+  `createField` 传入对应的默认值归一化器；链式终结器还要接受 `MapperMapOption<T>`
+  并走 `resolve(..., map)`。
 - 数字解析：链式走 `query.ts` 的 `parseNumber`，声明式走 `field.ts` 的 `numberCore`，
   两者都基于 `internal.ts` 的 `toFiniteNumber`；不要引入 `parseInt` 的宽松语义
   （`0x10` / `1_000` / `+1` / `.5` / `5.` 都必须拒绝）。

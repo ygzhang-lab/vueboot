@@ -18,8 +18,9 @@
 - `plugin.ts`：`ComposablesPlugin`（安装时 `setupEnvironment(options)`，把 `$env` 挂到全局属性）。
 - `index.ts`：导出两个 composable、`setupEnvironment`、三个内联工具
   （`useColorMode` / `usePreferredDark` / `useEventListener`）、`ComposablesPlugin`、
-  UA 版本工具与公共类型；`useMediaQuery` 不导出，`parseUserAgent` /
-  `resolveOrientation` 等纯函数需要从具体文件导入。
+  UA 版本工具与公共类型；`useMediaQuery` 不导出。`parseUserAgent` /
+  `resolveOrientation` 等纯函数不在主入口桶导出，必须从
+  `@vueboot/composables/user-agent` / `@vueboot/composables/orientation` 子路径导入。
 
 ## 懒初始化（0.4.0）
 
@@ -121,9 +122,11 @@
   维护 `.light` / `.dark`；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。
   两个 class 名不应相同。
 - `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、
-  制表符、换行等字符。值原样传给 `classList.toggle()`，不做拆分 / 裁剪 / 校验；
+  制表符、换行等字符。合法字符串原样传给 `classList.toggle()`，不做拆分 / 裁剪；
   带空白会抛 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。不要“顺手”加合法性
   处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。
+  例外：非字符串 / 空字符串值在 `0.6.1` 起被忽略（视为未配置），因为把它们传给
+  `classList` 只会产生错误类名或原生 `TypeError`；这不属于“修正用户传入的 class 名”。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。
   它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，
   不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，
@@ -156,7 +159,8 @@
 - `readAndroidVersionFromClientHints()` 必须吞掉所有异常并返回 `null`；
   它会异步补写被 Chromium 冻结的 Android 版本，只在快照未被新刷新替换时写入。
 - `refreshUserAgent()` 同步替换快照后返回 UA-CH 补写 Promise；调用方可以 await，但首屏不依赖。
-- 解析规则细节（品牌 / 内核 / App 容器）在 `user-agent.ts` 顶部注释，改动前先读；
+- 解析规则细节（品牌 / 内核 / App 容器）分散在 `user-agent.ts` 的规则常量与
+  `parseUserAgent` 分段注释中，改动前先通读；
   `isChrome` / `isEdge` 是品牌布尔，内核看 `isWebKit` / `isBlink` / `isGecko` / `isChromium`。
 - 纯函数 `parseUserAgent` / `resolveOrientation` / `compareVersion` 不依赖 Vue，
   SSR 或 node 场景优先使用它们。
@@ -164,6 +168,19 @@
   等公开入口必须容忍 `null` / 非对象 / 错误类型：纯函数按空快照或 fallback 处理，
   非有限尺寸视为不可用，非法主题值忽略。不得因未校验而抛原生 `TypeError`；
   `lightClass` / `darkClass` 的「原样传给 `classList.toggle`」契约除外。
+  - 类型签名必须与运行时兜底一致：`parseUserAgent(input?)`、
+    `resolveOrientation(input?: Partial<OrientationInput> | null)`、
+    `useColorMode(options?: ... | null)`、`setupEnvironment(options?: ... | null)`。
+  - `detectTouchSupport` 与 `detectDeviceCapabilities` 必须共用 `toFiniteNumber` 归一化
+    `maxTouchPoints`；`"5"` 不能再被隐式转换成有触屏。
+  - `readUserAgentSnapshot` 读取 `navigator.userAgent` 必须 `try/catch`：getter 抛错 /
+    非字符串按空 UA 处理，能力探查结果保留。
+  - `useEventListener` 对非空字符串 event + 函数 listener 之外的入参返回 noop，不抛错。
+  - `useColorMode` 的 `storageKey` 非字符串 / 空串回落默认 key；自定义 `storage` 不是
+    Web Storage 形状时按不可用处理；布尔选项只认严格 `boolean`，其余值回退默认。
+  - `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment` 在入口
+    拷贝白名单字段，Proxy / 抛错 getter 按「未提供」处理，后续不再触碰原输入对象。
+  - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 options 按缺省处理。
 
 ## 测试
 
@@ -182,7 +199,9 @@
 - 内联实现与插件新增 6 个用例文件：`use-event-listener` / `use-preferred-dark` /
   `use-color-mode` / `use-color-mode-ssr` / `use-color-mode-component-warning` /
   `composables-plugin`。每个实例用 `effectScope()` 包裹并 `stop()`，文件末尾 `dom.restore()`；
-  模块级单例（environment / UA / `preferredDark`）必须还原，否则 `--no-isolate` 下会串用。
+  模块级单例（environment / UA / `preferredDark`）应在 `afterAll` 尽量还原（主题设回
+`auto`、UA 刷新为空快照），但模块内部没有 reset 入口，`initialized` 与 runtime 无法重置；
+因此 `--no-isolate` 不是受支持的验收模式，CI 使用默认逐文件隔离。
 - `use-color-mode.test.ts` 覆盖 clear 不回写、非法存量值、setter 非法值、
   `getComputedStyle` 抛错后 head 无残留、自定义 storage 后端、`disableTransition: false`、
   storage 访问抛错与 `querySelector` 返回 null 的降级；`use-color-mode-component-warning.test.ts`

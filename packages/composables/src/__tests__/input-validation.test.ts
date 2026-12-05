@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { useColorMode } from "../useColorMode";
-import { useEnvironment } from "../useEnvironment";
+import { setupEnvironment, useEnvironment } from "../useEnvironment";
 import { useEventListener } from "../useEventListener";
 import { resolveOrientation } from "../orientation";
 import {
   compareVersion,
   detectDeviceCapabilities,
+  detectTouchSupport,
   isVersionAtLeast,
   isVersionKnown,
   parseUserAgent,
+  readAndroidVersionFromClientHints,
+  readUserAgentSnapshot,
 } from "../user-agent";
 import type { ThemeMode } from "../useEnvironment";
 import type { UseColorModeOptions } from "../useColorMode";
@@ -23,6 +26,12 @@ const ANDROID_TABLET =
  * 不得抛意外 TypeError，按文档化兜底值处理。
  */
 describe("parseUserAgent 入参校验", () => {
+  it("签名允许直接传 null / undefined / 省略", () => {
+    expect(parseUserAgent(null).rawUserAgent).toBe("");
+    expect(parseUserAgent(undefined).rawUserAgent).toBe("");
+    expect(parseUserAgent().rawUserAgent).toBe("");
+  });
+
   it("input 为 null / undefined 时返回空快照而不是抛错", () => {
     const fromNull = parseUserAgent(null as unknown as UserAgentInput);
     const fromUndefined = parseUserAgent(undefined as unknown as UserAgentInput);
@@ -78,6 +87,20 @@ describe("parseUserAgent 入参校验", () => {
     expect(tablet.isMobile).toBe(false);
   });
 
+  it("input 的属性读取抛错时按空快照处理", () => {
+    const input = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("input getter boom");
+        },
+      },
+    );
+
+    expect(() => parseUserAgent(input as UserAgentInput)).not.toThrow();
+    expect(parseUserAgent(input as UserAgentInput).rawUserAgent).toBe("");
+  });
+
   it("clientHints 字段类型错误时忽略提示，不抛 TypeError", () => {
     const snapshot = parseUserAgent({
       userAgent: ANDROID_TABLET,
@@ -100,6 +123,21 @@ describe("parseUserAgent 入参校验", () => {
 });
 
 describe("resolveOrientation 入参校验", () => {
+  it("签名允许省略尺寸并直接传 null / 部分字段", () => {
+    expect(resolveOrientation({ screenType: "landscape-primary" })).toEqual({
+      value: "landscape",
+      source: "screen",
+    });
+    expect(resolveOrientation(null)).toEqual({
+      value: "portrait",
+      source: "fallback",
+    });
+    expect(resolveOrientation(undefined)).toEqual({
+      value: "portrait",
+      source: "fallback",
+    });
+  });
+
   it("input 为 null / undefined 时走 fallback", () => {
     expect(
       resolveOrientation(null as unknown as Parameters<typeof resolveOrientation>[0]),
@@ -108,6 +146,24 @@ describe("resolveOrientation 入参校验", () => {
       resolveOrientation(
         undefined as unknown as Parameters<typeof resolveOrientation>[0],
       ),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
+  it("input 属性读取抛错时走 fallback", () => {
+    const input = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("orientation getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      resolveOrientation(input as Parameters<typeof resolveOrientation>[0]),
+    ).not.toThrow();
+    expect(
+      resolveOrientation(input as Parameters<typeof resolveOrientation>[0]),
     ).toEqual({ value: "portrait", source: "fallback" });
   });
 
@@ -199,6 +255,11 @@ describe("useColorMode 入参校验（SSR / 无 DOM）", () => {
     expect(mode.value).toBe("light");
   });
 
+  it("签名允许直接传 null，且 setupEnvironment(null) 不抛错", () => {
+    expect(() => useColorMode(null)).not.toThrow();
+    expect(() => setupEnvironment(null)).not.toThrow();
+  });
+
   it("自定义 storage 后端不可用时按 initialValue 启动，不抛错", () => {
     const mode = useColorMode({
       storageKey: "invalid-storage",
@@ -207,6 +268,60 @@ describe("useColorMode 入参校验（SSR / 无 DOM）", () => {
     });
 
     expect(mode.value).toBe("light");
+  });
+
+  it("options 属性读取抛错时按默认配置启动", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      useColorMode(options as UseColorModeOptions),
+    ).not.toThrow();
+    expect(useColorMode(options as UseColorModeOptions).value).toBe("light");
+  });
+
+  it("布尔选项只认严格 boolean，非法值回退默认", () => {
+    const mode = useColorMode({
+      emitAuto: "false" as unknown as boolean,
+    });
+
+    // emitAuto 默认 false：非法值不能按真值处理返回 "auto"
+    expect(mode.value).toBe("light");
+    expect(
+      useColorMode({ emitAuto: false, initialValue: "dark" }).value,
+    ).toBe("dark");
+  });
+
+  it("自定义 storage 读取方法抛错时按不可用处理", () => {
+    const storage = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("storage getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      useColorMode({
+        storageKey: "invalid-storage-getter",
+        initialValue: "dark",
+        storage: storage as Storage,
+      }),
+    ).not.toThrow();
+    expect(
+      useColorMode({
+        storageKey: "invalid-storage-getter",
+        initialValue: "dark",
+        storage: storage as Storage,
+      }).value,
+    ).toBe("dark");
   });
 
   it("非法写入被忽略（既有契约）", () => {
@@ -242,6 +357,51 @@ describe("setThemeMode 值校验", () => {
 });
 
 describe("useEventListener 入参校验", () => {
+  it("event 非空字符串 / listener 非函数时不注册，返回 noop", () => {
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    const target = {
+      addEventListener,
+      removeEventListener,
+    } as unknown as EventTarget;
+
+    const stopEvent = useEventListener(target, "" as string, () => {});
+    const stopNullEvent = useEventListener(
+      target,
+      null as unknown as string,
+      () => {},
+    );
+    const stopListener = useEventListener(
+      target,
+      "test",
+      null as unknown as () => void,
+    );
+
+    expect(addEventListener).not.toHaveBeenCalled();
+    expect(() => stopEvent()).not.toThrow();
+    expect(() => stopNullEvent()).not.toThrow();
+    expect(() => stopListener()).not.toThrow();
+    expect(removeEventListener).not.toHaveBeenCalled();
+  });
+
+  it("target 的属性读取抛错时降级为 noop", () => {
+    const target = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("target getter boom");
+        },
+      },
+    ) as unknown as EventTarget;
+
+    let stop: (() => void) | undefined;
+    expect(() => {
+      stop = useEventListener(target, "test", () => {});
+    }).not.toThrow();
+    expect(typeof stop).toBe("function");
+    expect(() => stop?.()).not.toThrow();
+  });
+
   it("listener 不是函数时降级为 noop，不抛错", () => {
     // 模拟 DOM 对非法 listener 抛 TypeError 的行为
     const target = {
@@ -266,5 +426,136 @@ describe("detectDeviceCapabilities 入参校验", () => {
     vi.stubGlobal("navigator", { maxTouchPoints: "5" });
 
     expect(detectDeviceCapabilities().maxTouchPoints).toBe(0);
+  });
+
+  it("字符串 maxTouchPoints 时 touch 与归一化结果一致", () => {
+    vi.stubGlobal("navigator", { maxTouchPoints: "5" });
+
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities.maxTouchPoints).toBe(0);
+    expect(capabilities.touch).toBe(false);
+  });
+});
+
+describe("detectTouchSupport 入参边界", () => {
+  it("字符串 maxTouchPoints 不被当成有触屏", () => {
+    vi.stubGlobal("navigator", { maxTouchPoints: "5" });
+
+    expect(detectTouchSupport()).toBe(false);
+  });
+
+  it("maxTouchPoints getter 抛错时能力探查不抛错", () => {
+    vi.stubGlobal("navigator", {
+      get maxTouchPoints(): number {
+        throw new Error("maxTouchPoints getter boom");
+      },
+    });
+
+    expect(() => detectTouchSupport()).not.toThrow();
+    expect(detectTouchSupport()).toBe(false);
+
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities.maxTouchPoints).toBe(0);
+    expect(capabilities.touch).toBe(false);
+  });
+
+  it("navigator 为 null 时能力探查不抛错", () => {
+    vi.stubGlobal("navigator", null);
+
+    expect(() => detectDeviceCapabilities()).not.toThrow();
+    expect(detectDeviceCapabilities().maxTouchPoints).toBe(0);
+    expect(detectDeviceCapabilities().hasIOSStandalone).toBe(false);
+  });
+
+  it("standalone / screen / 微信桥读取抛错时按不可用处理", () => {
+    vi.stubGlobal(
+      "navigator",
+      new Proxy(
+        {},
+        {
+          has() {
+            throw new Error("has trap boom");
+          },
+        },
+      ),
+    );
+    vi.stubGlobal(
+      "window",
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error("window getter boom");
+          },
+          has() {
+            throw new Error("window has trap boom");
+          },
+        },
+      ),
+    );
+
+    expect(() => detectDeviceCapabilities()).not.toThrow();
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities.hasIOSStandalone).toBe(false);
+    expect(capabilities.screenShortSide).toBe(0);
+    expect(capabilities.hasWeixinBridge).toBe(false);
+  });
+});
+
+describe("readAndroidVersionFromClientHints 异常安全", () => {
+  it("userAgentData getter 抛错时 resolve null", async () => {
+    vi.stubGlobal("navigator", {
+      get userAgentData(): never {
+        throw new Error("userAgentData getter boom");
+      },
+    });
+
+    await expect(readAndroidVersionFromClientHints()).resolves.toBeNull();
+  });
+});
+
+describe("readUserAgentSnapshot 入参边界", () => {
+  it("navigator.userAgent 读取抛错时返回空快照", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("navigator", {
+      get userAgent(): string {
+        throw new Error("userAgent getter boom");
+      },
+      maxTouchPoints: 0,
+    });
+
+    expect(() => readUserAgentSnapshot()).not.toThrow();
+    expect(readUserAgentSnapshot().rawUserAgent).toBe("");
+  });
+
+  it("clientHints 字段 getter 抛错时回落到 UA 版本", () => {
+    const hints = {
+      get platformVersion(): never {
+        throw new Error("platformVersion getter boom");
+      },
+    };
+
+    expect(() =>
+      parseUserAgent({
+        userAgent: ANDROID_TABLET,
+        clientHints: hints as UserAgentInput["clientHints"],
+      }),
+    ).not.toThrow();
+    expect(
+      parseUserAgent({
+        userAgent: ANDROID_TABLET,
+        clientHints: hints as UserAgentInput["clientHints"],
+      }).osVersion,
+    ).toBe("13");
+  });
+
+  it("clientHints 为 null 时忽略提示并回落到 UA 版本", () => {
+    const snapshot = parseUserAgent({
+      userAgent: ANDROID_TABLET,
+      clientHints: null as unknown as UserAgentInput["clientHints"],
+    });
+
+    expect(snapshot.osVersion).toBe("13");
   });
 });

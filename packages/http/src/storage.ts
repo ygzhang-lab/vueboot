@@ -28,13 +28,38 @@ export type PersistedTokenPayload = Partial<TokenSnapshot> & {
  * - 必须同步：storage 事件需要在回调里同步反序列化
  */
 export interface TokenSerializer {
+  /** 返回字符串；无法序列化的值必须抛错，不得返回 `undefined` */
   serialize(value: PersistedTokenPayload): string;
+  /** 存储层始终传入字符串 */
   deserialize(raw: string): unknown;
 }
 
-export const jsonTokenSerializer: TokenSerializer = {
-  serialize: (value) => JSON.stringify(value),
-  // 契约要求 raw 是字符串；JS 调用方传 null / undefined / Symbol 时按「无数据」
+/**
+ * 内置 JSON 序列化器的公开签名：`deserialize` 额外接受任意值并安全返回
+ * `undefined`，便于 JS 调用方直接传 `null` / `undefined`。
+ * 自定义 `TokenSerializer` 仍按 `deserialize(raw: string)` 实现即可。
+ */
+export interface JsonTokenSerializer extends TokenSerializer {
+  deserialize(raw: unknown): unknown;
+}
+
+/**
+ * 默认 token 序列化器：JSON 编解码。
+ *
+ * - `serialize` 始终返回字符串；`undefined` / 函数 / Symbol / 循环引用抛 `TypeError`
+ * - `deserialize` 接收任意值；非字符串返回 `undefined`，非法 JSON 抛 `SyntaxError`
+ */
+export const jsonTokenSerializer: JsonTokenSerializer = {
+  serialize: (value) => {
+    const text = JSON.stringify(value);
+    // JSON.stringify 对 undefined / 函数 / Symbol 返回 undefined（而非字符串），
+    // 违反 serialize 的 string 契约；显式抛错，避免 undefined 流入存储层。
+    if (typeof text !== "string") {
+      throw new TypeError("[http] token serializer 无法序列化该值");
+    }
+    return text;
+  },
+  // 契约允许任意入参；JS 调用方传 null / undefined / Symbol 时按「无数据」
   // 返回 undefined，而不是让 JSON.parse 抛出难以定位的异常。
   deserialize: (raw) =>
     typeof raw === "string" ? JSON.parse(raw) : undefined,

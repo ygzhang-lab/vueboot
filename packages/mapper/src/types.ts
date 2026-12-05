@@ -111,23 +111,18 @@ export class MapperError extends Error {
    */
   constructor(api: string | undefined, issues: readonly MapperIssue[]) {
     const normalizedApi = typeof api === "string" ? api : undefined;
-    const list: readonly MapperIssue[] = Array.isArray(issues) ? issues : [];
+    const list: readonly MapperIssue[] = (
+      Array.isArray(issues) ? issues : []
+    ).map((issue) => {
+      const entry = issue as Partial<MapperIssue> | null;
+      return {
+        path: typeof entry?.path === "string" ? entry.path : "",
+        message: typeof entry?.message === "string" ? entry.message : "",
+      };
+    });
     const head = normalizedApi ? `[api:${normalizedApi}] ` : "";
     super(
-      head +
-        list
-          .map((issue) => {
-            const path =
-              typeof (issue as MapperIssue | null)?.path === "string"
-                ? (issue as MapperIssue).path
-                : "";
-            const message =
-              typeof (issue as MapperIssue | null)?.message === "string"
-                ? (issue as MapperIssue).message
-                : "";
-            return `${path}: ${message}`;
-          })
-          .join("; "),
+      head + list.map((issue) => `${issue.path}: ${issue.message}`).join("; "),
     );
     this.name = "MapperError";
     this.api = normalizedApi;

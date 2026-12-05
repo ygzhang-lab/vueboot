@@ -62,10 +62,33 @@ function fromViewport(width: unknown, height: unknown): Orientation | undefined 
  *
  * 入参来自 JS 调用方：`input` 为 null / 非对象，或 `width` / `height`
  * 不是有限数字时，该读数按「不可用」处理，最终回落到 `fallback`，不抛 TypeError。
+ *
+ * @param input 方向读数；尺寸可省略，全部不可用时返回竖屏 `fallback`
+ * @returns 方向值与采用的来源
+ *
+ * @example
+ * ```ts
+ * resolveOrientation({ width: 390, height: 844 }); // { value: "portrait", source: "viewport" }
+ * resolveOrientation({ screenType: "landscape-primary" }); // { value: "landscape", source: "screen" }
+ * ```
  */
-export function resolveOrientation(input: OrientationInput): OrientationResult {
-  const source: Partial<OrientationInput> =
-    input !== null && typeof input === "object" ? input : {};
+export function resolveOrientation(
+  input?: Partial<OrientationInput> | null,
+): OrientationResult {
+  let source: Partial<OrientationInput> = {};
+  try {
+    if (input !== null && input !== undefined && typeof input === "object") {
+      source = {
+        screenType: input.screenType,
+        legacyWindowOrientation: input.legacyWindowOrientation,
+        width: input.width,
+        height: input.height,
+      };
+    }
+  } catch {
+    // Proxy / 抛错 getter：按全部读数不可用处理
+    source = {};
+  }
   const screenValue = fromScreenType(source.screenType);
   const legacyValue = fromLegacy(source.legacyWindowOrientation);
   const viewportValue = fromViewport(source.width, source.height);

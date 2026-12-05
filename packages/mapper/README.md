@@ -19,12 +19,13 @@ pnpm add @vueboot/mapper
 ```ts
 import { MapperQuery } from "@vueboot/mapper";
 
+// api 为接口返回的原始对象
 const name = MapperQuery(api)
   .keys("nickname", "name", ["user", "displayName"])
   .string("匿名", { emptyAsInvalid: true });
 ```
 
-依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，除 `oneOf()` 外省略默认值即用零值。
+依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，省略默认值时按类型取零值（`""` / `0` / `false` / `[]` / `{}`；`raw()` 为 `undefined`）。
 
 链式入口还可以标记必填、在解析后追加转换：
 
@@ -45,7 +46,7 @@ import { Mapper, type Infer } from "@vueboot/mapper";
 
 const card = Mapper.define({
   cardId: Mapper.int().required(),
-  periodStartAt: Mapper.string().map(toDayjs), // 输出类型变为 Dayjs
+  periodStartAt: Mapper.string().map(toDayjs), // toDayjs 为业务转换函数；输出类型变为 Dayjs
   remark: Mapper.string().optional(), // 缺失时为 undefined
   notices: Mapper.array(
     Mapper.record({
@@ -58,7 +59,7 @@ const entity = card.parse(raw, { api: "card/list" });
 type Card = Infer<typeof card>;
 ```
 
-字段修饰器就 5 个，都返回新实例、可缓存复用：`.keys()` 追加候选、`.required()` 必填、`.optional()` 可缺省、`.default(v)` 兜底值、`.map(fn)` 转换输出。`required` / `optional` / `default` 三者互斥，最后一个生效。
+字段修饰器就 5 个，都返回新实例、可缓存复用：`.keys()` 追加候选、`.required()` 必填、`.optional()` 可缺省、`.default(v)` 兜底值、`.map(fn)` 转换输出。`required` / `optional` / `default` 三者互斥，最后一个生效。`.default(v)` 与构造器的 `defaultVal` 走同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。
 
 转换速查（完整规则表见 [API.md](./API.md)）：
 
@@ -124,7 +125,7 @@ try {
 ## FAQ
 
 **传入错误类型会怎样？**
-自 `0.5.0` 起，非法 keys、`null` options、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确 `TypeError`；非法 `defaultVal` 回退零值。合法的候选语义、`required` 聚合与原型安全不变。详见 [API.md](./API.md)。
+自 `0.5.0` 起，非法 keys、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确错误：候选类型错误抛 `TypeError`，空参数 / 空数组候选抛 `Error`；`null` / 非对象 options 按省略处理。自 `0.6.1` 起，`options` 传数组会抛 `TypeError`，`.default(v)` 与构造器 `defaultVal` 使用同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。`raw(defaultVal)` 显式传 `null` 时会原样返回该值（当前已知限制），详见 [API.md](./API.md#边界条件)。合法的候选语义、`required` 聚合与原型安全不变。
 
 **字段缺失该用 `default` 还是 `required`？**
 取决于这个字段缺失后业务能不能继续：有合理空值（标题、备注、列表）用 `default` / `optional`；缺失就意味着接口契约坏了（id、单号）用 `required`，让它进 `issues` 而不是被静默填空。`optional()` 保留键且值为 `undefined`，`default(v)` 给具体兜底值。
@@ -161,7 +162,7 @@ try {
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.37% | 98.13% | 98.88% | 99.64% |
+| 99.41% | 98.19% | 98.95% | 99.67% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

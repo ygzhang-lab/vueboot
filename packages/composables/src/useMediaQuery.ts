@@ -60,7 +60,11 @@ export function useMediaQuery(query: string): ComputedRef<boolean> {
   return computed(() => matches.value);
 }
 
-/** 系统是否偏好暗色，等价 `useMediaQuery("(prefers-color-scheme: dark)")` */
+/**
+ * 系统是否偏好暗色，等价 `useMediaQuery("(prefers-color-scheme: dark)")`。
+ *
+ * @returns 只读布尔 ref；SSR / 无 `matchMedia` 时恒为 `false`
+ */
 export function usePreferredDark(): ComputedRef<boolean> {
   return useMediaQuery("(prefers-color-scheme: dark)");
 }

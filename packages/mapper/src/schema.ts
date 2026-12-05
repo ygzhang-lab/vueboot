@@ -64,8 +64,19 @@ export class Schema<S extends FieldMap> {
   /**
    * 解析数据源。单次遍历，收集全部字段错误后一次性抛 {@link MapperError}。
    *
-   * @param source 待解析的原始数据（通常是接口返回的对象）
-   * @param options 见 {@link ParseOptions}；`null` / 非对象按空选项处理
+   * @param source 待解析的原始数据（通常是接口返回的对象）；
+   *   非普通对象会聚合一条顶层错误
+   * @param options 见 {@link ParseOptions}；`null` / 非对象按空选项处理，
+   *   数组抛 `TypeError`
+   * @returns 按字段表推导出的新对象
+   * @throws {TypeError} `options` 是数组
+   * @throws {MapperError} 任一字段缺失 / 类型不符 / 嵌套结构非法
+   *
+   * @example
+   * ```ts
+   * const card = Mapper.define({ id: Mapper.int().required() });
+   * card.parse({ id: 1 }, { api: "card/detail" });
+   * ```
    */
   parse(source: unknown, options: ParseOptions = {}): ShapeOutput<S> {
     const opts = optionObject<ParseOptions>(options);
@@ -209,9 +220,12 @@ function parseShape<S extends FieldMap>(
 /**
  * 数组字段核心。
  *
- * @throws {TypeError} `item` 既不是省略也不是字段描述符
+ * @param item 元素字段；省略 / `null` 时只校验数组类型
+ * @throws {TypeError} `item` 既不是省略 / `null`，也不是字段描述符
  */
-export function arrayCore(item?: Field<unknown>): FieldCore<unknown[]> {
+export function arrayCore(
+  item?: Field<unknown> | null,
+): FieldCore<unknown[]> {
   if (item !== undefined && item !== null && !isField(item)) {
     throw new TypeError("[mapper] array() 的元素必须是 Mapper 字段");
   }
@@ -232,9 +246,12 @@ export function arrayCore(item?: Field<unknown>): FieldCore<unknown[]> {
 /**
  * 对象字段核心。
  *
- * @throws {TypeError} `fields` 既不是省略也不是合法字段表
+ * @param fields 嵌套字段表；省略 / `null` 时只校验普通对象
+ * @throws {TypeError} `fields` 既不是省略 / `null`，也不是合法字段表
  */
-export function recordCore(fields?: FieldMap): FieldCore<Record<string, unknown>> {
+export function recordCore(
+  fields?: FieldMap | null,
+): FieldCore<Record<string, unknown>> {
   if (fields !== undefined && fields !== null) {
     assertFieldMap(fields, "record()");
   }

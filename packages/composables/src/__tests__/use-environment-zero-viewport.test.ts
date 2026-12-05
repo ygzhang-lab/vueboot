@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { nextTick } from "vue";
 
 import { createDomStub } from "./dom-stub";
 
@@ -20,7 +21,11 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
+  dom.restore();
+});
 
 describe("useEnvironment 视口不可用", () => {
   it("视口为 0 时不回退 screen 物理尺寸", () => {

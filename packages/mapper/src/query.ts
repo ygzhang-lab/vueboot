@@ -85,6 +85,11 @@ export interface MapperQuery {
    * 候选按参数顺序尝试，可多次调用累积。数组空或调用无参数时抛 `Error`；
    * 候选或路径段类型非法时抛 `TypeError`。
    *
+   * @param keys 一个或多个候选键 / 多级路径
+   * @returns 追加候选后的新查询对象（不可变）
+   * @throws {Error} 没有候选项，或某个候选是空数组
+   * @throws {TypeError} 候选不是字符串 / 字符串数组，或路径段非法
+   *
    * @example
    * ```ts
    * MapperQuery(api).keys('nickname', 'name', ['user', 'displayName']).string('匿名');
@@ -97,13 +102,18 @@ export interface MapperQuery {
    *
    * 链式一次只取一个值，不做跨字段聚合；`path` 为首个候选路径
    * （如 `id`），未声明候选时为 `<query>`；候选列表只出现在 `message`。
+   *
+   * @returns 标记为必填的新查询对象
    */
   required(): MapperQuery;
 
   /**
    * **终结**：取字符串。非字符串 `defaultVal` 回退为 `""`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `""`
+   * @param options 字符串选项与 `map` 选项；`null` / 非对象按默认选项
+   * @returns 解析结果或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 不是函数 / 函数数组
    */
   string(
     defaultVal?: string,
@@ -115,7 +125,10 @@ export interface MapperQuery {
    * `defaultVal` 是缺失时的兜底值，原样返回，不会被再次取绝对值；
    * 非有限数字 `defaultVal` 回退为 `0`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `0`；不会被再次取绝对值
+   * @param options `boolean` 简写或数字 / `map` 选项
+   * @returns 非负数字或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   abs(
     defaultVal?: number,
@@ -125,7 +138,10 @@ export interface MapperQuery {
   /**
    * **终结**：取整数。非有限数字 `defaultVal` 回退为 `0`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `0`
+   * @param options `boolean` 简写或数字 / `map` 选项
+   * @returns 整数或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   int(
     defaultVal?: number,
@@ -135,14 +151,23 @@ export interface MapperQuery {
   /**
    * **终结**：取浮点数（任意有限数字）。非有限数字 `defaultVal` 回退为 `0`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `0`
+   * @param options `boolean` 简写或数字 / `map` 选项
+   * @returns 有限数字或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   float(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
   ): number;
 
-  /** **终结**：取任意有限数字（{@link float} 的语义别名）。 */
+  /**
+   * **终结**：取任意有限数字（{@link float} 的语义别名）。
+   *
+   * @param defaultVal 缺失时的兜底值，默认 `0`
+   * @param options `boolean` 简写或数字 / `map` 选项
+   * @returns 有限数字或兜底值
+   */
   number(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
@@ -151,7 +176,10 @@ export interface MapperQuery {
   /**
    * **终结**：取布尔值（宽松转换）。非布尔 `defaultVal` 回退为 `false`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `false`
+   * @param options 真假字符串集合与 `map` 选项
+   * @returns 布尔值或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   bool(
     defaultVal?: boolean,
@@ -161,7 +189,10 @@ export interface MapperQuery {
   /**
    * **终结**：取数组。非数组 `defaultVal` 回退为 `[]`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `[]`；合法数组保留原引用
+   * @param options `map` 选项
+   * @returns 数组或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   array<T = unknown>(
     defaultVal?: T[],
@@ -171,7 +202,10 @@ export interface MapperQuery {
   /**
    * **终结**：取普通对象（JSON object）。非普通对象 `defaultVal` 回退为 `{}`。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `{}`；合法普通对象保留原引用
+   * @param options `map` 选项
+   * @returns 普通对象或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   record<T extends Record<string, unknown> = Record<string, unknown>>(
     defaultVal?: T,
@@ -181,6 +215,10 @@ export interface MapperQuery {
   /**
    * **终结**：取枚举值。
    *
+   * @param allowed 字符串 / 数字白名单
+   * @param defaultVal 缺失时的兜底值，必须位于白名单内
+   * @param options `map` 选项
+   * @returns 命中的枚举值或兜底值
    * @throws {TypeError} `allowed` 不是数组 / 含非法项，或 `defaultVal` 不在白名单内
    */
   oneOf<T extends string | number>(
@@ -192,14 +230,22 @@ export interface MapperQuery {
   /**
    * **终结**：取任意非 `null` / 非 `undefined` 的值。
    *
-   * @throws {TypeError} `options.map` 不是函数 / 函数数组
+   * @param defaultVal 缺失时的兜底值，默认 `undefined`；
+   *   显式传 `null` 会原样返回（当前已知限制，见 API.md）
+   * @param options `map` 选项
+   * @returns 原始值或兜底值
+   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
    */
   raw<T = unknown>(
     defaultVal?: T,
     options?: MapperMapOption<T | undefined>,
   ): T | undefined;
 
-  /** 是否存在**任一**候选：路径能走通，且结果非 `null` / `非 undefined`。 */
+  /**
+   * 是否存在**任一**候选：路径能走通，且结果非 `null` / 非 `undefined`。
+   *
+   * @returns 至少一个候选可达且值非空时为 `true`
+   */
   exists(): boolean;
 }
 
@@ -436,6 +482,9 @@ class MapperInstance implements MapperQuery {
  * 链式查询入口：以任意数据为源构造链式对象。
  *
  * 与 {@link Mapper} 的声明式映射并列，是两套主要入口之一。
+ *
+ * @param source 任意数据源；`null` / 原始值不会抛错，只是所有候选都判为不可达
+ * @returns 空的链式查询对象，需继续调用 `.keys()` 声明候选
  *
  * @example
  * ```ts

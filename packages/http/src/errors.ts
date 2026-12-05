@@ -228,7 +228,18 @@ function pickServerMessage(data: unknown): string | undefined {
   return undefined;
 }
 
-/** NormalizedError / Error → 可展示文案 */
+/**
+ * NormalizedError / Error → 可展示文案。
+ *
+ * @param error 任意错误值；`null` / 非对象 / 空文案会落到默认兜底
+ * @returns 非空文案；无法提取时返回 `"操作失败，请稍后重试"`
+ *
+ * @example
+ * ```ts
+ * toErrorText(new Error("网络异常")); // "网络异常"
+ * toErrorText(null); // "操作失败，请稍后重试"
+ * ```
+ */
 export function toErrorText(error: unknown): string {
   const normalized = error as Partial<NormalizedError> | null;
   if (

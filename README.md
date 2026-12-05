@@ -115,6 +115,7 @@ const { http, session } = createHttp({
 });
 
 await session.restore();
+// tokens 来自登录接口的字段适配，形如 { accessToken: "..." }
 session.login(tokens);
 ```
 
@@ -122,9 +123,12 @@ session.login(tokens);
 // 事件：组件内自动清理，组件外手动管理
 import { EventPlugin, useEvent, eventBus } from "@vueboot/event";
 
+// app 为已创建的 Vue 应用实例
 app.use(EventPlugin);
 
-useEvent("user:update", (user) => console.log(user)); // 卸载时自动 off
+// useEvent 必须在组件 setup 同步阶段调用，卸载时才自动 off
+useEvent("user:update", (user) => console.log(user));
+// user 为事件 payload
 eventBus.emit("user:update", user);
 ```
 
@@ -143,6 +147,7 @@ ua.isWeChat;
 // 映射
 import { MapperQuery, Mapper } from "@vueboot/mapper";
 
+// api 为接口返回的原始对象
 const name = MapperQuery(api)
   .keys("nickname", "name", ["user", "displayName"])
   .string("匿名");
@@ -214,12 +219,12 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
-| [`@vueboot/composables`](packages/composables/README.md) | 96.82% | 93.54% | 98.47% | 97.96% |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 99.37% | 98.13% | 98.88% | 99.64% |
-| [`@vueboot/event`](packages/event/README.md) | 98.93% | 96.87% | 100% | 99.39% |
-| [`@vueboot/helper`](packages/helper/README.md) | 98.33% | 97.06% | 100% | 99.45% |
-| [`@vueboot/http`](packages/http/README.md) | 96.79% | 93.46% | 97.52% | 97.68% |
-| **全部** | **97.66%** | **94.77%** | **98.92%** | **98.56%** |
+| [`@vueboot/composables`](packages/composables/README.md) | 96.73% | 93.68% | 98.55% | 98.19% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 99.41% | 98.19% | 98.95% | 99.67% |
+| [`@vueboot/event`](packages/event/README.md) | 99.07% | 97.01% | 100% | 99.48% |
+| [`@vueboot/helper`](packages/helper/README.md) | 98.34% | 97.06% | 100% | 99.45% |
+| [`@vueboot/http`](packages/http/README.md) | 96.61% | 93.01% | 98.85% | 97.44% |
+| **全部** | **97.54%** | **94.85%** | **99.14%** | **98.49%** |
 
 数字会随测试变化，以命令输出为准。
 

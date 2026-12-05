@@ -60,12 +60,52 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
    禁止因未校验而出现读取 `null` 属性、`Number(Symbol)` 之类的意外 `TypeError`，
    也不得让 `NaN` / `undefined` 等污染值静默流出。新增导出函数必须同时提供兜底路径的测试。
 
+## 入参兜底与契约约定
+
+本节是多次加固沉淀的通用规则，新增 / 修改公共导出时逐条对照：
+
+1. **兜底矩阵**：至少覆盖 `null` / `undefined` / 非对象 / 数组冒充对象 / 空字符串 key /
+   非有限数字（`NaN` / `Infinity`）/ 抛错 getter 或 Proxy / 自定义实例缺字段。
+   只校验顶层 `typeof` 通常不够：数组是 `object`，字符串 `"5"` 参与 `>` 比较会隐式转换。
+2. **错误契约**：非法输入要么回落到文档化的兜底值，要么抛包内既定的业务错误
+   （`TypeError` / `RangeError` / `MapperError`）。不得把原生属性读取异常、`Object.assign`
+   空值异常等透给调用方。每个包的错误策略以该包 `AGENTS.md` 为准
+   （例如 `@vueboot/event` 约定静默兜底，不得改为抛错）。
+3. **类型签名与运行时一致**：新增 / 本次加固的入口，以及文档明确声明接受 `null` 的入口，
+   类型签名必须同步放宽（`input?: T | null`、`Partial<T>`），不得要求调用方 `as` 强转。
+   尚未对齐的既有入口应在对应 API 中如实标注当前签名，留待后续 minor 统一处理。
+   放宽函数参数类型时注意
+   参数逆变：直接改公共接口可能破坏自定义实现；优先新增更宽的同名类型 / 具体导出类型
+   （参考 `@vueboot/http` 的 `TokenSerializer` 接口保持 `string`，用
+   `typeof jsonTokenSerializer` 暴露更宽的调用签名）。
+4. **装配边界校验**：自定义 `axios` 实例、`Storage`、`EventManager`、`App` 等外部形状，
+   在装配 / 安装阶段校验必需方法；合并 `defaults.headers` 之类可能缺失的容器前先安全初始化。
+   形状守卫读取属性必须 `try/catch`，Proxy / 抛错 getter 按非法值处理。
+5. **数值归一化复用**：同一语义的数值（如 `maxTouchPoints`、超时、有效期）必须共用同一
+   归一化函数；禁止一处用 `Number.isFinite`、另一处依赖隐式转换导致结论矛盾。
+6. **JSDoc 最低要求**：公共导出至少写清 `@param`（类型、默认值、非法值行为）、`@returns`、
+   `@throws`（文档化错误类型）；常用入口给可运行 `@example`。注释与实际行为不一致时，
+   以源码为准同步修正，不得保留旧描述。
+7. **测试要求**：每条兜底 / 非法输入路径都要有测试；Proxy、抛错 getter、自定义实例缺字段
+   这类“形状异常”也要覆盖。模块级单例（session / UA / environment / active EventManager）
+   必须在 `finally` / `afterAll` 尽量还原，DOM stub 同期还原。模块内部没有公共 reset
+   入口，`--no-isolate` 不作为验收条件（见「测试」一节）。
+8. **文档同步**：公共签名、选项、事件、拦截器顺序变化 → 同包 `API.md`；
+   用户可见用法变化 → 同包 `README.md`；实现不变量 → 同包 `AGENTS.md`。
+   需要改签名或破坏行为才能修的问题，本次不擅自改：先用文档在 `API.md` 的「边界条件」
+   准确记录当前语义，留给后续 minor 版本处理。
+9. **版本标注**：API 文档新增 / 变更条目必须标注引入版本；patch 加固标注统一的补丁版本，
+   不得只写到旧版本导致读者误以为一直如此。
+
 ## 测试
 
 - 根目录执行 `pnpm test`；Vitest node 环境，无 jsdom。
 - 测试使用相对导入（`../index` / `../user-agent`），不要依赖 `@` 别名。
 - event 测试使用自定义渲染器；composables 的模块级单例需在 `finally` 还原。
 - 单例（session / UA / environment / active EventManager）在 `--no-isolate` 下会串用。
+  这些单例没有公共 reset 入口，`--no-isolate` **不是受支持的验收模式**；CI 与本地验收
+  一律使用默认的逐文件隔离。测试仍应在 `finally` / `afterAll` 尽量还原主题、DOM stub
+  与可写的全局状态，减少同文件内的污染。
 
 ```bash
 pnpm typecheck

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { nextTick } from "vue";
 
 import { createDomStub } from "./dom-stub";
 
@@ -21,7 +22,11 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
+  dom.restore();
+});
 
 /** 首次读取返回 0，之后走 dom-stub 原有 getter（保留 getInnerWidthReads 计数） */
 function makeWidthUnavailableWhenRuntimeCreated(): void {

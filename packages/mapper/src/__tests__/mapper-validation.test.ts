@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Mapper, MapperError, MapperQuery, Schema } from "../index";
+import type { Field } from "../index";
 
 describe("MapperQuery source 任意值", () => {
   it("null / undefined / 原始值作为 source 时按不可达处理", () => {
@@ -305,5 +306,182 @@ describe("MapperError 构造入参兜底", () => {
       { path: "a", message: "b" },
     ]);
     expect(error.message).toBe(": ; a: b");
+  });
+
+  it("issues 中的非法条目被归一化为空字符串字段", () => {
+    const error = new MapperError(undefined, [
+      null as never,
+      { path: 1, message: 2 } as never,
+      { path: "a", message: "b" },
+    ]);
+    expect(error.issues).toEqual([
+      { path: "", message: "" },
+      { path: "", message: "" },
+      { path: "a", message: "b" },
+    ]);
+    expect(error.message).toBe(": ; : ; a: b");
+  });
+});
+
+describe("options 属性读取抛错时按缺省处理", () => {
+  it("Proxy options 不穿透到 trim / coerce 等读取", () => {
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() => Mapper.string("x", options as never)).not.toThrow();
+    expect(() => Mapper.int(1, options as never)).not.toThrow();
+    expect(() =>
+      MapperQuery({ v: "a" }).keys("v").string("", options as never),
+    ).not.toThrow();
+    expect(() =>
+      Mapper.define({ id: Mapper.int() }).parse({}, options as never),
+    ).not.toThrow();
+  });
+
+  it("自有可枚举 getter 抛错时按缺省选项处理", () => {
+    const options = {
+      get trim(): never {
+        throw new Error("trim getter boom");
+      },
+    };
+
+    expect(() => Mapper.string("x", options as never)).not.toThrow();
+    expect(
+      Mapper.define({
+        s: Mapper.string("", options as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: "a" });
+  });
+
+  it("保留继承的选项，且 __proto__ 自有键不污染副本", () => {
+    const inherited = Object.create({ trim: false });
+    expect(
+      Mapper.define({
+        s: Mapper.string("", inherited as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: " a " });
+
+    const polluted = JSON.parse('{"__proto__":{"trim":false}}');
+    expect(
+      Mapper.define({
+        s: Mapper.string("", polluted as never),
+      }).parse({ s: " a " }),
+    ).toEqual({ s: "a" });
+  });
+});
+
+describe("options 为数组时显式拒绝", () => {
+  it("链式终结器 / 字段构造器 / Schema.parse 抛 TypeError", () => {
+    expect(() =>
+      MapperQuery({ v: "x" }).keys("v").string("", [] as never),
+    ).toThrow(TypeError);
+    expect(() => Mapper.string("", [] as never)).toThrow(TypeError);
+    expect(() => Mapper.int(0, [] as never)).toThrow(TypeError);
+    expect(() => Mapper.bool(false, [] as never)).toThrow(TypeError);
+    const schema = Mapper.define({ id: Mapper.int() });
+    expect(() => schema.parse({}, [] as never)).toThrow(TypeError);
+  });
+});
+
+describe("Field.default 运行时归一化", () => {
+  it("基础类型字段的非法默认值回退零值", () => {
+    const shape = Mapper.define({
+      s: Mapper.string().default(null as never),
+      i: Mapper.int().default("x" as never),
+      f: Mapper.float().default(Number.NaN as never),
+      b: Mapper.bool().default(1 as never),
+      a: Mapper.array().default("x" as never),
+      r: Mapper.record().default([] as never),
+    });
+    expect(shape.parse({})).toEqual({
+      s: "",
+      i: 0,
+      f: 0,
+      b: false,
+      a: [],
+      r: {},
+    });
+  });
+
+  it("oneOf 字段的默认值必须在白名单内", () => {
+    expect(() =>
+      Mapper.oneOf(["a", "b"] as const, "a").default("c" as never),
+    ).toThrow(TypeError);
+    expect(
+      Mapper.define({
+        v: Mapper.oneOf(["a", "b"] as const, "a").default("b"),
+      }).parse({}),
+    ).toEqual({ v: "b" });
+  });
+
+  it("map 之后的 default 不再做基础类型归一化", () => {
+    expect(
+      Mapper.define({
+        v: Mapper.string().map((value) => value.length).default(0),
+      }).parse({}),
+    ).toEqual({ v: 0 });
+  });
+});
+
+describe("array / record 显式 null 入参", () => {
+  it("null 与省略等价，且类型允许直接传入", () => {
+    const list: Field<unknown[]> = Mapper.array(null);
+    const object: Field<Record<string, unknown>> = Mapper.record(null);
+    const shape = Mapper.define({ list, object });
+    expect(shape.parse({})).toEqual({ list: [], object: {} });
+  });
+});
+
+describe("raw 默认值当前语义（暂缓项）", () => {
+  it("显式 null 默认值原样返回", () => {
+    expect(MapperQuery({}).keys("missing").raw(null)).toBeNull();
+    expect(
+      Mapper.define({ v: Mapper.raw<number>().default(null as never) }).parse({}),
+    ).toEqual({ v: null });
+  });
+});
+
+describe("oneOf 空白名单", () => {
+  it("链式与声明式均因默认值不在白名单内抛 TypeError", () => {
+    expect(() => Mapper.oneOf([] as never, "a" as never)).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({}).keys("v").oneOf([] as never, "a" as never),
+    ).toThrow(TypeError);
+  });
+});
+
+describe("空字段表与特殊源", () => {
+  it("空字段表在对象源上返回空对象", () => {
+    expect(Mapper.define({}).parse({})).toEqual({});
+  });
+
+  it("空字段表在非对象源上仍聚合顶层错误", () => {
+    expect(() => Mapper.define({}).parse([])).toThrow(MapperError);
+  });
+
+  it("嵌套 record 源类型不符时按字段兜底或报错", () => {
+    expect(
+      Mapper.define({ r: Mapper.record({ x: Mapper.int() }) }).parse({ r: [] }),
+    ).toEqual({ r: {} });
+    expect(() =>
+      Mapper.define({
+        r: Mapper.record({ x: Mapper.int() }).required(),
+      }).parse({ r: [] }),
+    ).toThrow(MapperError);
+  });
+
+  it("Symbol 键不属于字段表，解析时被忽略", () => {
+    const symbol = Symbol("s");
+    const shape = Mapper.define({
+      a: Mapper.string("A"),
+      [symbol]: Mapper.string("S"),
+    } as never);
+    expect(shape.parse({})).toEqual({ a: "A" });
   });
 });

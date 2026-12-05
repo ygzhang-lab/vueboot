@@ -13,6 +13,7 @@
 | 入口                                  | 返回                             | 作用                                                   |
 | ------------------------------------- | -------------------------------- | ------------------------------------------------------ |
 | `useEnvironment()`                    | `EnvironmentState`               | 主题模式、横竖屏、视口宽高                             |
+| `setupEnvironment(options)`           | `void`                           | 首次初始化前配置主题 key 与第三方亮 / 暗 class         |
 | `useUserAgent()`                      | `UserAgentState`                 | 系统、设备形态、浏览器、内核、App 容器                 |
 | `ComposablesPlugin`                   | —                                | `app.use()` 安装，提供 `$env` 与三个工具方法           |
 | `useColorMode()`                      | `WritableComputedRef<ColorMode>` | 可写主题模式 ref（持久化 + 同步 `.light` / `.dark`）   |
@@ -20,6 +21,8 @@
 | `useEventListener()`                  | `() => void`                     | 可停止的事件监听，返回幂等 `stop()`                    |
 | `@vueboot/composables/environment`    | `EnvironmentState`               | 窄入口：只含 `useEnvironment()` / `setupEnvironment()` |
 | `@vueboot/composables/use-user-agent` | `UserAgentState`                 | 窄入口：只含 `useUserAgent()`                          |
+| `@vueboot/composables/user-agent`     | —                                | 纯函数：`parseUserAgent` / 能力探查 / 版本工具         |
+| `@vueboot/composables/orientation`    | —                                | 纯函数：`resolveOrientation`                           |
 
 ## 安装
 
@@ -33,7 +36,7 @@ pnpm add @vueboot/composables vue
 `matchMedia` 监听，打包器可以按导出摇树。这些初始化推迟到首次调用 `useEnvironment()` /
 `setupEnvironment()` / `useUserAgent()` 时才开始。
 
-需要显式窄入口时用两个子路径，语义与主入口完全一致：
+需要显式窄入口时用子路径，语义与主入口完全一致（`environment` / `use-user-agent` 之外还有纯函数入口 `user-agent` / `orientation`）：
 
 ```ts
 import { useEnvironment } from "@vueboot/composables/environment";
@@ -77,6 +80,7 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 import { createApp } from "vue";
 import { ComposablesPlugin } from "@vueboot/composables";
 
+// App 为你的根组件
 const app = createApp(App);
 app.use(ComposablesPlugin, {
   storageKey: "my-app-color-mode",
@@ -127,7 +131,7 @@ export default defineComponent({
 ## FAQ
 
 **传 `null` 或错误类型会抛错吗？**
-自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。
+自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。
 
 **a) 如何自定义主题持久化 key 和 Vant 等框架的亮 / 暗 class？**
 
@@ -172,7 +176,10 @@ app.mount("#app");
 ```ts
 import { parseUserAgent } from "@vueboot/composables/user-agent";
 
-const ua = parseUserAgent({ userAgent: req.headers["user-agent"] ?? "" });
+const rawHeader = req.headers["user-agent"];
+const ua = parseUserAgent({
+  userAgent: Array.isArray(rawHeader) ? rawHeader[0] ?? "" : rawHeader ?? "",
+});
 ```
 
 方向判断同理：`import { resolveOrientation } from "@vueboot/composables/orientation"`，
@@ -225,7 +232,7 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.82% | 93.54% | 98.47% | 97.96% |
+| 96.73% | 93.68% | 98.55% | 98.19% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

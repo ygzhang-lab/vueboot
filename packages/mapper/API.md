@@ -11,7 +11,8 @@
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
 除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
-`0.4.1` 新增的链式 `required()` 与终结器 `map` 选项在对应位置单独标注。
+`0.4.1` 新增的链式 `required()` 与终结器 `map` 选项、`0.5.0` 的入参兜底、
+`0.6.1` 的 `.default()` 归一化与 `options` 数组拒绝在对应位置单独标注。
 
 ## 两套入口
 
@@ -178,12 +179,17 @@ MapperQuery(api)
 
 ## Mapper 字段构造器
 
-签名与链式终结器一致：`Mapper.xxx(defaultVal?, options?)`。
+基础类型构造器与链式终结器签名一致：`Mapper.xxx(defaultVal?, options?)`；
+`array` / `record` / `oneOf` 按各自语义定义参数，不套用该顺序。
 
 自 `0.5.0` 起，`options` 为 `null` / 非对象按省略处理；`defaultVal` 类型不符时回退零值
 （`string` → `""`、`int` / `float` → 有限数字或 `0`、`bool` → `false`、
 `array` → `[]`、`record` → `{}`），合法值与引用保持不变。`oneOf` 的 `allowed`
 必须是数组且元素只能是 `string` / `number`，否则抛 `TypeError`。
+
+自 `0.6.1` 起，`options` 传数组抛 `TypeError`（数组不是选项对象）；`options` 属性读取抛错
+（Proxy / 抛错 getter）时按未传选项处理；`.default(v)` 与构造器的 `defaultVal` 使用同一套
+归一化规则。
 
 ```ts
 class Mapper {
@@ -209,8 +215,10 @@ class Mapper {
     options?: MapperBoolOptions,
   ): Field<boolean>; // 默认 false
   static array<T>(item: Field<T>): Field<T[]>; // 默认 []
+  static array(item: null): Field<unknown[]>; // null 等价于省略（0.6.1）
   static array(): Field<unknown[]>; // 默认 []
   static record<S extends FieldMap>(fields: S): Field<ShapeOutput<S>>; // 默认 {}
+  static record(fields: null): Field<Record<string, unknown>>; // null 等价于省略（0.6.1）
   static record(): Field<Record<string, unknown>>; // 默认 {}
   static oneOf<T extends string | number>(
     allowed: readonly T[],
@@ -222,8 +230,8 @@ class Mapper {
 
 以上构造器自 `0.3.0` 起提供。
 
-- `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item` 时只校验是数组。
-- `record(fields)`：按字段表递归解析；不传字段表时只校验是普通对象。
+- `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item`（或传 `null`）时只校验是数组。
+- `record(fields)`：按字段表递归解析；不传字段表（或传 `null`）时只校验是普通对象。
 - `oneOf` 的 `defaultVal` 不在 `allowed` 内时，构造阶段直接抛 `TypeError`。
 - `array()` / `record()` 的缺失兜底 `[]` / `{}` 是构造时原值，**不会**再用元素字段 / 字段表二次解析。
 
@@ -246,10 +254,13 @@ interface Field<T> {
 | `.keys(...)`  | 追加候选；声明后**不再**包含字段名；多次调用累积              | 0.3.0 |
 | `.required()` | 所有候选缺失或类型不符时记录一条 issue；不中断执行            | 0.3.0 |
 | `.optional()` | 缺失时结果为 `undefined`（键存在），类型变为 `T \| undefined` | 0.3.0 |
-| `.default(v)` | 缺失时用 `v`，等价于构造器的 `defaultVal`                     | 0.3.0 |
+| `.default(v)` | 缺失时用 `v`，等价于构造器的 `defaultVal`；按同一规则归一化    | 0.3.0 / 0.6.1 |
 | `.map(fn)`    | 追加转换函数，按声明顺序在 core 解析后执行；输出类型变为 `U`  | 0.3.0 |
 
 - `required` / `optional` / `default` 互斥，**最后一个生效**；所有修饰器返回新实例。
+- 自 `0.6.1` 起，`.default(v)` 使用构造器同款归一化：`string` / 数字 / `bool` /
+  `array` / `record` 的非法值回退零值；`oneOf` 的默认值不在白名单内时抛 `TypeError`。
+  `.map()` 改变输出域后会清除归一化器，之后的 `.default(v)` 按新输出类型原样接受。
 - `map` 会立即对**当时的**默认值执行一次，之后 `.default(v)` 传入的是当前输出域的值，不会再被 transforms 处理。
 - `Field` 是**类型导出**（`import type { Field }`）；运行时用 `Mapper.xxx()` 构造。
 
@@ -334,6 +345,8 @@ const entity = card.parse(raw, { api: "card/list" });
 
 `new MapperError(api, issues)` 自 `0.5.0` 起对脏入参归一：`issues` 非数组按 `[]`、
 `api` 非字符串按 `undefined`；条目含 `null` 时也能安全格式化。
+自 `0.6.1` 起，`issues` 中的每个条目都会归一化为 `{ path: string, message: string }`，
+非对象条目或非字符串字段变为空串，`issues` 的类型与运行时一致。
 
 ```ts
 class MapperError extends Error {
@@ -390,7 +403,7 @@ import {
 } from "@vueboot/mapper";
 ```
 
-上述类型与常量均自 `0.3.0` 起导出。
+除表格中单独标注的版本外，上述类型与常量均自 `0.3.0` 起导出；`MapperMap*` 自 `0.4.1` 起导出。
 
 | 类型                                                                | 含义                                                                                | 版本  |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----- |
@@ -404,6 +417,22 @@ import {
 | `MapperMapFn` / `MapperMap` / `MapperMapOption`                     | 单个转换函数 / 函数或函数数组 / 终结器 `map` 选项                                   | 0.4.1 |
 
 > 构建产物 `dist/index.d.ts` 里还能看到 `arrayCore` / `recordCore`：它们属于 `schema.ts` 的内部实现，被 `export *` 带出，不是公共 API，不要在业务代码中 import 或依赖其签名。
+
+## 边界条件
+
+以下行为在 `0.6.1` 中保持现状并在文档中明确；需要调整签名或公共契约，留待后续 minor 版本处理。
+
+- **`raw(defaultVal)` 的 `null`**：`defaultVal` 显式传 `null` 时，字段缺失会原样返回 `null`；
+  契约中的「`null` 视为缺失」只作用于数据源取值，不改变兜底值。要表达“无默认值”请省略参数。
+- **`Field.map` 立即对默认值求值**：`.map(fn)` 追加转换时，会立即对**当时的**默认值执行一次，
+  因此转换函数不应有副作用；`.default(v)` 之后传入的是当前输出域的值，不再过 transforms。
+- **`arrayCore` / `recordCore` 出现在类型产物中**：它们是 `schema.ts` 的内部实现，被 `export *`
+  带出，不属于公共 API；不要从业务代码 import 或依赖其签名。
+- **`options` 必须是对象**：`null` / 原始值按省略处理；数组不是选项对象，自 `0.6.1` 起抛 `TypeError`。
+- **Symbol 键字段**：字段表按 `Object.keys()` 遍历，Symbol 键不属于 JSON 结构，解析时被忽略。
+- **`oneOf().optional().default(undefined)`**：类型层允许（`T | undefined`），但 `oneOf` 的
+  归一化器仍要求默认值在白名单内，运行时会抛 `TypeError`。`oneOf` 字段不要用 `undefined`
+  作为 `optional()` 之后的默认值。
 
 ## 原型安全与不可变性
 

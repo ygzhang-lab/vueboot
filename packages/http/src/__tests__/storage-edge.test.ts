@@ -460,4 +460,26 @@ describe("jsonTokenSerializer 入参边界", () => {
   it("deserialize 合法 JSON 字符串正常解析", () => {
     expect(jsonTokenSerializer.deserialize('{"a":1}')).toEqual({ a: 1 });
   });
+
+  it("deserialize 的参数类型放宽为 unknown", () => {
+    const raw: unknown = "not-json";
+    expect(() => jsonTokenSerializer.deserialize(raw)).toThrow(SyntaxError);
+  });
+
+  it("serialize 始终返回 string，无法序列化的值抛 TypeError", () => {
+    expect(jsonTokenSerializer.serialize({ a: 1 } as never)).toBe('{"a":1}');
+
+    expect(() => jsonTokenSerializer.serialize(undefined as never)).toThrow(
+      TypeError,
+    );
+    expect(() => jsonTokenSerializer.serialize((() => 1) as never)).toThrow(
+      TypeError,
+    );
+
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(() => jsonTokenSerializer.serialize(circular as never)).toThrow(
+      TypeError,
+    );
+  });
 });

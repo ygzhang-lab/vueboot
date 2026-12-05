@@ -20,7 +20,11 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
+  dom.restore();
+});
 
 describe("useEnvironment 的响应式更新时机", () => {
   it("resize 后 width/height/isPortrait 自动更新", async () => {

@@ -70,7 +70,7 @@ function readStoredRawValue(storageKey: string): string | null | undefined {
 /**
  * 初始化失败时清掉本次写入的默认值。
  *
- * `useStorage` 的 `writeDefaults` 会在读取阶段把 `initialValue` 写回存储，
+ * `useColorMode` 的 read-time writeDefaults 会在读取阶段把 `initialValue` 写回存储，
  * 初始化若随后失败，这条记录就是残留（下次用自定义 storageKey 重试时尤其脏）。
  * 只删「初始化前不存在、失败后存在」的 key；初始化前已有值或状态未知时一律不动。
  */
@@ -357,16 +357,45 @@ function applyEnvironment(): void {
   }
 }
 
-function ensureEnvironment(options?: EnvironmentOptions): void {
+function ensureEnvironment(options?: EnvironmentOptions | null): void {
   if (initialized) return;
 
+  // JS 调用方可能传 null / 非对象 / 字段类型错误：按缺省配置处理。
+  // class 名本身仍原样交给 classList.toggle，这里只过滤非字符串 / 空值。
+  let opts: EnvironmentOptions = {};
+  try {
+    if (
+      options !== null &&
+      options !== undefined &&
+      typeof options === "object" &&
+      !Array.isArray(options)
+    ) {
+      opts = {
+        storageKey: options.storageKey,
+        darkClass: options.darkClass,
+        lightClass: options.lightClass,
+      };
+    }
+  } catch {
+    // Proxy / 抛错 getter：按缺省配置处理
+    opts = {};
+  }
   const rt = getRuntime();
-  const storageKey = options?.storageKey ?? DEFAULT_STORAGE_KEY;
-  // useStorage 的 writeDefaults 在读取阶段就会写入 initialValue，
+  const storageKey =
+    typeof opts.storageKey === "string" && opts.storageKey
+      ? opts.storageKey
+      : DEFAULT_STORAGE_KEY;
+  // useColorMode 的 read-time writeDefaults 在读取阶段就会写入 initialValue，
   // 初始化一旦失败这条记录会留在 storage 里，先记下原始值以便回滚时还原。
   const storedBeforeInit = readStoredRawValue(storageKey);
-  darkThemeClass = options?.darkClass || undefined;
-  lightThemeClass = options?.lightClass || undefined;
+  darkThemeClass =
+    typeof opts.darkClass === "string" && opts.darkClass
+      ? opts.darkClass
+      : undefined;
+  lightThemeClass =
+    typeof opts.lightClass === "string" && opts.lightClass
+      ? opts.lightClass
+      : undefined;
 
   // 运行时创建时读到的视口可能已经过期（预渲染、隐藏容器、首帧 0），
   // 首次初始化补读一次，避免 width / height 一直停在旧值直到下一次 resize。
@@ -448,6 +477,10 @@ function warnIgnoredOptions(): void {
  * 通过 `lightClass` / `darkClass` 配置；两者都只接受单个 class 名
  * （不带 `.`，不含空格 / 逗号等字符）。
  *
+ * @param options 首次初始化配置；`null` / 非对象按默认配置处理，
+ *   非字符串 / 空的 key 与 class 名被忽略
+ * @returns 无返回值；重复调用不会重新配置
+ *
  * @example
  * setupEnvironment({
  *   storageKey: "my-app-color-mode",
@@ -455,7 +488,9 @@ function warnIgnoredOptions(): void {
  *   darkClass: "van-theme-dark",
  * });
  */
-export function setupEnvironment(options?: EnvironmentOptions): void {
+export function setupEnvironment(
+  options?: EnvironmentOptions | null,
+): void {
   if (initialized) {
     if (options) warnIgnoredOptions();
     return;
@@ -531,6 +566,8 @@ let state: EnvironmentState | undefined;
  *
  * 主题配置（storageKey / darkClass）请使用 `setupEnvironment(options)`，
  * 且必须在首次调用前执行。
+ *
+ * @returns 模块级只读环境状态单例（多次调用返回同一对象）
  */
 export function useEnvironment(): EnvironmentState {
   ensureEnvironment();

@@ -590,6 +590,8 @@ function toVersionSegments(version: VersionInput): number[] {
 /**
  * 比较两个版本号（按 `.` / `_` / `-` / `+` 分段做数值比较，缺位按 0 处理）。
  *
+ * @param a 左版本（字符串 / 数字 / null / undefined）
+ * @param b 右版本（字符串 / 数字 / null / undefined）
  * @returns a > b 返回 1，相等返回 0，a < b 返回 -1；`null` / `undefined` / 空串视为 0
  *
  * 注意：分段只做数值比较，不实现 SemVer 的预发布语义，
@@ -616,6 +618,9 @@ export function compareVersion(a: VersionInput, b: VersionInput): number {
  *
  * `compareVersion` 把未知版本当作 0，直接用它做特性门控会得到"未知即不支持"的结论；
  * 需要区分"低版本"与"拿不到版本"时先用这个函数判断。
+ *
+ * @param version 版本值；非法类型按未知处理
+ * @returns 能解析出至少一段数字时为 `true`
  */
 export function isVersionKnown(version: VersionInput): boolean {
   const text = toVersionText(version);
@@ -627,7 +632,13 @@ export function isVersionKnown(version: VersionInput): boolean {
     .some((segment) => Number.isFinite(Number.parseInt(segment, 10)));
 }
 
-/** 版本号是否不低于目标版本，例如 `isVersionAtLeast(osVersion, "16.4")` */
+/**
+ * 版本号是否不低于目标版本，例如 `isVersionAtLeast(osVersion, "16.4")`。
+ *
+ * @param version 待判断版本
+ * @param target 目标版本
+ * @returns `version >= target` 时为 `true`
+ */
 export function isVersionAtLeast(
   version: VersionInput,
   target: VersionInput,
@@ -653,9 +664,15 @@ function resolveAndroidVersion(
   hints: UserAgentClientHints | undefined,
 ): string | null {
   if (!hints || typeof hints !== "object") return null;
-  const platformVersion = hints.platformVersion;
+  let platformVersion: unknown;
+  let platform: unknown;
+  try {
+    platformVersion = hints.platformVersion;
+    platform = hints.platform;
+  } catch {
+    return null;
+  }
   if (typeof platformVersion !== "string" || !platformVersion) return null;
-  const platform = hints.platform;
   if (platform !== undefined) {
     // 平台字段存在但不是字符串：按非 Android 处理，不把未知平台当 Android
     if (typeof platform !== "string" || !/^Android$/i.test(platform)) {
@@ -792,15 +809,64 @@ function toFiniteNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+/** 安全读取能力字段：Proxy / 抛错 getter 一律按不可用处理 */
+function safeMaxTouchPoints(navigatorRef: unknown): number {
+  try {
+    return toFiniteNumber(
+      (navigatorRef as Navigator | null | undefined)?.maxTouchPoints,
+    );
+  } catch {
+    return 0;
+  }
+}
+
+/** `"standalone" in navigator`，navigator 为 null / 抛错时按 false */
+function hasIOSStandalone(navigatorRef: unknown): boolean {
+  if (navigatorRef === null || navigatorRef === undefined) return false;
+  try {
+    return typeof navigatorRef === "object" && "standalone" in navigatorRef;
+  } catch {
+    return false;
+  }
+}
+
+/** 屏幕短边：读取失败按 0（不可用） */
+function readScreenShortSide(windowRef: unknown): number {
+  try {
+    const screenRef = (windowRef as Window | null | undefined)?.screen;
+    const width = toFiniteNumber(screenRef?.width);
+    const height = toFiniteNumber(screenRef?.height);
+    return width > 0 && height > 0 ? Math.min(width, height) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 微信 JSBridge 探测：window 为 null / 抛错时按 false */
+function hasWeixinBridge(windowRef: unknown): boolean {
+  if (windowRef === null || typeof windowRef !== "object") return false;
+  try {
+    return (
+      "WeixinJSBridge" in windowRef || "__wxjs_environment" in windowRef
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * JS 能力检查触屏：maxTouchPoints → ontouchstart → (pointer: coarse)。
  * 桌面触屏设备同样会返回 true；SSR 环境返回 false。
  *
  * 这是"有没有触屏"的能力查询，不要拿它判断是不是 iPad（见 `parseUserAgent`）。
+ *
+ * @returns 有触屏能力时为 `true`；SSR / 读取异常时为 `false`
  */
 export function detectTouchSupport(): boolean {
   const navigatorRef = typeof navigator === "undefined" ? undefined : navigator;
-  if ((navigatorRef?.maxTouchPoints ?? 0) > 0) return true;
+  // 与 detectDeviceCapabilities 共用归一化：字符串 / NaN / Infinity 都按 0，
+  // 避免 `"5" > 0` 这类隐式转换把非数字误判为有触屏；getter 抛错同样按 0。
+  if (safeMaxTouchPoints(navigatorRef) > 0) return true;
   if (typeof window === "undefined") return false;
   try {
     if ("ontouchstart" in window) return true;
@@ -820,6 +886,8 @@ export function detectTouchSupport(): boolean {
  * - `maxTouchPoints` / `navigator.standalone`：区分 iPadOS 桌面版 UA 与真 Mac
  * - 屏幕短边：UA 缺 `Mobile` 段时区分手机和平板
  * - 微信 JSBridge：UA 被改写 / 精简时仍能识别微信容器
+ *
+ * @returns 归一化后的能力探查结果；非数字 / 非布尔值按安全默认值处理
  */
 export function detectDeviceCapabilities(): DeviceCapabilities {
   const navigatorRef = (
@@ -832,19 +900,12 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
           WeixinJSBridge?: unknown;
           __wxjs_environment?: unknown;
         });
-  const screenRef = windowRef?.screen;
-  const width = toFiniteNumber(screenRef?.width);
-  const height = toFiniteNumber(screenRef?.height);
-
   return {
-    maxTouchPoints: toFiniteNumber(navigatorRef?.maxTouchPoints),
+    maxTouchPoints: safeMaxTouchPoints(navigatorRef),
     touch: detectTouchSupport(),
-    hasIOSStandalone:
-      navigatorRef !== undefined && "standalone" in navigatorRef,
-    screenShortSide: width > 0 && height > 0 ? Math.min(width, height) : 0,
-    hasWeixinBridge:
-      windowRef !== undefined &&
-      ("WeixinJSBridge" in windowRef || "__wxjs_environment" in windowRef),
+    hasIOSStandalone: hasIOSStandalone(navigatorRef),
+    screenShortSide: readScreenShortSide(windowRef),
+    hasWeixinBridge: hasWeixinBridge(windowRef),
   };
 }
 
@@ -860,16 +921,20 @@ interface NavigatorUADataLike {
  *
  * Chromium 110 起 UA 里的 Android 版本被冻结成 "10"，
  * 真实版本要走 `getHighEntropyValues(["platformVersion"])`；拿不到时返回 null。
+ *
+ * @returns Android 主版本（如 `"14"`）；非 Chromium / 非 Android / 失败时为 `null`
  */
 export async function readAndroidVersionFromClientHints(): Promise<
   string | null
 > {
-  const navigatorRef = (
-    typeof navigator === "undefined" ? undefined : navigator
-  ) as (Navigator & { userAgentData?: NavigatorUADataLike }) | undefined;
-  const data = navigatorRef?.userAgentData;
-  if (!data?.getHighEntropyValues) return null;
   try {
+    const navigatorRef = (
+      typeof navigator === "undefined" ? undefined : navigator
+    ) as (Navigator & { userAgentData?: NavigatorUADataLike }) | undefined;
+    // navigator / userAgentData 的 getter 可能抛错，读取也必须在 try 内，
+    // 否则 `void applyOsVersionHints(...)` 会产生未处理的 Promise rejection。
+    const data = navigatorRef?.userAgentData;
+    if (!data?.getHighEntropyValues) return null;
     const values = await data.getHighEntropyValues(["platformVersion"]);
     return resolveAndroidVersion({
       platform: data.platform,
@@ -899,12 +964,37 @@ export async function readAndroidVersionFromClientHints(): Promise<
  *   三者全为 false（不把未知当桌面）。
  * - isTouch 只做能力检查，不用 UA 猜测。
  * - `parseUserAgent` 不读 navigator / window 之外的任何环境信息，同一份输入永远得到同一份结果。
+ *
+ * @param input UA 与辅助能力信息；`null` / `undefined` / 省略时返回空快照
+ * @returns 完整 UA 快照；空 UA 时平台 / 形态 / 浏览器保持 unknown
+ *
+ * @example
+ * ```ts
+ * const ua = parseUserAgent({ userAgent: navigator.userAgent });
+ * ua.isWeChat; // boolean
+ * ```
  */
-export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
+export function parseUserAgent(
+  input?: UserAgentInput | null,
+): UserAgentSnapshot {
   // JS 调用方可能传 null / 非对象 / 字段类型错误：只读白名单字段并按「未知」处理，
-  // 不能让 UA 解析因为错误入参抛出 TypeError。
-  const source: Partial<UserAgentInput> =
-    input !== null && typeof input === "object" ? input : {};
+  // 不能让 UA 解析因为错误入参抛出 TypeError。Proxy / 抛错 getter 在拷贝时消化。
+  let source: Partial<UserAgentInput> = {};
+  try {
+    if (input !== null && input !== undefined && typeof input === "object") {
+      source = {
+        userAgent: input.userAgent,
+        maxTouchPoints: input.maxTouchPoints,
+        touch: input.touch,
+        hasIOSStandalone: input.hasIOSStandalone,
+        screenShortSide: input.screenShortSide,
+        hasWeixinBridge: input.hasWeixinBridge,
+        clientHints: input.clientHints,
+      };
+    }
+  } catch {
+    source = {};
+  }
   const ua = typeof source.userAgent === "string" ? source.userAgent : "";
   const maxTouchPoints = toFiniteNumber(source.maxTouchPoints);
   // touch 只认布尔值；字符串 / 数字等错误类型回落到 maxTouchPoints 推断，避免泄漏非布尔值
@@ -1128,6 +1218,9 @@ export function parseUserAgent(input: UserAgentInput): UserAgentSnapshot {
  * `Node.js/22` 当成桌面浏览器，导致 SSR 首屏误判。这里要求真正的浏览器环境
  * （`window` + `document` 同时存在）；服务端需要解析请求头时请显式调用
  * `parseUserAgent({ userAgent: req.headers["user-agent"] })`。
+ *
+ * @returns 当前浏览器快照；SSR / 非浏览器环境或 UA 读取失败时按空 UA 处理，
+ *   能力探查结果（如 `isTouch` / `isWeChat`）仍会保留
  */
 export function readUserAgentSnapshot(): UserAgentSnapshot {
   if (
@@ -1138,8 +1231,17 @@ export function readUserAgentSnapshot(): UserAgentSnapshot {
     return { ...EMPTY_SNAPSHOT };
   }
   const capabilities = detectDeviceCapabilities();
+  // 受限 WebView / 被改写的 navigator 上，userAgent getter 可能抛错；
+  // 读取失败按空 UA 处理，能力探查结果仍然保留。
+  let userAgent = "";
+  try {
+    const raw: unknown = navigator.userAgent;
+    userAgent = typeof raw === "string" ? raw : "";
+  } catch {
+    userAgent = "";
+  }
   return parseUserAgent({
-    userAgent: navigator.userAgent ?? "",
+    userAgent,
     maxTouchPoints: capabilities.maxTouchPoints,
     touch: capabilities.touch,
     hasIOSStandalone: capabilities.hasIOSStandalone,

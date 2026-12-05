@@ -376,6 +376,184 @@ describe("EventPlugin.install 入参兜底", () => {
   });
 });
 
+describe("异常安全的形状守卫", () => {
+  it("setActiveEventManager 遇到抛错 getter 的 manager 时静默忽略", () => {
+    const original = getActiveEventManager();
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("getter boom");
+        },
+      },
+    );
+
+    expect(() => setActiveEventManager(hostile as any)).not.toThrow();
+    expect(getActiveEventManager()).toBe(original);
+  });
+
+  it("logger 的 error getter 抛错时被忽略并回落 console.error", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logger = {
+      get error(): never {
+        throw new Error("getter boom");
+      },
+    };
+    const manager = createEventManager({ logger: logger as any });
+
+    manager.on("demo", () => {
+      throw new Error("handler boom");
+    });
+
+    expect(() => manager.emit("demo")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("EventPlugin.install 读取 app 属性抛错时跳过安装并告警", () => {
+    const app = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("getter boom");
+        },
+      },
+    );
+
+    expect(() => EventPlugin.install(app as any)).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("app 参数无效"),
+    );
+  });
+
+  it("app._instance 读取抛错时按未挂载处理", () => {
+    const app = {
+      provide: () => {},
+      config: { globalProperties: {} },
+      get _instance(): never {
+        throw new Error("_instance getter boom");
+      },
+    };
+
+    expect(() => EventPlugin.install(app as any)).not.toThrow();
+  });
+
+  it("options 读取抛错时按空选项安装", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      app.use(EventPlugin, options as any),
+    ).not.toThrow();
+    app.mount({});
+    app.unmount();
+  });
+
+  it("manager.setLogger getter 抛错时忽略 logger 选项", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+    };
+    Object.defineProperty(partial, "setLogger", {
+      get() {
+        throw new Error("setLogger getter boom");
+      },
+    });
+
+    expect(() =>
+      app.use(EventPlugin, {
+        manager: partial as any,
+        logger: { error: vi.fn() },
+        isolate: true,
+      }),
+    ).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("setLogger"),
+    );
+    app.mount({});
+    app.unmount();
+  });
+
+  it("manager 形状完整但缺少 setLogger 时忽略 logger 选项", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+    };
+
+    expect(() =>
+      app.use(EventPlugin, {
+        manager: partial as any,
+        logger: { error: vi.fn() },
+        isolate: true,
+      }),
+    ).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("setLogger"),
+    );
+    app.mount({});
+    app.unmount();
+  });
+});
+
+describe("once / off 的既有语义（回归固定）", () => {
+  it("同一 handler 多次 once 会注册多份，每次触发都执行", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+
+    manager.once("demo", handler);
+    manager.once("demo", handler);
+    expect(manager.listenerCount("demo")).toBe(2);
+
+    manager.emit("demo");
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
+
+  it("on 与 once 注册同一 handler 后，off(event, handler) 全部移除", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+
+    manager.on("demo", handler);
+    manager.once("demo", handler);
+    manager.off("demo", handler);
+
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
+
+  it("undefined 事件名的 clear / off 存在哨兵歧义（文档化限制）", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+    manager.on(undefined as any, handler);
+
+    // clear() / clear(undefined) 都清空全部，无法只清 undefined 键
+    manager.clear(undefined);
+    expect(manager.listenerCount(undefined as any)).toBe(0);
+
+    manager.on(undefined as any, handler);
+    // 传 handler 时可以定向 off undefined 键
+    manager.off(undefined as any, handler);
+    expect(manager.listenerCount(undefined as any)).toBe(0);
+  });
+});
+
 describe("warnDev 自身健壮性", () => {
   it("非字符串消息（symbol / 抛错 toString）不会抛错", () => {
     expect(() => warnDev(Symbol("hint") as any)).not.toThrow();

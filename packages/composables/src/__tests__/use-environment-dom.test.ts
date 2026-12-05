@@ -16,7 +16,12 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  // 模块级单例还原，避免 --no-isolate 下串用
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
+  dom.restore();
+});
 
 describe("useEnvironment 的 DOM 生命周期", () => {
   it("首次在组件 scope 内调用后，scope 停止不会冻结环境 watcher", async () => {

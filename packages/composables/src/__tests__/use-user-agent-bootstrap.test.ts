@@ -27,7 +27,11 @@ beforeAll(async () => {
   ({ useUserAgent } = await import("../useUserAgent"));
 });
 
-afterAll(() => dom.restore());
+afterAll(async () => {
+  dom.restore();
+  // 模块级快照单例还原为空快照，避免 --no-isolate 下串用
+  await useUserAgent().refreshUserAgent();
+});
 
 describe("useUserAgent 首次初始化（有 window）", () => {
   it("首次解析快照、异步补写 UA-CH，并通过 pageshow 重新解析", async () => {

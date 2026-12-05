@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { nextTick } from "vue";
 
 import { createDomStub } from "./dom-stub";
 
@@ -38,7 +39,9 @@ beforeAll(async () => {
   ({ useEnvironment } = await import("../useEnvironment"));
 });
 
-afterAll(() => {
+afterAll(async () => {
+  useEnvironment().setThemeMode("auto");
+  await nextTick();
   storage.getItem = originalGetItem;
   dom.restore();
 });

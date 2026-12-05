@@ -75,7 +75,11 @@ export const EVENT_MANAGER_KEY: InjectionKey<EventManager<any>> =
  */
 let activeManager: EventManager<any> | undefined
 
-/** 获取当前活跃 manager（懒初始化，未 install 也不会报错） */
+/**
+ * 获取当前活跃 manager（懒初始化，未 install 也不会报错）。
+ *
+ * @returns 活跃实例；指针被污染时自动重建
+ */
 export function getActiveEventManager(): EventManager<any> {
   // 正常路径下 activeManager 只由 setActiveEventManager 写入且已校验；
   // 这里再兜底一次，防止运行时被外部意外污染后 eventBus 调用点抛 TypeError。
@@ -89,6 +93,8 @@ export function getActiveEventManager(): EventManager<any> {
  * 手动设置活跃 manager（测试 / 多 app 主实例场景）。
  * 传入 null / 字符串 / 缺少 on、once、off、emit 的对象会被忽略，保持原活跃实例，
  * 避免后续 eventBus 门面调用因方法缺失抛 TypeError。
+ *
+ * @param manager 具备 on / once / off / emit 的 manager；非法值静默忽略
  */
 export function setActiveEventManager(manager: EventManager<any>): void {
   if (isEventManagerLike(manager)) activeManager = manager
@@ -117,6 +123,8 @@ export const eventBus = {
 /**
  * 组件内获取 manager：优先 inject（多 app 安全），回退活跃实例。
  * 必须在 setup 同步阶段调用，否则 inject 失效、自动清理失效。
+ *
+ * @returns 注入的合法 manager，或当前活跃 manager
  */
 export function useEventManager(): EventManager<any> {
   if (getCurrentInstance()) {
@@ -161,9 +169,10 @@ function resolveManager<T extends object>(
  * 一方卸载不会带走另一方的监听（`manager.on` 按引用去重，直接传原函数会有这个坑）。
  * 代价是 `manager.off(event, 原 handler)` 无法卸载 useEvent 注册的监听，请使用返回值。
  *
+ * @param event 事件名
+ * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数。
  * @param manager 可选，显式指定（测试 / 局部覆盖）；传入类型化 manager 时 handler 参数自动推导。
  *   `undefined` / `null` 走默认 inject / 活跃实例；其余非法值回退活跃实例并输出 dev 警告。
- * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数。
  * @returns 卸载函数，支持手动提前卸载
  */
 export function useEvent<
@@ -195,6 +204,11 @@ export function useEvent<
 /**
  * 同 useEvent，但只触发一次；同样是独立包装，多个使用方各自触发一次。
  * handler / manager 的非法入参兜底与 useEvent 一致。
+ *
+ * @param event 事件名
+ * @param handler 必须为函数；非法值不注册，返回幂等空卸载函数
+ * @param manager 可选，显式指定；非法值回退活跃实例并输出 dev 警告
+ * @returns 卸载函数，支持手动提前卸载
  */
 export function useEventOnce<
   T extends object = EventMap,

@@ -161,12 +161,31 @@ export function normalizeKeys(
 
 /**
  * 把可能为 `null` / `undefined` / 错误类型的选项归一化为可安全读取的对象。
- * 非对象（含原始值、函数）一律视为「未传选项」。
+ * 非对象（含原始值、函数）一律视为「未传选项」；数组不是选项对象，显式拒绝。
+ *
+ * @throws {TypeError} 传入数组
  */
 export function optionObject<T extends object>(value: unknown): Partial<T> {
-  return value !== null && typeof value === "object"
-    ? (value as Partial<T>)
-    : {};
+  if (Array.isArray(value)) {
+    throw new TypeError("[mapper] options 必须是普通对象");
+  }
+  if (value === null || typeof value !== "object") return {};
+  // 浅拷贝到无原型对象：Proxy / 抛错 getter 在读取阶段一次性消化，
+  // 后续 `opts.trim` / `opts.coerce` 不会再穿透。
+  // 用 null 原型 + 跳过危险键，避免 `__proto__` 自有键改写副本原型；
+  // 用 for...in 保留继承来的可枚举选项（既有语义）。
+  const result: Record<string, unknown> = Object.create(null);
+  try {
+    for (const key in value as Record<string, unknown>) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      result[key] = (value as Record<string, unknown>)[key];
+    }
+    return result as Partial<T>;
+  } catch {
+    return {};
+  }
 }
 
 /** 字符串集合选项：非数组（含 `null` / `undefined`）时回退默认集合 */

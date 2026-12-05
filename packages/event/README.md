@@ -113,12 +113,12 @@ const app = createSSRApp(App);
 app.use(EventPlugin, { manager: createEventManager(), isolate: true });
 ```
 
-注意：`isolate: true` 只注入、不改活跃实例，此时 `eventBus` 门面仍指向原 manager，隔离场景下不要使用门面。
+注意：`isolate: true` 只 provide、不改活跃实例，此时 `eventBus` 门面仍指向原 manager，隔离场景下不要使用门面。
 
 ## FAQ
 
 **传入非法 handler / manager 会怎样？**
-自 `0.5.0` 起，`on` / `once` 对非函数 handler 不注册并返回空卸载函数；`useEvent` / `useEventOnce` 的非法 manager 回退活跃实例；`EventPlugin.install` 对 `null` options、非 app、非法 manager 只告警并跳过或回退，不会因类型错误中断调用。详见 [API.md](./API.md#入参兜底)。
+自 `0.5.0` 起，`on` / `once` 对非函数 handler 不注册并返回空卸载函数；`useEvent` / `useEventOnce` 的非法 manager 回退活跃实例；`EventPlugin.install` 对 `null` options、非 app、非法 manager 只告警并跳过或回退，不会因类型错误中断调用。自 `0.6.1` 起，守卫对 Proxy / 抛错 getter 也异常安全；自定义 manager 形状缺少 `setLogger` 时，插件会忽略 `logger` 选项而不是抛错。详见 [API.md](./API.md#入参兜底)。
 
 **为什么必须在 `app.mount()` 之前安装插件？**
 
@@ -167,7 +167,7 @@ createApp(App).use(EventPlugin, { manager }).mount("#app");
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.93% | 96.87% | 100% | 99.39% |
+| 99.07% | 97.01% | 100% | 99.48% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

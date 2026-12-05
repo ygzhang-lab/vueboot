@@ -17,6 +17,7 @@ export type {
 export { toErrorText } from "./errors";
 export { jsonTokenSerializer } from "./storage";
 export type {
+  JsonTokenSerializer,
   RefreshTokenStrategy,
   SessionStorageOptions,
   TokenSerializer,

@@ -4,9 +4,9 @@
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
-基于 Axios 的状态化 HTTP 客户端，负责会话事件、状态、持久化与刷新管理；业务层只需责接口配置、刷新请求与 token 字段适配。依赖 `axios` 1.x，不依赖 Vue。
+基于 Axios 的状态化 HTTP 客户端，负责会话事件、状态、持久化与刷新管理；业务层只需负责接口配置、刷新请求与 token 字段适配。依赖 `axios` 1.x，不依赖 Vue。
 
-HTTP 包支持 JWT / JWT + API-KEY / API-KEY 三种方式工作进行工作。
+HTTP 包支持 JWT / JWT + API-KEY / API-KEY 三种认证方式。
 
 ## 安装
 
@@ -26,12 +26,12 @@ pnpm add @vueboot/http axios
 // src/api/http.ts
 import { createHttp } from "@vueboot/http";
 
-export const { http, refreshHttp, session, dispose } = createHttp({
+const client = createHttp({
   baseURL: "/api",
   timeout: 15_000,
   storage: { key: "app.auth", strategy: "same" }, // 默认：token 快照写入 localStorage；false = 纯内存
-  // 业务只提供「怎么换 token」，返回标准 AuthTokens（expiresIn / expiresAt 单位是秒）
-  refresh: async ({ refreshToken, signal }) => {
+  // refresh 回调拿到的 http 就是无认证的刷新实例，直接用它
+  refresh: async ({ http: refreshHttp, refreshToken, signal }) => {
     const { data } = await refreshHttp.post(
       "/auth/refresh",
       { refresh_token: refreshToken },
@@ -44,6 +44,8 @@ export const { http, refreshHttp, session, dispose } = createHttp({
     };
   },
 });
+
+export const { http, refreshHttp, session, dispose } = client;
 ```
 
 - `http` 带认证：自动注入 `Authorization`，响应按信封解包为 `data`。
@@ -78,7 +80,7 @@ bootstrap();
 
 `restore()` 的 `status` 只表示身份，刷新结果看 `refresh`；JWT 模式下路由守卫用 `isAuthenticated()`（`valid` / `expiring` / `unknown` 都算已登录）。返回值细节见 [API.md](./API.md)。
 
-**仅 API-KEY 项目怎么写路由判断**：API Key 只代表客户端身份，该模式下 `session.isAuthenticated()` 恒为 `false`，照抄上面的 JWT 写法会把所有受保护页面重定向到登录页。两种写法：
+**仅 API-KEY 项目怎么写路由判断**：API Key 只代表客户端身份。在只用 `createHttp`、不手动调用 `session.login` / `setTokens` 的前提下，该模式没有 token 写入，`session.isAuthenticated()` 恒为 `false`；照抄上面的 JWT 写法会把所有受保护页面重定向到登录页。两种写法：
 
 ```ts
 // 推荐：用业务自身的标志做守卫（Pinia store 里的登录态 / 后端下发的权限位）
@@ -219,8 +221,8 @@ export const { http } = createHttp({
 
 API Key 是**客户端身份**，不是用户会话，所以不存在「已登录 / 未登录」的状态迁移。
 
-- `createHttp` 返回的 `session` 仍是完整实例，但恒为 `anonymous`：`isAuthenticated()` 恒 `false`、`getSessionId()` 恒 `undefined`，8 个会话事件永不派发，因此**不能**用作路由守卫或登录失效跳转的依据。
-- 没有 token 写入，`localStorage` 里永远不会出现主 key（默认 `app.auth`）；写盘只发生在 `setTokens` / `clear`，而仅 API-KEY 从不走这两条路径。
+- `createHttp` 返回的 `session` 仍是完整实例。只要不手动调用 `session.login` / `setTokens`，它就保持 `anonymous`：`isAuthenticated()` 为 `false`、`getSessionId()` 为 `undefined`，8 个会话事件不会由请求链路派发，因此**不能**用作路由守卫或登录失效跳转的依据。
+- 没有 token 写入时，`localStorage` 里不会出现主 key（默认 `app.auth`）；写盘只发生在 `setTokens` / `clear`。若业务在 API-KEY 模式下仍手动调用这两个方法，会话状态会正常变化。
 - `getStatus()` / `isAuthenticated()` 的完整五态与各方法的确切取值见 [API.md 的「仅 API-KEY 时的会话状态」](./API.md)。
 
 ## 常用任务
@@ -338,7 +340,7 @@ try {
 ## FAQ
 
 **传错类型会怎样？**
-自 `0.5.0` 起，公开入口在装配期或调用期显式校验：配置字段类型不符抛带配置路径的 `TypeError`；`Session` 的 `null` options、非法 `restore` / `setTokens` / `updateTokens` 入参按默认值或明确 `TypeError` 处理；请求级开关只认严格 `boolean`。原本文档化的抛错（缺 `instance` / `baseURL`、token 缺失、刷新失败）不变。详见 [API.md](./API.md)。
+自 `0.5.0` 起，公开入口在装配期或调用期显式校验：配置字段类型不符抛带配置路径的 `TypeError`；`Session` 的 `null` options、非法 `restore` / `setTokens` / `updateTokens` 入参按默认值或明确 `TypeError` 处理；请求级开关只认严格 `boolean`。自 `0.6.1` 起，`headers` 的值必须是字符串、`storage.key` / `refreshKey` 必须非空、`storage.storage` 必须是 Web Storage 形状，`unwrap.isSuccess` / `fields` / `adapter` 在装配期校验；`Session.on` 的未知事件类型与 `updateTokens.tokenType` 非法抛 `TypeError`，负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError`。原本文档化的抛错（缺 `instance` / `baseURL`、token 缺失、刷新失败）不变。详见 [API.md](./API.md)。
 
 ### Q：如何自定义请求 / 响应拦截器？
 
@@ -440,7 +442,7 @@ createHttp({
 
 ## 会话与事件速查
 
-本节内容只适用于 JWT 模式；仅 API-KEY 时 `session` 恒为 `anonymous`，下面的状态表与事件表都不适用（见 [API.md](./API.md)）。
+本节内容只适用于 JWT 模式；仅 API-KEY 且未手动调用 `session.login` / `setTokens` 时，`session` 保持 `anonymous`，下面的状态表与事件表都不适用（见 [API.md](./API.md)）。
 
 `TokenStatus` 五态（`session.getStatus()`；路由守卫用 `session.isAuthenticated()`，`valid` / `expiring` / `unknown` 返回 `true`）：
 
@@ -474,7 +476,7 @@ createHttp({
 - 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时可开实例级 `allowCrossOriginAuth`，或只对单个请求传 `allowCrossOriginAuth: true`（请求级显式 `false` 可收紧实例级放行）。
 - `strategy: "same"`（默认）会把 refreshToken 明文写进 localStorage；存在 XSS / 第三方脚本风险时改用 `strategy: "omit"` + httpOnly cookie。
 - `cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护，`SameSite` / 双提交 token / `Origin` 校验由后端或网关约定。
-- 仅 API-KEY 时不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——该模式下二者都不会发生。
+- 仅 API-KEY 且未手动调用 `session.login` / `setTokens` 时，不要用 `session.isAuthenticated()` 做鉴权判断，也不要把 `session.on("invalid", ...)` 当作登录失效跳转的触发点——请求链路不会产生这两种状态。
 - 空字符串 token 按「未提供」处理；刷新失败不自动登出。
 
 ## 安全实践
@@ -487,7 +489,7 @@ createHttp({
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.79% | 93.46% | 97.52% | 97.68% |
+| 96.61% | 93.01% | 98.85% | 97.44% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

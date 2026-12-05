@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * CI 发布脚本：通过 npm OIDC Trusted Publishing 逐包发布。
+ * CI 发布脚本：通过 pnpm 原生 OIDC Trusted Publishing 逐包发布。
  *
  * 使用场景：
  * - GitHub Actions `release.yml` 的 changesets/action `publish` 命令；
@@ -11,7 +11,9 @@
  * - 串行发布，任一包失败立即退出，便于定位；
  * - 已发布版本自动跳过，允许失败后重跑；
  * - `--ignore-scripts` 跳过各包 prepublishOnly：CI 已在发布前统一执行
- *   test:coverage / typecheck / build，避免五包各跑一遍全量验证。
+ *   test:coverage / typecheck / build，避免五包各跑一遍全量验证；
+ * - `--no-git-checks` 跳过 pnpm 默认的发布分支 / 工作区检查：
+ *   CI 检出可能是 detached HEAD，本地兜底发布也可能不在 main。
  */
 
 import { execFileSync } from "node:child_process";
@@ -22,6 +24,19 @@ const PACKAGE_DIRS = ["http", "event", "composables", "mapper", "helper"];
 const REGISTRY = "https://registry.npmjs.org/";
 const ROOT = process.cwd();
 const dryRun = process.argv.includes("--dry-run");
+const isWindows = process.platform === "win32";
+
+/**
+ * Windows 上 pnpm 是 `pnpm.cmd`，execFile 无法直接启动 .cmd，需借 cmd.exe；
+ * POSIX 环境仍直接 spawn，避免 shell 拼接。
+ */
+function runPnpm(args, options) {
+  return execFileSync(
+    isWindows ? "pnpm.cmd" : "pnpm",
+    args,
+    isWindows ? { ...options, shell: true } : options,
+  );
+}
 
 const packages = PACKAGE_DIRS.map((dir) => {
   const manifest = JSON.parse(
@@ -43,8 +58,7 @@ const version = packages[0].version;
 
 function isPublished(name) {
   try {
-    execFileSync(
-      "npm",
+    runPnpm(
       ["view", `${name}@${version}`, "version", "--registry", REGISTRY],
       { stdio: "pipe" },
     );
@@ -136,11 +150,12 @@ for (const pkg of packages) {
     "--registry",
     REGISTRY,
     "--ignore-scripts",
+    "--no-git-checks",
   ];
   args.push(dryRun ? "--dry-run" : "--provenance");
 
   console.log(`[publish] ${dryRun ? "dry-run " : ""}${spec}`);
-  execFileSync("npm", args, {
+  runPnpm(args, {
     cwd: join(ROOT, "packages", pkg.dir),
     stdio: "inherit",
   });

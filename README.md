@@ -214,12 +214,12 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
-| [`@vueboot/composables`](packages/composables/README.md) | 96.01% | 93.95% | 98.55% | 97.25% |
+| [`@vueboot/composables`](packages/composables/README.md) | 96.63% | 93.77% | 98.55% | 98.12% |
 | [`@vueboot/mapper`](packages/mapper/README.md) | 99.39% | 98.16% | 98.95% | 99.66% |
-| [`@vueboot/event`](packages/event/README.md) | 97.20% | 97.01% | 100% | 97.37% |
+| [`@vueboot/event`](packages/event/README.md) | 99.07% | 97.01% | 100% | 99.47% |
 | [`@vueboot/helper`](packages/helper/README.md) | 98.33% | 97.06% | 100% | 99.45% |
 | [`@vueboot/http`](packages/http/README.md) | 96.83% | 92.98% | 98.78% | 97.73% |
-| **全部** | **97.35%** | **94.89%** | **99.12%** | **98.26%** |
+| **全部** | **97.61%** | **94.86%** | **99.12%** | **98.59%** |
 
 数字会随测试变化，以命令输出为准。
 

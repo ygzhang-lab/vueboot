@@ -84,5 +84,17 @@ describe("ComposablesPlugin", () => {
     expect(() =>
       ComposablesPlugin.install(createAppStub(), "bad" as never),
     ).not.toThrow();
+    expect(() =>
+      ComposablesPlugin.install(
+        new Proxy(
+          {},
+          {
+            get() {
+              throw new Error("app getter boom");
+            },
+          },
+        ) as never,
+      ),
+    ).not.toThrow();
   });
 });

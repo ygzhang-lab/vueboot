@@ -442,7 +442,7 @@ createHttp({
 
 ## 会话与事件速查
 
-本节内容只适用于 JWT 模式；仅 API-KEY 时 `session` 恒为 `anonymous`，下面的状态表与事件表都不适用（见 [API.md](./API.md)）。
+本节内容只适用于 JWT 模式；仅 API-KEY 且未手动调用 `session.login` / `setTokens` 时，`session` 保持 `anonymous`，下面的状态表与事件表都不适用（见 [API.md](./API.md)）。
 
 `TokenStatus` 五态（`session.getStatus()`；路由守卫用 `session.isAuthenticated()`，`valid` / `expiring` / `unknown` 返回 `true`）：
 

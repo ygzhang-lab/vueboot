@@ -71,10 +71,13 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
    （`TypeError` / `RangeError` / `MapperError`）。不得把原生属性读取异常、`Object.assign`
    空值异常等透给调用方。每个包的错误策略以该包 `AGENTS.md` 为准
    （例如 `@vueboot/event` 约定静默兜底，不得改为抛错）。
-3. **类型签名与运行时一致**：运行时已容忍 `null` / 省略参数的入口，类型签名必须同步放宽
-   （`input?: T | null`、`Partial<T>`），不得要求调用方 `as` 强转。放宽函数参数类型时注意
+3. **类型签名与运行时一致**：新增 / 本次加固的入口，以及文档明确声明接受 `null` 的入口，
+   类型签名必须同步放宽（`input?: T | null`、`Partial<T>`），不得要求调用方 `as` 强转。
+   尚未对齐的既有入口应在对应 API 中如实标注当前签名，留待后续 minor 统一处理。
+   放宽函数参数类型时注意
    参数逆变：直接改公共接口可能破坏自定义实现；优先新增更宽的同名类型 / 具体导出类型
-   （参考 `@vueboot/http` 的 `TokenSerializer` 与 `JsonTokenSerializer`）。
+   （参考 `@vueboot/http` 的 `TokenSerializer` 接口保持 `string`，用
+   `typeof jsonTokenSerializer` 暴露更宽的调用签名）。
 4. **装配边界校验**：自定义 `axios` 实例、`Storage`、`EventManager`、`App` 等外部形状，
    在装配 / 安装阶段校验必需方法；合并 `defaults.headers` 之类可能缺失的容器前先安全初始化。
    形状守卫读取属性必须 `try/catch`，Proxy / 抛错 getter 按非法值处理。

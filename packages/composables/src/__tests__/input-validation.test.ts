@@ -11,6 +11,7 @@ import {
   isVersionAtLeast,
   isVersionKnown,
   parseUserAgent,
+  readAndroidVersionFromClientHints,
   readUserAgentSnapshot,
 } from "../user-agent";
 import type { ThemeMode } from "../useEnvironment";
@@ -237,6 +238,32 @@ describe("useColorMode 入参校验（SSR / 无 DOM）", () => {
     expect(mode.value).toBe("light");
   });
 
+  it("自定义 storage 读取方法抛错时按不可用处理", () => {
+    const storage = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("storage getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      useColorMode({
+        storageKey: "invalid-storage-getter",
+        initialValue: "dark",
+        storage: storage as Storage,
+      }),
+    ).not.toThrow();
+    expect(
+      useColorMode({
+        storageKey: "invalid-storage-getter",
+        initialValue: "dark",
+        storage: storage as Storage,
+      }).value,
+    ).toBe("dark");
+  });
+
   it("非法写入被忽略（既有契约）", () => {
     const mode = useColorMode({
       storageKey: "invalid-write",
@@ -295,6 +322,24 @@ describe("useEventListener 入参校验", () => {
     expect(() => stopNullEvent()).not.toThrow();
     expect(() => stopListener()).not.toThrow();
     expect(removeEventListener).not.toHaveBeenCalled();
+  });
+
+  it("target 的属性读取抛错时降级为 noop", () => {
+    const target = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("target getter boom");
+        },
+      },
+    ) as unknown as EventTarget;
+
+    let stop: (() => void) | undefined;
+    expect(() => {
+      stop = useEventListener(target, "test", () => {});
+    }).not.toThrow();
+    expect(typeof stop).toBe("function");
+    expect(() => stop?.()).not.toThrow();
   });
 
   it("listener 不是函数时降级为 noop，不抛错", () => {
@@ -360,6 +405,52 @@ describe("detectTouchSupport 入参边界", () => {
     expect(() => detectDeviceCapabilities()).not.toThrow();
     expect(detectDeviceCapabilities().maxTouchPoints).toBe(0);
     expect(detectDeviceCapabilities().hasIOSStandalone).toBe(false);
+  });
+
+  it("standalone / screen / 微信桥读取抛错时按不可用处理", () => {
+    vi.stubGlobal(
+      "navigator",
+      new Proxy(
+        {},
+        {
+          has() {
+            throw new Error("has trap boom");
+          },
+        },
+      ),
+    );
+    vi.stubGlobal(
+      "window",
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error("window getter boom");
+          },
+          has() {
+            throw new Error("window has trap boom");
+          },
+        },
+      ),
+    );
+
+    expect(() => detectDeviceCapabilities()).not.toThrow();
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities.hasIOSStandalone).toBe(false);
+    expect(capabilities.screenShortSide).toBe(0);
+    expect(capabilities.hasWeixinBridge).toBe(false);
+  });
+});
+
+describe("readAndroidVersionFromClientHints 异常安全", () => {
+  it("userAgentData getter 抛错时 resolve null", async () => {
+    vi.stubGlobal("navigator", {
+      get userAgentData(): never {
+        throw new Error("userAgentData getter boom");
+      },
+    });
+
+    await expect(readAndroidVersionFromClientHints()).resolves.toBeNull();
   });
 });
 

@@ -919,12 +919,14 @@ interface NavigatorUADataLike {
 export async function readAndroidVersionFromClientHints(): Promise<
   string | null
 > {
-  const navigatorRef = (
-    typeof navigator === "undefined" ? undefined : navigator
-  ) as (Navigator & { userAgentData?: NavigatorUADataLike }) | undefined;
-  const data = navigatorRef?.userAgentData;
-  if (!data?.getHighEntropyValues) return null;
   try {
+    const navigatorRef = (
+      typeof navigator === "undefined" ? undefined : navigator
+    ) as (Navigator & { userAgentData?: NavigatorUADataLike }) | undefined;
+    // navigator / userAgentData 的 getter 可能抛错，读取也必须在 try 内，
+    // 否则 `void applyOsVersionHints(...)` 会产生未处理的 Promise rejection。
+    const data = navigatorRef?.userAgentData;
+    if (!data?.getHighEntropyValues) return null;
     const values = await data.getHighEntropyValues(["platformVersion"]);
     return resolveAndroidVersion({
       platform: data.platform,

@@ -253,9 +253,9 @@ const session = new Session({
 
 订阅者抛出的异常会被隔离，不影响其他订阅者。
 
-> `isAuthenticated()`：仅 API-KEY（`jwt: false` + `apiKey`）模式下恒返回 `false`，不能用作路由守卫，也不能作为登录失效的判定依据（`0.4.0`）。
+> `isAuthenticated()`：仅 API-KEY（`jwt: false` + `apiKey`）且不手动调用 `session.login` / `setTokens` 时返回 `false`，不能用作路由守卫，也不能作为登录失效的判定依据（`0.4.0`，限定条件自 `0.6.1` 起明确）。
 >
-> `restore()`：仅 API-KEY 模式下只读到空快照（`status` 为 `"anonymous"`、`authenticated` 为 `false`），但仍会安装存储订阅与过期调度（`0.4.0`）。
+> `restore()`：同上前提下，仅 API-KEY 模式只读到空快照（`status` 为 `"anonymous"`、`authenticated` 为 `false`），但仍会安装存储订阅与过期调度（`0.4.0`）。
 
 ### 事件
 

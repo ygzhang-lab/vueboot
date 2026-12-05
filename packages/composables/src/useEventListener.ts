@@ -30,9 +30,15 @@ export function useEventListener<E extends Event = Event>(
   // 监听」处理，保持与空 target / 注册失败一致的 noop 契约，不抛错。
   if (typeof event !== "string" || !event) return noop;
   if (typeof listener !== "function") return noop;
-  if (!target || typeof target.addEventListener !== "function") {
+  if (!target) return noop;
+  let canListen = false;
+  try {
+    canListen = typeof target.addEventListener === "function";
+  } catch {
+    // Proxy / 抛错 getter：形状不可判定，按不可注册处理
     return noop;
   }
+  if (!canListen) return noop;
   const el = target;
 
   try {

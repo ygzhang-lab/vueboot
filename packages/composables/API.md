@@ -14,14 +14,18 @@
 
 `0.3.3` 起：三个工具函数 `useColorMode` / `usePreferredDark` / `useEventListener` 改为包内实现（不再从 `@vueuse/core` 引入），并作为公共导出新增；同时新增 `ComposablesPlugin`。新接口的「版本」列均为 `0.3.3`。
 
-`0.6.1` 起：`parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment` 的签名放宽到与运行时兜底一致（允许 `null` / 省略尺寸）；`detectTouchSupport` 对字符串 `maxTouchPoints` 使用与能力探查相同的归一化；`useEventListener` 对非法 event / listener 返回 noop；`readUserAgentSnapshot` 对抛错的 `userAgent` getter 返回空快照。
-
 `0.4.0` 起：主入口与两个新子路径入口在 **import 时不再产生任何副作用**——不再解析 UA、不再注册
 `window` / `matchMedia` 监听，打包器可以按导出摇树（`package.json` 的 `sideEffects` 为
 `false`）；这些初始化推迟到首次调用 `useEnvironment()` / `setupEnvironment()` /
 `useUserAgent()`。同时新增 `./environment`、`./use-user-agent` 两个子路径入口；主入口的导出集合、
 `./user-agent` 与 `./orientation` 的语义均不变。`canUseDOM` 仍在模块加载时确定（SSR 判定不变），
 变化的只是「不再在 import 时读 DOM / 装监听」。
+
+`0.6.1` 起：`parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment`
+以及 `ComposablesPlugin.install` 的签名放宽到与运行时兜底一致（允许 `null` / 省略尺寸）；
+`detectTouchSupport` 对字符串 `maxTouchPoints` 使用与能力探查相同的归一化；
+`useEventListener` 对非法 event / listener / 抛错 getter 的 target 返回 noop；
+`readUserAgentSnapshot` 对抛错的 `userAgent` getter 按空 UA 处理。
 
 ## 入口清单
 
@@ -156,7 +160,7 @@ function useEnvironment(): EnvironmentState;
 
 ```ts
 interface ComposablesPlugin {
-  install(app: App, options?: EnvironmentOptions): void;
+  install(app: App, options?: EnvironmentOptions | null): void;
   useColorMode: typeof useColorMode;
   usePreferredDark: typeof usePreferredDark;
   useEventListener: typeof useEventListener;
@@ -169,7 +173,8 @@ interface ComposablesPlugin {
 `setupEnvironment(options)`，随后把 `useEnvironment()` 的返回值挂到
 `app.config.globalProperties.$env`：
 
-- `options` 与 `EnvironmentOptions` 相同；不传时交给 `useEnvironment()` 的懒初始化用默认配置。
+- `options` 与 `EnvironmentOptions` 相同；不传 / `null` / 非对象时交给 `useEnvironment()` 的懒初始化用默认配置。
+- `app` 缺少 `config.globalProperties`（含抛错 getter 的 Proxy）时跳过安装并输出 dev 告警，不抛原生 `TypeError`（`0.6.1`）。
 - **安装即初始化**：`options` 只能在 `app.use()` 时给；初始化之后再调用带 `options` 的
   `setupEnvironment()` 不会生效；**dev 构建**下会 `console.warn` 提示，生产构建静默。
 - `$env` 的类型经 `ComponentCustomProperties` 增强声明，模板与选项式 API 中既可写
@@ -261,8 +266,9 @@ function useEventListener<E extends Event = Event>(
 - **返回值**：幂等的 `stop()`，重复调用只移除一次监听。
 - **scope 自动清理**：有活跃 `effectScope` 时随 scope 释放自动摘除；没有 scope 时只依赖手动
   `stop()`。
-- **降级**：空 target、`event` 不是非空字符串、`listener` 不是函数、target 不可注册或注册抛错时
-  返回 noop，从不抛错（非法 event / listener 的显式守卫自 `0.6.1` 起）。
+- **降级**：空 target、`event` 不是非空字符串、`listener` 不是函数、target 不可注册、
+  target 属性读取抛错（Proxy / 抛错 getter）或注册抛错时返回 noop，从不抛错
+  （显式守卫自 `0.6.1` 起）。
 
 ## 与 VueUse 的差异
 
@@ -390,7 +396,10 @@ function useUserAgent(): UserAgentState;
   ```ts
   import { parseUserAgent } from "@vueboot/composables/user-agent";
 
-  const ua = parseUserAgent({ userAgent: req.headers["user-agent"] ?? "" });
+  const rawHeader = req.headers["user-agent"];
+  const ua = parseUserAgent({
+    userAgent: Array.isArray(rawHeader) ? rawHeader[0] ?? "" : rawHeader ?? "",
+  });
   ```
 
   `parseUserAgent(input)` 不读运行时环境，同一份输入永远得到同一份结果；辅助输入可选

@@ -425,6 +425,56 @@ describe("异常安全的形状守卫", () => {
     );
   });
 
+  it("options 读取抛错时按空选项安装", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+
+    expect(() =>
+      app.use(EventPlugin, options as any),
+    ).not.toThrow();
+    app.mount({});
+    app.unmount();
+  });
+
+  it("manager.setLogger getter 抛错时忽略 logger 选项", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+    };
+    Object.defineProperty(partial, "setLogger", {
+      get() {
+        throw new Error("setLogger getter boom");
+      },
+    });
+
+    expect(() =>
+      app.use(EventPlugin, {
+        manager: partial as any,
+        logger: { error: vi.fn() },
+        isolate: true,
+      }),
+    ).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("setLogger"),
+    );
+    app.mount({});
+    app.unmount();
+  });
+
   it("manager 形状完整但缺少 setLogger 时忽略 logger 选项", () => {
     const app = testRenderer.createApp(
       defineComponent({ setup: () => () => h("div") }),

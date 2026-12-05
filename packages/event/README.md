@@ -167,7 +167,7 @@ createApp(App).use(EventPlugin, { manager }).mount("#app");
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 97.20% | 97.01% | 100% | 97.37% |
+| 99.07% | 97.01% | 100% | 99.47% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

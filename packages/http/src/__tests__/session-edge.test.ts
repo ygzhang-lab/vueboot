@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AxiosError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
-import { Session, type SessionEventPayload } from "../session";
+import {
+  Session,
+  type SessionEventPayload,
+  type SessionOptions,
+  type SessionRefresh,
+} from "../session";
 import type { SessionStorage, TokenSnapshot } from "../types";
+import {
+  createFakeLockManager,
+  createSharedSessionStorage,
+} from "./helpers";
 
 const sessions: Session[] = [];
 
@@ -196,7 +205,9 @@ describe("水合竞态与恢复", () => {
     expect(result.authenticated).toBe(false);
     expect(session.getRefreshToken()).toBe("keep-me");
     expect(invalid).toHaveBeenCalledTimes(1);
-    expect(session.isCoolingDown("bootstrap")).toBe(true);
+    // bootstrap 失败不写认证冷却；bootstrap 本身也永远不报告为冷却中
+    expect(session.isCoolingDown("bootstrap")).toBe(false);
+    expect(session.isCoolingDown("unauthorized")).toBe(false);
   });
 
   it("expiring + bootstrap 刷新失败：保持 authenticated，不派发 invalid", async () => {
@@ -1191,5 +1202,544 @@ describe("Session 入参校验与数值兜底", () => {
     );
     await vi.advanceTimersByTimeAsync(10_000);
     await assertion;
+  });
+});
+
+describe("invalid 失败分级", () => {
+  /** 过期 + 有 refreshToken 的会话：bootstrap 失败时必然判定 invalid */
+  function expiredSession(
+    refresh: SessionRefresh,
+    options: Partial<SessionOptions> = {},
+  ): Session {
+    const storage: SessionStorage = {
+      read: () =>
+        snapshot({
+          accessToken: "old",
+          refreshToken: "keep-me",
+          expiresAt: nowSec() - 1,
+          version: 1,
+        }),
+      write: vi.fn(),
+    };
+    return track(
+      new Session({ storage, refresh, refreshTimeoutMs: 0, ...options }),
+    );
+  }
+
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ["network", { kind: "network" }, true],
+    ["timeout", { kind: "timeout" }, true],
+    ["HTTP 500", { kind: "http", status: 500 }, true],
+    ["HTTP 401", { kind: "http", status: 401 }, false],
+    ["业务码失败", { kind: "business", code: 4003 }, false],
+  ])(
+    "bootstrap 失败（%s）：invalid 携带 error 且 recoverable=%s",
+    async (_label, shape, expected) => {
+      const session = expiredSession(async () => {
+        throw Object.assign(new Error("refresh down"), shape);
+      });
+      const payloads: SessionEventPayload[] = [];
+      session.on("invalid", (payload) => payloads.push(payload));
+
+      await session.restore();
+
+      expect(payloads).toHaveLength(1);
+      expect(payloads[0]?.error).toMatchObject(shape);
+      expect(payloads[0]?.recoverable).toBe(expected);
+    },
+  );
+
+  it("unauthorized 权威失效：recoverable 为 false", async () => {
+    const session = track(
+      new Session({
+        refreshTimeoutMs: 0,
+        refresh: async () => {
+          throw Object.assign(new Error("401"), {
+            kind: "http",
+            status: 401,
+          });
+        },
+      }),
+    );
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+    const payloads: SessionEventPayload[] = [];
+    session.on("invalid", (payload) => payloads.push(payload));
+
+    await expect(session.refresh("unauthorized")).rejects.toThrow("401");
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.recoverable).toBe(false);
+    expect(payloads[0]?.error).toMatchObject({ kind: "http", status: 401 });
+  });
+
+  it("手动 markInvalid 携带脱敏 error，且不判定 recoverable", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const payloads: SessionEventPayload[] = [];
+    session.on("invalid", (payload) => payloads.push(payload));
+    const config = {
+      headers: { Authorization: "Bearer secret-token" },
+    } as unknown as InternalAxiosRequestConfig;
+    const axiosError = new AxiosError(
+      "boom",
+      "ERR_BAD_REQUEST",
+      config,
+      undefined,
+      {
+        status: 500,
+        statusText: "Internal Server Error",
+        data: { code: 500 },
+        headers: {},
+        config,
+      },
+    );
+
+    session.markInvalid("manual", axiosError);
+
+    expect(payloads[0]?.recoverable).toBeUndefined();
+    expect(payloads[0]?.error).not.toBe(axiosError);
+    expect(JSON.stringify(payloads[0]?.error)).not.toContain("secret-token");
+  });
+
+  it("自定义 isRecoverableError 覆盖默认判定", async () => {
+    const classify = vi.fn(() => true);
+    const session = expiredSession(
+      async () => {
+        throw Object.assign(new Error("down"), { kind: "http", status: 401 });
+      },
+      { isRecoverableError: classify },
+    );
+    const payloads: SessionEventPayload[] = [];
+    session.on("invalid", (payload) => payloads.push(payload));
+
+    await session.restore();
+
+    expect(classify).toHaveBeenCalledWith(expect.anything(), ["bootstrap"]);
+    expect(payloads[0]?.recoverable).toBe(true);
+  });
+
+  it("isRecoverableError 抛错时按 false 处理", async () => {
+    const session = expiredSession(
+      async () => {
+        throw Object.assign(new Error("down"), { kind: "network" });
+      },
+      {
+        isRecoverableError: () => {
+          throw new Error("classifier down");
+        },
+      },
+    );
+    const payloads: SessionEventPayload[] = [];
+    session.on("invalid", (payload) => payloads.push(payload));
+
+    await session.restore();
+
+    expect(payloads[0]?.recoverable).toBe(false);
+  });
+
+  it("错误对象属性读取抛错时按非瞬态处理", async () => {
+    const evil = {
+      isAxiosError: false,
+      get kind(): unknown {
+        throw new Error("boom");
+      },
+    };
+    const session = expiredSession(async () => {
+      throw evil;
+    });
+    const payloads: SessionEventPayload[] = [];
+    session.on("invalid", (payload) => payloads.push(payload));
+
+    await session.restore();
+
+    expect(payloads[0]?.recoverable).toBe(false);
+  });
+
+  it("事件顺序保持 invalid → change → refresh-failed", async () => {
+    const session = expiredSession(async () => {
+      throw Object.assign(new Error("down"), { kind: "network" });
+    });
+    const events: string[] = [];
+    session.on("change", () => events.push("change"));
+    session.on("invalid", () => events.push("invalid"));
+    session.on("refresh-failed", () => events.push("refresh-failed"));
+
+    await session.restore();
+
+    const invalidIndex = events.indexOf("invalid");
+    const failedIndex = events.indexOf("refresh-failed");
+    expect(invalidIndex).toBeGreaterThan(-1);
+    expect(failedIndex).toBeGreaterThan(invalidIndex);
+    expect(events[invalidIndex + 1]).toBe("change");
+  });
+});
+
+describe("冷却按原因隔离", () => {
+  it("bootstrap 失败不写 unauthorized 冷却，也不阻塞 401 刷新", async () => {
+    const refresh = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("down"), { kind: "network" }),
+      )
+      .mockResolvedValueOnce({ accessToken: "new", expiresIn: 3_600 });
+    const session = track(new Session({ refresh, refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+
+    await expect(session.refresh("bootstrap")).rejects.toThrow("down");
+
+    expect(session.isCoolingDown("bootstrap")).toBe(false);
+    expect(session.isCoolingDown("unauthorized")).toBe(false);
+
+    await session.refresh("unauthorized");
+
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(session.getAccessToken()).toBe("new");
+    expect(session.isCoolingDown("unauthorized")).toBe(false);
+  });
+});
+
+describe("跨 tab 刷新单飞", () => {
+  const VALID = () =>
+    snapshot({
+      accessToken: "old",
+      refreshToken: "r",
+      expiresAt: nowSec() + 3_600,
+      version: 1,
+    });
+
+  async function createPair(
+    options: { refreshLockName?: string | false } = {},
+  ) {
+    const shared = createSharedSessionStorage(VALID());
+    const refreshA = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const refreshB = vi.fn(async () => ({
+      accessToken: "new-b",
+      expiresIn: 3_600,
+    }));
+    const a = track(
+      new Session({
+        storage: shared.storage,
+        refresh: refreshA,
+        refreshTimeoutMs: 0,
+        ...options,
+      }),
+    );
+    const b = track(
+      new Session({
+        storage: shared.storage,
+        refresh: refreshB,
+        refreshTimeoutMs: 0,
+        ...options,
+      }),
+    );
+    await a.restore();
+    await b.restore();
+    return { shared, a, b, refreshA, refreshB };
+  }
+
+  it("有锁：两个 Session 共享存储只刷新一次，且状态一致", async () => {
+    vi.stubGlobal("navigator", { locks: createFakeLockManager() });
+    const { a, b, refreshA, refreshB } = await createPair();
+    const events: SessionEventPayload[] = [];
+    b.on("refresh", (payload) => events.push(payload));
+
+    await Promise.all([
+      a.refresh("unauthorized"),
+      b.refresh("unauthorized"),
+    ]);
+
+    expect(refreshA.mock.calls.length + refreshB.mock.calls.length).toBe(1);
+    expect(a.getAccessToken()).toBe("new");
+    expect(b.getAccessToken()).toBe("new");
+    // 等待方通过锁内重读采纳了对方的快照，派发同源同步事件
+    expect(events[0]?.reason).toBe("external-sync");
+  });
+
+  it("无 navigator.locks：行为与现状一致（各自请求）", async () => {
+    vi.stubGlobal("navigator", {});
+    const { a, b, refreshA, refreshB } = await createPair();
+
+    await Promise.all([
+      a.refresh("unauthorized"),
+      b.refresh("unauthorized"),
+    ]);
+
+    expect(refreshA.mock.calls.length + refreshB.mock.calls.length).toBe(2);
+  });
+
+  it("refreshLockName: false 时不使用锁", async () => {
+    vi.stubGlobal("navigator", { locks: createFakeLockManager() });
+    const { a, b, refreshA, refreshB } = await createPair({
+      refreshLockName: false,
+    });
+
+    await Promise.all([
+      a.refresh("unauthorized"),
+      b.refresh("unauthorized"),
+    ]);
+
+    expect(refreshA.mock.calls.length + refreshB.mock.calls.length).toBe(2);
+  });
+
+  it("锁等待超时：降级为无锁执行", async () => {
+    const locks = createFakeLockManager();
+    vi.stubGlobal("navigator", { locks });
+    const gate = deferred<void>();
+    const holding = locks.request("vueboot:http:refresh", {}, async () => {
+      await gate.promise;
+    });
+
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage: createSharedSessionStorage(VALID()).storage,
+        refresh,
+        refreshTimeoutMs: 50,
+      }),
+    );
+    await session.restore();
+
+    vi.useFakeTimers();
+    const pending = session.refresh("unauthorized");
+    const assertion = expect(pending).resolves.toMatchObject({
+      accessToken: "new",
+    });
+    await vi.advanceTimersByTimeAsync(60);
+    await assertion;
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    gate.resolve();
+    await holding;
+  });
+
+  it("有锁 + 异步 write：写入完成前不释放锁", async () => {
+    vi.stubGlobal("navigator", { locks: createFakeLockManager() });
+    let value: TokenSnapshot | null = VALID();
+    let gateOn = false;
+    let releaseGate!: () => void;
+    let gate = Promise.resolve();
+    const writeStarted = deferred<void>();
+    const storage: SessionStorage = {
+      read: () => (value ? { ...value } : null),
+      write: async (next) => {
+        if (gateOn) {
+          writeStarted.resolve();
+          await gate;
+        }
+        value = next ? { ...next } : null;
+      },
+    };
+    const refreshA = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const refreshB = vi.fn(async () => ({
+      accessToken: "new-b",
+      expiresIn: 3_600,
+    }));
+    const a = track(
+      new Session({ storage, refresh: refreshA, refreshTimeoutMs: 0 }),
+    );
+    const b = track(
+      new Session({ storage, refresh: refreshB, refreshTimeoutMs: 0 }),
+    );
+    await a.restore();
+    await b.restore();
+
+    gateOn = true;
+    gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+
+    const first = a.refresh("unauthorized");
+    await writeStarted.promise;
+    const second = b.refresh("unauthorized");
+    // 让 b 进入锁等待；写入未完成前不能抢到锁
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(refreshB).not.toHaveBeenCalled();
+
+    releaseGate();
+    await Promise.all([first, second]);
+
+    expect(refreshA).toHaveBeenCalledTimes(1);
+    expect(refreshB).not.toHaveBeenCalled();
+    expect(b.getAccessToken()).toBe("new");
+  });
+
+  it("读取 navigator.locks 抛错时按无锁处理", async () => {
+    const navigatorStub: Record<string, unknown> = {};
+    Object.defineProperty(navigatorStub, "locks", {
+      get() {
+        throw new Error("locks getter down");
+      },
+    });
+    vi.stubGlobal("navigator", navigatorStub);
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage: createSharedSessionStorage(VALID()).storage,
+        refresh,
+        refreshTimeoutMs: 0,
+      }),
+    );
+    await session.restore();
+
+    await session.refresh("unauthorized");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBe("new");
+  });
+
+  it("锁内 storage.read 抛错时继续发起刷新", async () => {
+    vi.stubGlobal("navigator", { locks: createFakeLockManager() });
+    const storage: SessionStorage = {
+      read: () => {
+        throw new Error("read down");
+      },
+      write: vi.fn(),
+    };
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({ storage, refresh, refreshTimeoutMs: 0 }),
+    );
+    session.login({
+      accessToken: "old",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+
+    await session.refresh("unauthorized");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBe("new");
+  });
+
+  it("锁内读到更高版本但已过期的 token 时不采纳，继续刷新", async () => {
+    vi.stubGlobal("navigator", { locks: createFakeLockManager() });
+    const shared = createSharedSessionStorage(VALID());
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage: shared.storage,
+        refresh,
+        refreshTimeoutMs: 0,
+      }),
+    );
+    await session.restore();
+    // 模拟另一个 tab 写入更高版本、但 accessToken 已过期的快照
+    shared.storage.write(
+      snapshot({
+        accessToken: "stale",
+        refreshToken: "r",
+        expiresAt: nowSec() - 1,
+        version: session.getVersion() + 1_000,
+      }),
+    );
+
+    await session.refresh("unauthorized");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBe("new");
+  });
+
+  it("显式 refreshLockName 使用自定义锁名", async () => {
+    const names: string[] = [];
+    const locks = {
+      request<T>(
+        name: string,
+        _options: { signal?: AbortSignal },
+        callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T> {
+        names.push(name);
+        return Promise.resolve(callback(undefined));
+      },
+    };
+    vi.stubGlobal("navigator", { locks });
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage: createSharedSessionStorage(VALID()).storage,
+        refresh,
+        refreshTimeoutMs: 0,
+        refreshLockName: "custom:refresh",
+      }),
+    );
+    await session.restore();
+
+    await session.refresh("unauthorized");
+
+    expect(names).toEqual(["custom:refresh"]);
+  });
+
+  it("锁获取失败（非超时）时降级为无锁执行", async () => {
+    const locks = {
+      request<T>(
+        _name: string,
+        _options: { signal?: AbortSignal },
+        _callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T> {
+        return Promise.reject(new Error("lock manager down"));
+      },
+    };
+    vi.stubGlobal("navigator", { locks });
+    const refresh = vi.fn(async () => ({
+      accessToken: "new",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage: createSharedSessionStorage(VALID()).storage,
+        refresh,
+        refreshTimeoutMs: 0,
+      }),
+    );
+    await session.restore();
+
+    await session.refresh("unauthorized");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(session.getAccessToken()).toBe("new");
+  });
+
+  it("dispose 中止锁等待", async () => {
+    const locks = createFakeLockManager();
+    vi.stubGlobal("navigator", { locks });
+    const gate = deferred<void>();
+    const holding = locks.request("vueboot:http:refresh", {}, async () => {
+      await gate.promise;
+    });
+    const session = track(
+      new Session({
+        storage: createSharedSessionStorage(VALID()).storage,
+        refresh: vi.fn(async () => ({ accessToken: "new", expiresIn: 3_600 })),
+        refreshTimeoutMs: 0,
+      }),
+    );
+    await session.restore();
+
+    const pending = session.refresh("unauthorized");
+    session.dispose();
+
+    await expect(pending).rejects.toThrow("disposed");
+    gate.resolve();
+    await holding;
   });
 });

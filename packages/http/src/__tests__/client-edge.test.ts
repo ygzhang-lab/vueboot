@@ -10,6 +10,7 @@ import type {
   RefreshContext,
 } from "../types";
 import { httpError, networkError, okAdapter, response } from "./helpers";
+import type { SessionEventPayload } from "../session";
 
 const clients: Array<{ dispose(): void }> = [];
 
@@ -1693,5 +1694,135 @@ describe("createHttp 入参校验", () => {
     });
     expect(refreshWhen).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("跨 tab 锁与 recoverable 选项装配", () => {
+  it("isRecoverableError 透传到 Session 的 invalid payload", async () => {
+    const { client } = createClient({
+      refresh: async () => {
+        throw new Error("down");
+      },
+      isRecoverableError: () => true,
+    });
+    const payloads: SessionEventPayload[] = [];
+    client.session.on("invalid", (payload) => payloads.push(payload));
+
+    await expect(
+      client.session.refresh("unauthorized"),
+    ).rejects.toThrow("down");
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.recoverable).toBe(true);
+  });
+
+  it("真实刷新链路的 network 错误：默认判定 recoverable=true", async () => {
+    const { client } = createClient({
+      refreshTimeoutMs: 0,
+      refresh: async ({ http }) => {
+        const response = await http.get("/refresh");
+        return response.data as AuthTokens;
+      },
+    });
+    client.refreshHttp.defaults.adapter = async (config) => {
+      throw networkError(config);
+    };
+    client.session.updateTokens({
+      expiresAt: Math.floor(Date.now() / 1000) - 1,
+    });
+    const payloads: SessionEventPayload[] = [];
+    client.session.on("invalid", (payload) => payloads.push(payload));
+
+    await expect(
+      client.session.refresh("bootstrap"),
+    ).rejects.toMatchObject({ kind: "network" });
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.error).toMatchObject({ kind: "network" });
+    expect(payloads[0]?.recoverable).toBe(true);
+  });
+
+  it("锁名按 storage.key 派生，refreshLockName: false 关闭", async () => {
+    const names: string[] = [];
+    const locks = {
+      request<T>(
+        name: string,
+        _options: unknown,
+        callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T> {
+        names.push(name);
+        return Promise.resolve(callback(undefined));
+      },
+    };
+    vi.stubGlobal("navigator", { locks });
+
+    const first = createHttp({
+      baseURL: "/api",
+      storage: { key: "tenant-a" },
+      refresh: async () => ({ accessToken: "new", expiresIn: 3_600 }),
+      refreshTimeoutMs: 0,
+    });
+    clients.push(first);
+    first.session.login({
+      accessToken: "old",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+    await first.session.refresh("unauthorized");
+    expect(names).toContain("vueboot:http:refresh:tenant-a");
+
+    names.length = 0;
+    const second = createHttp({
+      baseURL: "/api",
+      storage: { key: "tenant-b" },
+      refreshLockName: false,
+      refresh: async () => ({ accessToken: "new", expiresIn: 3_600 }),
+      refreshTimeoutMs: 0,
+    });
+    clients.push(second);
+    second.session.login({
+      accessToken: "old",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+    await second.session.refresh("unauthorized");
+    expect(names).toHaveLength(0);
+  });
+
+  it("显式 refreshLockName 但 storage: false 时开发期提示一次", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    clients.push(
+      createHttp({
+        baseURL: "/api",
+        storage: false,
+        refreshLockName: "custom:refresh",
+      }),
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("refreshLockName");
+
+    // 有持久化配置时不提示
+    warn.mockClear();
+    clients.push(
+      createHttp({
+        baseURL: "/api",
+        refreshLockName: "custom:refresh",
+      }),
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("非法选项在装配期抛 TypeError", () => {
+    expect(() =>
+      createHttp({
+        baseURL: "/api",
+        isRecoverableError: 1 as unknown as () => boolean,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createHttp({ baseURL: "/api", refreshLockName: "" }),
+    ).toThrow(TypeError);
   });
 });

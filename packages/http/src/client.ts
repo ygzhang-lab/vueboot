@@ -21,6 +21,7 @@ import type {
   AuthFailure,
   HttpLogger,
   RefreshHandler,
+  RefreshReason,
   RefreshWhen,
   RequestInterceptor,
   RequestInterceptorSpec,
@@ -122,6 +123,20 @@ export interface CreateHttpOptions {
   refreshCooldownMs?: number;
   /** proactive 失败冷却，默认 3s */
   proactiveCooldownMs?: number;
+  /**
+   * invalid / refresh-failed 的 `recoverable` 判定；见 `SessionOptions.isRecoverableError`。
+   * 默认：unauthorized 失败 → false；客户端主动刷新的 network / timeout / HTTP >= 500 → true。
+   */
+  isRecoverableError?: (
+    error: unknown,
+    reasons: readonly RefreshReason[],
+  ) => boolean;
+  /**
+   * 跨 tab 刷新互斥的 Web Locks 名称；`false` 关闭。
+   * 默认按 `storage.key` 派生为 `vueboot:http:refresh:<key>`；
+   * `storage: false`（不持久化）时默认关闭。
+   */
+  refreshLockName?: string | false;
   /** API Key 注入；不传则不启用 */
   apiKey?: ApiKeyOptions;
   /** 响应信封适配 */
@@ -465,6 +480,8 @@ const CREATE_HTTP_OPTION_KEYS = [
   "refreshTimeoutMs",
   "refreshCooldownMs",
   "proactiveCooldownMs",
+  "isRecoverableError",
+  "refreshLockName",
   "apiKey",
   "unwrap",
   "logger",
@@ -525,6 +542,21 @@ export function createHttp(
     if (options[key] !== undefined && typeof options[key] !== "boolean") {
       throw new TypeError(`[createHttp] ${key} 必须是布尔值`);
     }
+  }
+  if (
+    options.isRecoverableError !== undefined &&
+    typeof options.isRecoverableError !== "function"
+  ) {
+    throw new TypeError("[createHttp] isRecoverableError 必须是函数");
+  }
+  if (
+    options.refreshLockName !== undefined &&
+    options.refreshLockName !== false &&
+    (typeof options.refreshLockName !== "string" || !options.refreshLockName)
+  ) {
+    throw new TypeError(
+      "[createHttp] refreshLockName 必须是非空字符串或 false",
+    );
   }
   if (options.headers !== undefined) {
     if (!isRecord(options.headers)) {
@@ -752,12 +784,31 @@ export function createHttp(
 
   // ── 会话核心 ──
   const refresh = options.refresh;
+  // 显式配置锁名但关闭持久化：没有跨 tab 共享状态，锁不会生效，提示一次配置误区
+  if (
+    options.refreshLockName !== undefined &&
+    options.refreshLockName !== false &&
+    storageOptions === null
+  ) {
+    warnDev(
+      "已显式配置 refreshLockName，但 storage: false 时没有跨 tab 共享的会话状态，跨 tab 刷新锁不会生效。",
+    );
+  }
+  // 跨 tab 锁名与存储 key 绑定：同源下不同会话存储的客户端互不阻塞；
+  // 不持久化时没有可共享的 token，默认关闭
+  const refreshLockName =
+    options.refreshLockName ??
+    (storageOptions
+      ? `vueboot:http:refresh:${storageOptions.key ?? "app.auth"}`
+      : false);
   const session = new Session({
     storage,
     cookieMode,
     refreshTimeoutMs: options.refreshTimeoutMs,
     refreshCooldownMs: options.refreshCooldownMs,
     proactiveCooldownMs: options.proactiveCooldownMs,
+    isRecoverableError: options.isRecoverableError,
+    refreshLockName,
     refresh: refresh
       ? (refreshToken, signal, reason) =>
           refresh({ http: refreshHttp, refreshToken, signal, reason })

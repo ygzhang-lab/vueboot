@@ -40,8 +40,10 @@
 | `refreshWhen`               | `RefreshWhen`                    | HTTP 401 或业务码 401                              | 被动刷新判定，返回 `true` 时刷新并重放原请求                                                                                                                    | 0.3.0 |
 | `refreshBeforeExpirationMs` | `number`                         | `60_000`                                           | 临近过期的主动刷新阈值（毫秒），只交给 JWT 请求段使用                                                                                                           | 0.3.0 |
 | `refreshTimeoutMs`          | `number`                         | `10_000`                                           | 刷新超时（毫秒），超时 abort `signal`                                                                                                                           | 0.3.0 |
-| `refreshCooldownMs`         | `number`                         | `10_000`                                           | `unauthorized` / `bootstrap` 刷新失败后的冷却（毫秒）                                                                                                           | 0.3.0 |
+| `refreshCooldownMs`         | `number`                         | `10_000`                                           | `unauthorized` 刷新失败后的冷却（毫秒）；`bootstrap` 失败不写入该冷却（`0.7.0` 起）                                                                             | 0.3.0 / 0.7.0 |
 | `proactiveCooldownMs`       | `number`                         | `3_000`                                            | `proactive` 刷新失败后的冷却（毫秒），不阻塞 401 刷新                                                                                                           | 0.3.0 |
+| `isRecoverableError`        | `(error, reasons) => boolean`    | 见说明                                             | `invalid` / `refresh-failed` 的 `recoverable` 判定；默认 `reasons` 含 `unauthorized` → `false`，否则 network / timeout / HTTP >= 500 → `true`。抛错按 `false`     | 0.7.0 |
+| `refreshLockName`           | `string \| false`                | 按 `storage.key` 派生                              | 跨 tab 刷新互斥的 Web Locks 名称；`false` 关闭。`storage: false` 时默认关闭，显式传字符串也不会生效（开发期提示）；无 `navigator.locks` 时自动跳过                | 0.7.0 |
 | `apiKey`                    | `ApiKeyOptions`                  | 不启用                                             | `{ getApiKey, transport, headerName, authorizationScheme }`；`getApiKey` 抛错时请求以 `kind: "unknown"` 失败                                                    | 0.3.0 |
 | `unwrap`                    | `ResponseUnwrapOptions`          | 默认信封 `{ code, message, data }`                 | 信封字段适配 / 成功码判定 / `adapter` 函数适配                                                                                                                  | 0.3.0 |
 | `logger`                    | `HttpLogger`                     | 不记录                                             | 请求日志；刷新实例自动派生 `child("refresh")` 作用域。日志实现抛错被隔离，不中断请求                                                                            | 0.3.0 |
@@ -63,6 +65,7 @@
 - `apiKey.transport === "authorization"` 与 JWT 注入同时启用（即未显式 `jwt: false`）。
 - 自 `0.5.0` 起，配置字段类型不符也会在装配期抛 `TypeError`：`options` 非对象、`baseURL` 非字符串、`timeout` / 毫秒配置非有限非负数（`0` 合法）、布尔开关非 `boolean`、`headers` 非普通对象、`instance` / `refreshInstance` 非 axios 实例、`adapter` / `refresh` / `refreshWhen` 非函数、`apiKey` / `logger` / `storage` 形状非法、拦截器插槽不是函数或 `{ onFulfilled, onRejected }`。校验失败信息会带出具体配置路径。
 - 自 `0.6.1` 起追加：`options` 及 `headers` 属性读取抛错（Proxy / 抛错 getter）转成带路径的 `TypeError`；`headers` 的每个名称非空且值必须是字符串；`storage.key` / `storage.refreshKey` 必须是非空字符串；`storage.storage` 必须实现 `getItem` / `setItem` / `removeItem`；`unwrap.isSuccess` / `unwrap.adapter` 必须是函数，`unwrap.fields` 必须是对象，`code` / `message` / `data` 必须是字符串或字符串数组。
+- 自 `0.7.0` 起追加：`isRecoverableError` 必须是函数；`refreshLockName` 必须是非空字符串或 `false`（`new Session` 同样校验）。
 
 装配期开发警告（生产构建不输出，不改变注入行为）：
 
@@ -144,9 +147,11 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `refresh`             | `SessionRefresh`         | 无               | `(refreshToken, signal, reason) => Promise<AuthTokens>`，**位置参数**形式（`createHttp` 的 `refresh` 是对象参数形式，已被适配）                                                                                                    | 0.3.0 |
 | `cookieMode`          | `boolean`                | `false`          | refreshToken 只存在于 httpOnly cookie；只认严格 `true`，其它值按 `false`（`0.6.1`）                                                                                                                                                | 0.3.0 |
 | `refreshTimeoutMs`    | `number`                 | `10_000`         | 刷新超时；超时 abort `signal` 并以 `kind: "timeout"` 拒绝                                                                                                                                                                          | 0.3.0 |
-| `refreshCooldownMs`   | `number`                 | `10_000`         | `unauthorized` / `bootstrap` 失败冷却                                                                                                                                                                                              | 0.3.0 |
+| `refreshCooldownMs`   | `number`                 | `10_000`         | `unauthorized` 失败冷却；`bootstrap` 失败不写入（`0.7.0` 起）                                                                                                                                                                       | 0.3.0 / 0.7.0 |
 | `proactiveCooldownMs` | `number`                 | `3_000`          | `proactive` 失败冷却                                                                                                                                                                                                               | 0.3.0 |
 | `expiringThresholdMs` | `number`                 | `60_000`         | `getStatus()` / `isExpiringSoon()` / `getRefreshTokenStatus()` 的默认阈值；`createHttp` 不暴露该选项                                                                                                                               | 0.3.0 |
+| `isRecoverableError`  | `(error, reasons) => boolean` | 见 `recoverable` 说明 | `invalid` / `refresh-failed` 的 `recoverable` 判定；入参为失败错误与参与原因数组。默认 `reasons` 含 `unauthorized` → `false`，否则 network / timeout / HTTP >= 500 → `true`；只认严格 `true`，抛错按 `false` | 0.7.0 |
+| `refreshLockName`     | `string \| false`        | `"vueboot:http:refresh"` | 跨 tab 刷新互斥的 Web Locks 名称，`false` 关闭；`createHttp` 会按 storage key 派生为 `vueboot:http:refresh:<key>`。没有 `storage` 适配器时锁不会启用；无 `navigator.locks` 时自动跳过 | 0.7.0 |
 
 > 两处同名 `storage` 不要混淆：这里的 `SessionOptions.storage` 是会话持久化**适配器对象**；后面「存储」一节的 `SessionStorageOptions.storage` 是底层 **Web Storage 实例**（默认 `localStorage`）。使用 `createHttp` 时只配置后者，前者由插件内部装配。
 
@@ -227,10 +232,10 @@ const session = new Session({
 | `setTokens(tokens: AuthTokens, options?: { event?: "login" \| "refresh"; reason?: string }): TokenSnapshot` | `login` / 刷新的底层写入；`tokens` 非对象或缺少 `accessToken` 抛 `TypeError`，`disposed` 状态抛 `Error`；负数有效期抛 `RangeError` | 0.3.0 / 0.6.1 |
 | `updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot`                                | 局部更新（调试 / 外部续期）；先校验参数，`null` / 非对象（含数组）抛 `TypeError`；无 `accessToken` 抛 `Error`；`tokenType` / `accessToken` 非字符串抛 `TypeError`；派发 `refresh` | 0.3.0 / 0.6.1 |
 | `clear(reason?: string): void`                                                                              | 清空本地状态并写 `null` 到存储（其他 tab 才能感知登出），派发 `clear`                                                                    | 0.3.0 |
-| `refresh(reason?: RefreshReason): Promise<TokenSnapshot>`                                                   | 刷新 token，`reason` 默认 `"proactive"`；并发调用共享同一个 inflight；冷却中 / 未配置回调 / 无凭据时以 `Error`（带 `kind`）拒绝          | 0.3.0 |
-| `markInvalid(reason?: string): void`                                                                        | 派发一次 `invalid`（不清理 token）。供内部与高级场景使用                                                                                 | 0.3.0 |
+| `refresh(reason?: RefreshReason): Promise<TokenSnapshot>`                                                   | 刷新 token，`reason` 默认 `"proactive"`；并发调用共享同一个 inflight；启用锁时同一存储的多个 tab 串行刷新，锁内先重读存储（`0.7.0`）。冷却中 / 未配置回调 / 无凭据时以 `Error`（带 `kind`）拒绝 | 0.3.0 / 0.7.0 |
+| `markInvalid(reason?: string, error?: unknown): void`                                                       | 派发一次 `invalid`（不清理 token）。`error` 会经 `sanitizeErrorForPayload` 脱敏后写入 payload；手动调用时 `recoverable` 保持 `undefined`。供内部与高级场景使用 | 0.3.0 / 0.7.0 |
 | `markExpired(reason?: string): void`                                                                        | 派发一次 `expire`（同一 token 生命周期内只派发一次）                                                                                     | 0.3.0 |
-| `isCoolingDown(reason?: RefreshReason): boolean`                                                            | 指定原因的冷却是否仍在生效；`bootstrap` 不受冷却约束                                                                                     | 0.3.0 |
+| `isCoolingDown(reason?: RefreshReason): boolean`                                                            | 指定原因的冷却是否仍在生效；`bootstrap` 恒为 `false`（不受冷却约束，且失败也不写入认证冷却，`0.7.0`）                                      | 0.3.0 / 0.7.0 |
 | `resetCooldown(): void`                                                                                     | 清除两种失败冷却（调试 / 立即重试）                                                                                                      | 0.3.0 |
 | `getStatus(thresholdMs?: number): TokenStatus`                                                              | 当前 accessToken 状态                                                                                                                    | 0.3.0 |
 | `isAuthenticated(): boolean`                                                                                | 路由守卫用；`unknown` 视为已登录                                                                                                         | 0.3.0 |
@@ -269,10 +274,30 @@ interface SessionEventPayload {
   previous: TokenSnapshot | null;
   /** 事件原因；refresh-failed 并发时可能是 "proactive+unauthorized" */
   reason?: string;
-  /** 仅 refresh-failed 携带，已脱敏 */
+  /** invalid / refresh-failed 携带，已脱敏 */
   error?: unknown;
+  /**
+   * invalid / refresh-failed 携带：本次失败是否可能自愈（自 0.7.0 起）
+   * - true：客户端主动刷新遇到瞬态失败（network / timeout / HTTP >= 500）
+   * - false：权威失效（unauthorized）、本地凭据缺失或非瞬态错误
+   * - undefined：未经判定（如手动 markInvalid）
+   */
+  recoverable?: boolean;
 }
 ```
+
+派发顺序固定为 `invalid` → `change`（`invalid` 的追加总汇事件）→ `refresh-failed`，`0.7.0` 未调整。
+
+`recoverable` 默认判定（`0.7.0`）：
+
+| 条件 | 取值 |
+| --- | --- |
+| `reasons` 含 `unauthorized` | `false` |
+| 错误 `kind` 为 `network` / `timeout` | `true` |
+| 错误 `kind` 为 `http` 且 `status >= 500` | `true` |
+| 其它（`business` / `canceled` / `unknown` / 本地无凭据） | `false` |
+
+需要放宽（例如把 401 后的网络超时也视为可自愈）时传 `isRecoverableError`；回调抛错按 `false` 处理。
 
 | 事件             | 触发时机                                                                                          | 版本  |
 | ---------------- | ------------------------------------------------------------------------------------------------- | ----- |
@@ -280,10 +305,10 @@ interface SessionEventPayload {
 | `login`          | 从无 token 到有（也含跨 tab 同步到新登录）                                                        | 0.3.0 |
 | `refresh`        | 已有 token 被替换（含跨 tab 同步）                                                                | 0.3.0 |
 | `expire`         | accessToken 到期，按 `expiresAt` 精确调度，同一 token 只派发一次                                  | 0.3.0 |
-| `invalid`        | 被判定会话失效：服务端 401 刷新失败，或 `proactive` / `bootstrap` 刷新失败且 accessToken 已不可用 | 0.3.0 |
+| `invalid`        | 被判定会话失效：服务端 401 刷新失败，或 `proactive` / `bootstrap` 刷新失败且 accessToken 已不可用；payload 带脱敏 `error` 与 `recoverable`（`0.7.0`） | 0.3.0 / 0.7.0 |
 | `clear`          | 手动登出（`reason` 默认 `"logout"`）或外部登出（`"external-sync"`）                               | 0.3.0 |
 | `change`         | 总汇事件：除 `refresh-failed` 外的每个事件之后追加派发一次                                        | 0.3.0 |
-| `refresh-failed` | 任意刷新失败只派发一次（共享 inflight 内），`payload` 带 `error` 与 `reason`；并发原因用 `+` 汇总 | 0.3.0 |
+| `refresh-failed` | 任意刷新失败只派发一次（共享 inflight 内），`payload` 带 `error`、`recoverable` 与 `reason`；并发原因用 `+` 汇总（`recoverable` 自 0.7.0） | 0.3.0 / 0.7.0 |
 
 ### `restore()` 返回值
 
@@ -357,6 +382,22 @@ refreshWhen: ({ status, data }) =>
 5. 刷新请求走独立的 `refreshHttp` 实例（不挂认证插件），不会因为刷新请求再次 401 而递归。
 6. 刷新返回时会话版本（`version`）已变化（登出 / 重新登录 / 跨 tab 同步）时丢弃结果。
 
+#### 跨 tab 刷新协调（0.7.0）
+
+启用条件：`Session` 传入了 `storage`、`refreshLockName !== false`，且环境支持 `navigator.locks`
+（SecureContext：https / localhost；不支持时行为与旧版完全一致）。
+
+1. 刷新请求段外层获取同名 Web Lock；`createHttp` 按 `storage.key` 派生名称，
+   同源下不同 key 的客户端互不阻塞。
+2. 锁内先重读存储：若快照 `version > 本次 versionBefore` 且含可用 `accessToken`
+   （无 `expiresAt` 视为可用），按跨 tab 同步语义采纳（派发 `refresh` / `login`，
+   `reason` 为 `"external-sync"`，并清空冷却），**不再发起请求**。
+3. 锁内发现本实例 `version` 已变化（登录 / 登出 / 同步）时直接返回当前快照，不请求。
+4. 锁等待受 `refreshTimeoutMs` 约束；超时或获取失败时先重读一次存储，
+   仍未命中则**降级为无锁执行**（可用性优先）。
+5. 刷新成功后等待持久化写入完成再释放锁（兼容异步 `write`），其他 tab 才能读到新快照。
+6. `dispose()` 会中止仍在等待的锁。
+
 刷新回调拿到的是对象参数：
 
 ```ts
@@ -395,15 +436,16 @@ refresh: async ({ http, refreshToken, signal, reason }) => {
 
 ### 冷却
 
-| 失败原因                     | 冷却                           | 说明                           |
-| ---------------------------- | ------------------------------ | ------------------------------ |
-| `proactive`                  | `proactiveCooldownMs`，默认 3s | 不阻塞 401 刷新                |
-| `unauthorized` / `bootstrap` | `refreshCooldownMs`，默认 10s  | `bootstrap` 本身可绕过冷却重试 |
+| 失败原因        | 冷却                           | 说明                                                       |
+| --------------- | ------------------------------ | ---------------------------------------------------------- |
+| `proactive`     | `proactiveCooldownMs`，默认 3s | 不阻塞 401 刷新                                            |
+| `unauthorized`  | `refreshCooldownMs`，默认 10s  | 只由 `unauthorized` 失败写入                               |
+| `bootstrap`     | 无                             | 失败不写入认证冷却（`0.7.0`）；本身可绕过冷却重试          |
 
 - 冷却期内再次调用 `refresh()` 会立即以 `Error`（`kind: "unknown"`，文案「登录已过期，请稍后重试」）拒绝。
-- 并发刷新共享同一次请求，失败时按**所有参与原因**分别记录冷却，`refresh-failed` 的 `reason` 用 `+` 汇总（如 `proactive+unauthorized`）。
+- 并发刷新共享同一次请求，失败时按**所有参与原因**记录冷却，`refresh-failed` 的 `reason` 用 `+` 汇总（如 `proactive+unauthorized`）。纯 `bootstrap` 失败不再影响 `unauthorized` 刷新；`bootstrap+unauthorized` 并发失败仍记 unauthorized 冷却。
 - 任意一次刷新成功、重新登录（`login`）、跨 tab 同步到新 token 都会清空冷却。
-- 是否派发 `invalid`：`unauthorized` 视为服务端权威失效，只要本地还有 token 就派发；`proactive` / `bootstrap` 只在 accessToken 已不可用且本地仍有 token 时才派发，避免网络抖动把仍可用的会话踢下线。本地已无任何 token 时不派发。
+- 是否派发 `invalid`：`unauthorized` 视为服务端权威失效，只要本地还有 token 就派发；`proactive` / `bootstrap` 只在 accessToken 已不可用且本地仍有 token 时才派发，避免网络抖动把仍可用的会话踢下线。本地已无任何 token 时不派发。业务可用 payload 的 `recoverable` 决定是否软登出（`0.7.0`）。
 
 ### 刷新结果缺少 `expiresAt`
 

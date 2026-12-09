@@ -84,11 +84,28 @@
   （不能依赖刷新实现响应 abort，否则会永久挂起）；`setTokens` / `refresh` / `persist` /
   `scheduleExpiration` / `recordFailure` 均短路。
 - 主动刷新（`proactive`）在请求拦截器内完成；失败只降级为旧 token，不影响请求。
-- 冷却：proactive 默认 3s，unauthorized/bootstrap 默认 10s；bootstrap 可绕过冷却重试。
+- 冷却：proactive 默认 3s，unauthorized 默认 10s；**bootstrap 失败不写认证冷却**，
+  `isCoolingDown("bootstrap")` 恒为 `false`（bootstrap 本身可绕过冷却重试）。
+  `lastUnauthorizedFailedAt` 只由 `unauthorized` 参与失败写入，避免启动恢复的瞬态失败
+  阻塞随后同 tab 的 401 刷新；并发 `bootstrap+unauthorized` 失败仍记 unauthorized 冷却。
   刷新成功、重新登录、跨 tab 同步到新 token 都会清空冷却。
 - 刷新失败只派发 `invalid` / `refresh-failed`，**不自动登出**；跳转由业务订阅决定。
   其中 `unauthorized` 是服务端权威失效；`proactive` / `bootstrap` 只在 accessToken 已不可用时才 `invalid`，
   避免网络抖动把仍可用的会话踢下线。
+- `invalid` / `refresh-failed` 的 payload 带已脱敏的 `error` 与 `recoverable`：
+  默认 `reasons` 含 `unauthorized` → `false`，否则 network / timeout / HTTP >= 500 → `true`；
+  `SessionOptions.isRecoverableError(error, reasons)` 可覆盖（抛错按 `false`）。
+  手动 `markInvalid(reason, error?)` 不判定 `recoverable`（保持 `undefined`）。
+  派发顺序固定为 `invalid` → `change` → `refresh-failed`，不得调换。
+- 跨 tab 刷新单飞（0.7.0）：`SessionOptions.refreshLockName`（`false` 关闭）启用 Web Locks；
+  `createHttp` 按 `storage.key` 派生 `vueboot:http:refresh:<key>`，`storage: false` 时默认关闭。
+  锁内先重读存储：`stored.version > versionBefore` 且有可用 accessToken 时按
+  `hydrateFromExternal` 语义采纳（含 `external-sync` 事件）并跳过请求；
+  无 `navigator.locks`（SSR / 非安全上下文 / 旧浏览器）时行为与旧版一致（不重读）。
+  锁等待受 `refreshTimeoutMs` 约束，超时/获取失败先重读一次，仍未命中则降级无锁执行；
+  锁内刷新成功后必须 `await` 持久化写入（含异步适配器）再释放锁；`dispose()` 会中止锁等待。
+  没有 `storage` 适配器（`storage: false` / `Session` 未传 storage）时锁不会启用；
+  `createHttp` 对「显式 `refreshLockName` + `storage: false`」给开发期提示，不抛错。
 - `restore()` 的 `status` 只表示身份：`authenticated` 允许“刷新失败但 token 仍可用”；
   刷新结果看 `refresh`，业务判断用 `authenticated` / `isAuthenticated()`，不要用 `status === "expired"` 推断刷新失败。
 - token / snapshot 脏数据在入口归一化：空字符串视为缺失，`version` 必须是非负有限数。
@@ -116,6 +133,8 @@
   `TypeError("options 读取失败")`；`headers` 名称非空、每个值必须是字符串；
   `storage.key` / `refreshKey` 必须非空；`storage.storage` 必须实现 `getItem` / `setItem` /
   `removeItem`；`unwrap.isSuccess` / `adapter` 必须是函数，`fields` 各字段必须是字符串或字符串数组。
+- `isRecoverableError` 必须是函数，`refreshLockName` 必须是非空字符串或 `false`；
+  `createHttp` 与 `new Session` 两处都在构造期校验。
 - 自定义 `instance` 的 `defaults.headers` / `headers.common` 可能缺失，写静态头前必须
   安全初始化，直接 `Object.assign` 会抛原生 `TypeError`。
 - 内置 `jsonTokenSerializer.serialize` 必须保证返回 `string`：`JSON.stringify` 返回

@@ -438,7 +438,33 @@ createHttp({
 
 ### Q：刷新失败会自动登出吗？
 
-不会。刷新失败只派发 `invalid` / `refresh-failed`，是否跳转登录页由业务订阅事件决定；其中 `unauthorized` 被视为服务端权威失效。
+不会。刷新失败只派发 `invalid` / `refresh-failed`，是否跳转登录页由业务订阅事件决定。
+
+自 `0.7.0` 起，`invalid` 的 payload 带脱敏的 `error` 与 `recoverable`，可以区分「网络抖动」和「服务端权威失效」：
+
+```ts
+session.on("invalid", (payload) => {
+  // recoverable=true：客户端主动刷新遇到 network / timeout / HTTP >= 500
+  // 建议提示重试或保留登录态，不要直接踢回登录页
+  if (payload.recoverable) {
+    console.warn("会话刷新暂时失败，可重试", payload.error);
+    return;
+  }
+  // 权威失效（unauthorized）或非瞬态错误：按业务策略软登出 / 跳转登录
+  logout();
+});
+```
+
+默认规则：`unauthorized` 失败为 `false`；`proactive` / `bootstrap` 的 network / timeout / HTTP >= 500 为 `true`。需要把「401 后刷新超时」也视为可自愈时，传 `isRecoverableError` 覆盖判定。
+
+### Q：多个 Tab 同时过期会刷新几次？
+
+自 `0.7.0` 起，启用持久化时会用 Web Locks 做同源同存储的刷新互斥：一个 tab 刷新成功后，
+其他 tab 在锁内重读到更新的快照，直接采纳、不再发请求。锁名由 `storage.key` 派生，
+`storage: false` 时默认关闭，可用 `refreshLockName` 覆盖或传 `false` 关闭。
+
+限制：`navigator.locks` 只在安全上下文（https / localhost）可用；SSR、旧浏览器或不支持时
+自动回退为原来的「各 tab 各自刷新」，不会报错。
 
 ## 会话与事件速查
 
@@ -462,10 +488,10 @@ createHttp({
 | `login`          | 从无 token 到有                                       |
 | `refresh`        | 已有 token 被替换（含跨 tab 同步）                    |
 | `expire`         | accessToken 到期，按 `expiresAt` 精确调度，只派发一次 |
-| `invalid`        | 会话被判定失效（如服务端 401 刷新失败）               |
+| `invalid`        | 会话被判定失效（如服务端 401 刷新失败）；payload 带 `error` 与 `recoverable`，可区分瞬态失败 |
 | `clear`          | 手动或外部登出                                        |
 | `change`         | 任意状态变更的总汇事件                                |
-| `refresh-failed` | 任意刷新失败，payload 带 `error` 与 `reason`          |
+| `refresh-failed` | 任意刷新失败，payload 带 `error`、`recoverable` 与 `reason` |
 
 完整语义与 `restore()` 返回值见 [API.md 的 Session 一节](./API.md)。
 
@@ -489,7 +515,7 @@ createHttp({
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.61% | 93.01% | 98.85% | 97.44% |
+| 95.77% | 92.57% | 98.94% | 97.02% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

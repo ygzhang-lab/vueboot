@@ -5,8 +5,10 @@
  * - token 的唯一数据源；业务层只通过本对象读写
  * - 显式 restore() 完成水合、跨 tab 同步、过期调度与静默刷新
  * - 刷新单飞 + 会话代际守卫：并发请求只刷新一次，旧会话结果不会覆盖新会话
- * - 失败冷却按原因拆分：proactive 短冷却，unauthorized 使用常规冷却
- * - 刷新失败只派发 invalid 事件，不自动登出（由业务决定跳转）
+ * - 跨 tab 刷新互斥：支持 Web Locks 时同一存储的多个 tab 串行刷新，锁内先重读存储
+ * - 失败冷却按原因拆分：proactive 短冷却，unauthorized 使用常规冷却，bootstrap 不写冷却
+ * - 刷新失败只派发 invalid / refresh-failed 事件，不自动登出（由业务决定跳转）；
+ *   invalid payload 携带脱敏 error 与 recoverable，业务可据此区分瞬态失败与权威失效
  */
 import type {
   AuthTokens,
@@ -31,8 +33,16 @@ export interface SessionEventPayload {
   previous: TokenSnapshot | null;
   /** 事件原因；refresh-failed 并发时可能是 "proactive+unauthorized" 这样的汇总值 */
   reason?: string;
-  /** 仅 refresh-failed 事件携带 */
+  /** invalid / refresh-failed 携带：失败原因，已脱敏 */
   error?: unknown;
+  /**
+   * invalid / refresh-failed 携带：本次失败是否可能自愈。
+   * - true：客户端主动刷新（bootstrap / proactive）遇到瞬态失败（network / timeout / HTTP >= 500），
+   *   通常不应据此登出；
+   * - false：权威失效（unauthorized）、本地凭据缺失或非瞬态错误；
+   * - undefined：未经判定（如手动调用 markInvalid）。
+   */
+  recoverable?: boolean;
 }
 
 export type SessionEventType =
@@ -127,6 +137,27 @@ export interface SessionOptions {
   proactiveCooldownMs?: number;
   /** getStatus / isExpiringSoon 的默认阈值，默认 60s */
   expiringThresholdMs?: number;
+  /**
+   * invalid / refresh-failed 的 `recoverable` 判定。
+   *
+   * @param error 本次刷新失败的错误（createHttp 链路下通常是 NormalizedError）
+   * @param reasons 本次刷新参与的所有原因（并发时可能多于一个）
+   * @returns 是否可按「可自愈的瞬态失败」处理；只认严格 `true`
+   *
+   * 默认规则：`reasons` 含 `unauthorized` → false；否则 network / timeout /
+   * HTTP >= 500 → true。需要放宽（例如把 401 后的网络超时也视为可自愈）时传入自定义函数。
+   */
+  isRecoverableError?: (
+    error: unknown,
+    reasons: readonly RefreshReason[],
+  ) => boolean;
+  /**
+   * 跨 tab 刷新互斥使用的 Web Locks 名称；`false` 关闭。
+   * 默认 `"vueboot:http:refresh"`；`createHttp` 会按 storage key 派生。
+   * 没有 `storage` 适配器或环境没有 `navigator.locks`（SSR / 非安全上下文 /
+   * 旧浏览器）时自动跳过，行为与未启用时一致。
+   */
+  refreshLockName?: string | false;
 }
 
 type Listener = (payload: SessionEventPayload) => void;
@@ -241,6 +272,59 @@ function refreshError(kind: "timeout" | "unknown", message: string): Error {
 }
 
 /**
+ * 默认瞬态判定：只有传输层抖动视为「可自愈」。
+ * createHttp 链路下 error 是 NormalizedError；直接使用 Session 时业务可能抛
+ * 原生 AxiosError 或普通 Error，因此按属性鸭子类型判断，读取异常按 false。
+ */
+function isTransientRefreshError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  try {
+    const candidate = error as {
+      kind?: unknown;
+      status?: unknown;
+      response?: { status?: unknown };
+    };
+    if (candidate.kind === "network" || candidate.kind === "timeout") {
+      return true;
+    }
+    if (candidate.kind === "http") {
+      return typeof candidate.status === "number" && candidate.status >= 500;
+    }
+    // 原生 AxiosError 没有归一化的 kind，退回 HTTP 状态码
+    const status = candidate.response?.status;
+    return typeof status === "number" && status >= 500;
+  } catch {
+    return false;
+  }
+}
+
+interface LockManagerLike {
+  request<T>(
+    name: string,
+    options: { signal?: AbortSignal },
+    callback: (lock: unknown) => Promise<T> | T,
+  ): Promise<T>;
+}
+
+/** Web Locks 仅在支持的浏览器 / 安全上下文可用；不可用时静默回退到无锁路径 */
+function getLockManager(): LockManagerLike | null {
+  try {
+    if (typeof navigator === "undefined") return null;
+    const locks = (navigator as unknown as { locks?: LockManagerLike }).locks;
+    return locks && typeof locks.request === "function" ? locks : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 跨 tab 采纳存储快照时，要求 accessToken 存在且未过期（无 expiresAt 视为可用） */
+function hasUsableAccessToken(snapshot: TokenSnapshot): boolean {
+  if (!snapshot.accessToken) return false;
+  if (snapshot.expiresAt === undefined) return true;
+  return snapshot.expiresAt * 1000 > Date.now();
+}
+
+/**
  * 会话核心：token 的唯一数据源，负责状态、事件、持久化、刷新与启动恢复。
  *
  * 业务层通常通过 `createHttp(...).session` 使用；也可以在测试中单独实例化。
@@ -255,10 +339,15 @@ export class Session {
   /** 当前 inflight 的所有参与原因：并发调用方可能来自 proactive / unauthorized / bootstrap */
   private inflightReasons: Set<RefreshReason> | null = null;
   private lastProactiveFailedAt = 0;
-  private lastAuthFailedAt = 0;
+  /** 只由 unauthorized 刷新失败写入；bootstrap 失败不得阻塞随后的 401 刷新 */
+  private lastUnauthorizedFailedAt = 0;
   private expirationTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshController: AbortController | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 跨 tab 锁等待的取消句柄；dispose 时中止 */
+  private lockController: AbortController | null = null;
+  /** 最近一次持久化写入；锁内刷新成功后等待它完成再释放锁 */
+  private lastPersist: Promise<void> | null = null;
   /** dispose 时主动结算 inflight，避免刷新实现忽略 abort 后请求永久挂起 */
   private rejectInflightOnDispose: ((error: unknown) => void) | null = null;
   private disposed = false;
@@ -272,6 +361,12 @@ export class Session {
   private readonly refreshCooldownMs: number;
   private readonly proactiveCooldownMs: number;
   private readonly expiringThresholdMs: number;
+  private readonly isRecoverableError?: (
+    error: unknown,
+    reasons: readonly RefreshReason[],
+  ) => boolean;
+  /** 跨 tab 刷新锁名；false 表示关闭 */
+  private readonly refreshLockName: string | false;
   /** refreshToken 只存在于 httpOnly cookie */
   readonly cookieMode: boolean;
 
@@ -291,6 +386,8 @@ export class Session {
         refreshCooldownMs: options.refreshCooldownMs,
         proactiveCooldownMs: options.proactiveCooldownMs,
         expiringThresholdMs: options.expiringThresholdMs,
+        isRecoverableError: options.isRecoverableError,
+        refreshLockName: options.refreshLockName,
       };
     } catch {
       throw new TypeError("[session] options 读取失败，请传普通对象");
@@ -301,6 +398,19 @@ export class Session {
     }
     if (opts.refresh !== undefined && typeof opts.refresh !== "function") {
       throw new TypeError("[session] refresh 必须是函数");
+    }
+    if (
+      opts.isRecoverableError !== undefined &&
+      typeof opts.isRecoverableError !== "function"
+    ) {
+      throw new TypeError("[session] isRecoverableError 必须是函数");
+    }
+    if (
+      opts.refreshLockName !== undefined &&
+      opts.refreshLockName !== false &&
+      (typeof opts.refreshLockName !== "string" || !opts.refreshLockName)
+    ) {
+      throw new TypeError("[session] refreshLockName 必须是非空字符串或 false");
     }
     this.storage = storage;
     this.refreshImpl = opts.refresh;
@@ -317,6 +427,13 @@ export class Session {
     );
     this.expiringThresholdMs =
       normalizeThreshold(opts.expiringThresholdMs) ?? 60_000;
+    this.isRecoverableError = opts.isRecoverableError;
+    this.refreshLockName =
+      typeof opts.refreshLockName === "string" && opts.refreshLockName
+        ? opts.refreshLockName
+        : opts.refreshLockName === false
+          ? false
+          : "vueboot:http:refresh";
   }
 
   // ───────────────────────── 启动恢复 ─────────────────────────
@@ -774,8 +891,15 @@ export class Session {
     this.emit("clear", previous, resolvedReason);
   }
 
-  markInvalid(reason = "invalid"): void {
-    this.emit("invalid", this.getSnapshot(), toReason(reason) ?? "invalid");
+  /**
+   * 派发一次 `invalid`（不清理 token）。供内部与高级场景使用。
+   *
+   * @param reason 事件原因
+   * @param error 失败原因；会经 `sanitizeErrorForPayload` 脱敏后写入 payload。
+   *   手动调用时 `recoverable` 不判定，保持 `undefined`。
+   */
+  markInvalid(reason = "invalid", error?: unknown): void {
+    this.dispatchInvalid(reason, error, undefined);
   }
 
   markExpired(reason = "expired"): void {
@@ -823,41 +947,14 @@ export class Session {
 
     const core = (async () => {
       try {
-        // 落盘策略下 refreshToken 已过期时不再发起无意义请求，直接按会话失效处理。
-        // cookie 模式以浏览器 cookie 为准，本地过期时间可能不可靠，不做本地拦截。
-        if (!this.cookieMode && this.isRefreshTokenExpired()) {
-          throw refreshError("unknown", "登录凭证已过期，请重新登录");
-        }
-        // 落盘策略下没有 refreshToken 时刷新没有意义；放在 inflight 内，
-        // 并发调用共享同一次失败，避免重复派发 invalid
-        if (!refreshToken && !this.cookieMode) {
-          throw refreshError("unknown", "登录状态已失效，请重新登录");
-        }
-        const tokens = await this.withTimeout((signal) =>
-          refreshImpl(refreshToken, signal, resolvedReason),
+        return await this.runWithCrossTabLock(versionBefore, () =>
+          this.executeRefresh(
+            refreshImpl,
+            refreshToken,
+            versionBefore,
+            resolvedReason,
+          ),
         );
-        // 刷新返回时会话已变化（登出 / 重新登录 / 跨 tab 同步）→ 丢弃结果
-        if (this.state.version !== versionBefore) {
-          return this.getSnapshot();
-        }
-        // 后端不返回过期信息时沿用旧值，避免会话退化成 unknown 后不再主动刷新；
-        // 但旧值已经过去时不能沿用，否则刷新成功会被立即判为过期。
-        const hasExpiry =
-          (typeof tokens.expiresAt === "number" &&
-            Number.isFinite(tokens.expiresAt)) ||
-          (typeof tokens.expiresIn === "number" &&
-            Number.isFinite(tokens.expiresIn));
-        const reusableExpiry =
-          this.state.expiresAt !== undefined &&
-          this.state.expiresAt * 1000 > Date.now();
-        const nextTokens =
-          !hasExpiry && reusableExpiry
-            ? { ...tokens, expiresAt: this.state.expiresAt }
-            : tokens;
-        const snapshot = this.setTokens(nextTokens, { event: "refresh" });
-        this.lastProactiveFailedAt = 0;
-        this.lastAuthFailedAt = 0;
-        return snapshot;
       } catch (error) {
         // 失败副作用只在共享的 inflight 内执行一次，
         // 并发等待者不会重复派发 invalid / refresh-failed；
@@ -883,12 +980,161 @@ export class Session {
     }
   }
 
+  /** 实际刷新：本地凭据校验 → 请求 → 版本守卫 → 写入 */
+  private async executeRefresh(
+    refreshImpl: SessionRefresh,
+    refreshToken: string | undefined,
+    versionBefore: number,
+    resolvedReason: RefreshReason,
+  ): Promise<TokenSnapshot> {
+    // 落盘策略下 refreshToken 已过期时不再发起无意义请求，直接按会话失效处理。
+    // cookie 模式以浏览器 cookie 为准，本地过期时间可能不可靠，不做本地拦截。
+    if (!this.cookieMode && this.isRefreshTokenExpired()) {
+      throw refreshError("unknown", "登录凭证已过期，请重新登录");
+    }
+    // 落盘策略下没有 refreshToken 时刷新没有意义；放在 inflight 内，
+    // 并发调用共享同一次失败，避免重复派发 invalid
+    if (!refreshToken && !this.cookieMode) {
+      throw refreshError("unknown", "登录状态已失效，请重新登录");
+    }
+    const tokens = await this.withTimeout((signal) =>
+      refreshImpl(refreshToken, signal, resolvedReason),
+    );
+    // 刷新返回时会话已变化（登出 / 重新登录 / 跨 tab 同步）→ 丢弃结果
+    if (this.state.version !== versionBefore) {
+      return this.getSnapshot();
+    }
+    // 后端不返回过期信息时沿用旧值，避免会话退化成 unknown 后不再主动刷新；
+    // 但旧值已经过去时不能沿用，否则刷新成功会被立即判为过期。
+    const hasExpiry =
+      (typeof tokens.expiresAt === "number" &&
+        Number.isFinite(tokens.expiresAt)) ||
+      (typeof tokens.expiresIn === "number" &&
+        Number.isFinite(tokens.expiresIn));
+    const reusableExpiry =
+      this.state.expiresAt !== undefined &&
+      this.state.expiresAt * 1000 > Date.now();
+    const nextTokens =
+      !hasExpiry && reusableExpiry
+        ? { ...tokens, expiresAt: this.state.expiresAt }
+        : tokens;
+    const snapshot = this.setTokens(nextTokens, { event: "refresh" });
+    this.lastProactiveFailedAt = 0;
+    this.lastUnauthorizedFailedAt = 0;
+    return snapshot;
+  }
+
+  /**
+   * 跨 tab 刷新互斥：同一 origin + 同一存储的多个页面串行刷新。
+   * 无 storage / 关闭锁 / 环境不支持 LockManager 时直接执行，行为与旧版一致。
+   */
+  private async runWithCrossTabLock(
+    versionBefore: number,
+    run: () => Promise<TokenSnapshot>,
+  ): Promise<TokenSnapshot> {
+    if (!this.storage || this.refreshLockName === false) return run();
+    const locks = getLockManager();
+    if (!locks) return run();
+
+    const controller = new AbortController();
+    this.lockController = controller;
+    // 等待锁同样受刷新超时约束，避免被挂死的 tab 永久阻塞
+    const waitTimer =
+      this.refreshTimeoutMs > 0
+        ? setTimeout(() => controller.abort(), this.refreshTimeoutMs)
+        : null;
+    (waitTimer as unknown as { unref?: () => void } | null)?.unref?.();
+
+    let acquired = false;
+    let result: TokenSnapshot | undefined;
+    let failure: unknown;
+    let failed = false;
+    try {
+      await locks.request(
+        this.refreshLockName,
+        { signal: controller.signal },
+        async () => {
+          acquired = true;
+          try {
+            result = await this.runUnderLock(versionBefore, run);
+          } catch (error) {
+            failed = true;
+            failure = error;
+          }
+        },
+      );
+    } catch (lockError) {
+      if (this.disposed) {
+        throw refreshError("unknown", "[session] disposed");
+      }
+      // 回调内的刷新失败已被捕获，这里只可能是锁 API 自身异常或等待超时
+      if (acquired) throw lockError;
+      // 先看其他 tab 是否已写入新 token；仍未命中则降级为无锁执行（可用性优先）
+      const adopted = await this.adoptFromStorage(versionBefore);
+      return adopted ?? run();
+    } finally {
+      if (waitTimer) clearTimeout(waitTimer);
+      if (this.lockController === controller) this.lockController = null;
+    }
+
+    if (failed) throw failure;
+    return result ?? this.getSnapshot();
+  }
+
+  /** 锁内刷新：先重读存储，命中其他 tab 的新 token 就直接采纳，不再请求 */
+  private async runUnderLock(
+    versionBefore: number,
+    run: () => Promise<TokenSnapshot>,
+  ): Promise<TokenSnapshot> {
+    if (this.disposed) {
+      throw refreshError("unknown", "[session] disposed");
+    }
+    // 等待锁期间其他 tab 可能已经完成刷新
+    const adopted = await this.adoptFromStorage(versionBefore);
+    if (adopted) return adopted;
+    // 等待锁期间本实例状态已变化（登录 / 登出 / 跨 tab 同步）：不再发起请求
+    if (this.state.version !== versionBefore) {
+      return this.getSnapshot();
+    }
+    const snapshot = await run();
+    // 异步存储适配器：确认写入完成后再释放锁，其他 tab 才能读到新快照
+    await this.flushPersist();
+    return snapshot;
+  }
+
+  /**
+   * 从存储采纳比本次刷新更新的可用快照（与跨 tab 同步语义一致）。
+   *
+   * @returns 采纳后的快照；未命中返回 null
+   */
+  private async adoptFromStorage(
+    versionBefore: number,
+  ): Promise<TokenSnapshot | null> {
+    const stored = await this.readStoredSnapshot();
+    if (!stored || stored.version <= versionBefore) return null;
+    if (!hasUsableAccessToken(stored)) return null;
+    this.hydrateFromExternal(stored);
+    return this.getSnapshot();
+  }
+
+  private async readStoredSnapshot(): Promise<TokenSnapshot | null> {
+    try {
+      const raw = await Promise.resolve(this.storage?.read() ?? null);
+      if (this.disposed) return null;
+      return normalizeSnapshot(raw);
+    } catch {
+      return null;
+    }
+  }
+
   isCoolingDown(reason: RefreshReason = "proactive"): boolean {
     const resolvedReason = normalizeRefreshReason(reason);
+    // bootstrap 是可绕过冷却的恢复入口，任何原因都不报告为冷却中
+    if (resolvedReason === "bootstrap") return false;
     const failedAt =
       resolvedReason === "proactive"
         ? this.lastProactiveFailedAt
-        : this.lastAuthFailedAt;
+        : this.lastUnauthorizedFailedAt;
     const cooldownMs =
       resolvedReason === "proactive"
         ? this.proactiveCooldownMs
@@ -898,7 +1144,7 @@ export class Session {
 
   resetCooldown(): void {
     this.lastProactiveFailedAt = 0;
-    this.lastAuthFailedAt = 0;
+    this.lastUnauthorizedFailedAt = 0;
   }
 
   private recordFailure(
@@ -908,9 +1154,8 @@ export class Session {
     if (this.disposed) return;
     const now = Date.now();
     if (reasons.has("proactive")) this.lastProactiveFailedAt = now;
-    if (reasons.has("unauthorized") || reasons.has("bootstrap")) {
-      this.lastAuthFailedAt = now;
-    }
+    // 只有 unauthorized 是权威认证失败；bootstrap 失败不得阻塞随后的 401 刷新
+    if (reasons.has("unauthorized")) this.lastUnauthorizedFailedAt = now;
 
     // 服务端 401（unauthorized）是权威失效；proactive / bootstrap 是客户端主动刷新，
     // 只有 accessToken 已不可用时才判失效，避免网络抖动把手机会话踢下线。
@@ -919,8 +1164,9 @@ export class Session {
     const nothingToInvalidate =
       !this.hasAccessToken() && !this.hasRefreshToken();
     const reasonLabel = [...reasons].join("+");
+    const recoverable = this.isRecoverableFailure(error, reasons);
     if (!sessionStillUsable && !nothingToInvalidate) {
-      this.markInvalid(`refresh failed: ${reasonLabel}`);
+      this.dispatchInvalid(`refresh failed: ${reasonLabel}`, error, recoverable);
     }
     this.dispatch("refresh-failed", {
       type: "refresh-failed",
@@ -929,7 +1175,26 @@ export class Session {
       // 并发刷新可能同时服务多个原因，例如 "proactive+unauthorized"
       reason: reasonLabel,
       error: sanitizeErrorForPayload(error),
+      recoverable,
     });
+  }
+
+  /** recoverable 判定：默认只把客户端的瞬态失败视为可自愈 */
+  private isRecoverableFailure(
+    error: unknown,
+    reasons: ReadonlySet<RefreshReason>,
+  ): boolean {
+    if (this.isRecoverableError) {
+      try {
+        return (
+          this.isRecoverableError(error, [...reasons]) === true
+        );
+      } catch {
+        return false;
+      }
+    }
+    if (reasons.has("unauthorized")) return false;
+    return isTransientRefreshError(error);
   }
 
   private withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -1123,6 +1388,9 @@ export class Session {
     this.rejectInflightOnDispose = null;
     this.refreshController?.abort();
     this.refreshController = null;
+    // 中止仍在等待的跨 tab 锁，避免 dispose 后继续发起请求
+    this.lockController?.abort();
+    this.lockController = null;
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -1150,27 +1418,52 @@ export class Session {
     if (this.disposed) return;
     try {
       const result = this.storage?.write(snapshot);
-      void Promise.resolve(result).catch(() => {});
+      // 记录最近一次写入；锁内刷新成功后可等待落盘完成再释放锁
+      this.lastPersist = Promise.resolve(result).then(
+        () => {},
+        () => {},
+      );
     } catch {
-      /* 持久化失败不影响内存态 */
+      this.lastPersist = Promise.resolve();
     }
+  }
+
+  /** 等待最近一次持久化写入完成；自定义异步 write 时保证跨 tab 可见性 */
+  private async flushPersist(): Promise<void> {
+    await this.lastPersist;
   }
 
   private emit(
     type: SessionEventType,
     previous: TokenSnapshot | null,
     reason?: string,
+    extra?: Pick<SessionEventPayload, "error" | "recoverable">,
   ): void {
     const payload: SessionEventPayload = {
       type,
       snapshot: this.getSnapshot(),
       previous,
       reason,
+      ...extra,
     };
     this.dispatch(type, payload);
     if (type !== "change") {
       this.dispatch("change", { ...payload, type: "change" });
     }
+  }
+
+  /** invalid 统一出口：error 脱敏，recoverable 由失败原因判定 */
+  private dispatchInvalid(
+    reason: string,
+    error: unknown,
+    recoverable: boolean | undefined,
+  ): void {
+    this.emit("invalid", this.getSnapshot(), toReason(reason) ?? "invalid", {
+      ...(error === undefined
+        ? {}
+        : { error: sanitizeErrorForPayload(error) }),
+      ...(recoverable === undefined ? {} : { recoverable }),
+    });
   }
 
   private dispatch(type: SessionEventType, payload: SessionEventPayload): void {

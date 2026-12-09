@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { session } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -43,10 +43,12 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
-  if (to.meta.requiresAuth && !session.isAuthenticated()) {
+  // 0.7.0：degraded（可自愈失败）期间仍视为已登录，避免路由守卫把用户踢回登录页
+  const auth = useAuthStore()
+  if (to.meta.requiresAuth && !auth.authenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
-  if (to.name === 'login' && session.isAuthenticated()) {
+  if (to.name === 'login' && auth.authenticated) {
     return { name: 'home' }
   }
 })

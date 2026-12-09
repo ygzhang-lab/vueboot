@@ -184,8 +184,9 @@ rangeClamp(120, 0, 100); // 100
 ## 示例项目
 
 - [Vant 移动端骨架](example/vueboot-vant-skeleton/README.md)：Vite 7 + Vue 3 + Vue Router + Pinia + Vant 4，
-  演示 `@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper` 四个包的实际接入、
-  会话恢复、类型化事件与 `vite-plugin-mock` 路由；零依赖的 `@vueboot/helper` 未在该示例中接入。
+  接入全部五个 `@vueboot/*` 包（`^0.7.0`）：会话恢复、`invalid.recoverable` 分级与降级登录态、
+  JWT 刷新与跨 Tab 单飞、类型化事件、Mapper 适配、Helper 工具、`vite-plugin-mock` 路由，
+  以及 Node 环境下的 HTTP 适配层单测。
 
 ## 设计原则
 

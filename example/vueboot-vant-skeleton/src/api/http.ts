@@ -1,15 +1,14 @@
-import { createHttp, type NormalizedError } from '@vueboot/http'
-import { MapperQuery } from '@vueboot/mapper'
+import { createHttp } from '@vueboot/http'
 import { shallowRef } from 'vue'
+import {
+  isTransientRefreshFailure,
+  mapRefreshPayload,
+  summarizeError,
+  type HttpErrorSummary,
+} from './http-helpers'
 import { httpLogger } from './logger'
 
-/** 最近一次失败的归一化摘要，供 LabView 展示；不带 Authorization */
-export interface HttpErrorSummary {
-  kind: string
-  status?: number
-  code?: number | string
-  message: string
-}
+export type { HttpErrorSummary } from './http-helpers'
 
 export interface HttpStats {
   requests: number
@@ -26,18 +25,14 @@ export const httpStats = shallowRef<HttpStats>({
   lastError: null,
 })
 
-function summarizeError(error: unknown): HttpErrorSummary {
-  if (typeof error === 'object' && error !== null) {
-    const normalized = error as Partial<NormalizedError>
-    return {
-      kind: normalized.kind ?? 'unknown',
-      status: normalized.status,
-      code: normalized.code,
-      message:
-        normalized.message ?? (error instanceof Error ? error.message : '未知错误'),
-    }
-  }
-  return { kind: 'unknown', message: String(error) }
+/**
+ * 实验台开关：让刷新回调抛出 network 形状错误。
+ * 用于演示 0.7.0 的 `recoverable` 分级与冷却隔离；关闭后立刻可重试。
+ */
+let labTransientFailure = false
+
+export function setLabTransientFailure(enabled: boolean): void {
+  labTransientFailure = enabled
 }
 
 /**
@@ -57,6 +52,9 @@ export const { http, refreshHttp, session } = createHttp({
   unwrap: {
     isSuccess: (code) => code === 0 || code === '0' || code === 200 || code === '200',
   },
+  // 0.7.0：默认只把 bootstrap / proactive 的瞬态失败判为可自愈；
+  // 这里显式放宽，让「401 后刷新超时」也不会被误判为权威失效。
+  isRecoverableError: (error) => isTransientRefreshFailure(error),
   logger: httpLogger,
   interceptors: {
     request: {
@@ -100,32 +98,20 @@ export const { http, refreshHttp, session } = createHttp({
     },
   },
   refresh: async ({ http: refreshClient, refreshToken, signal }) => {
+    // 实验台：在发出请求前抛出一个 network 形状的错误，模拟断网 / 超时。
+    // 0.7.0 会据此把 invalid 标为 recoverable，且不阻塞随后的 401 刷新。
+    if (labTransientFailure) {
+      const error = new Error('[lab] 模拟刷新网络失败')
+      Object.assign(error, { kind: 'network' })
+      throw error
+    }
     const { data } = await refreshClient.post(
       '/auth/refresh',
       refreshToken ? { refresh_token: refreshToken } : {},
       { signal, skipAuth: true },
     )
-    // 0.4.1+ 的链式 required：所有候选都缺失时终结器直接抛 MapperError，
-    // 不需要再手写 `if (!accessToken) throw`。
-    const accessToken = MapperQuery(data)
-      .keys('access_token', 'accessToken', 'token')
-      .required()
-      .string('', { emptyAsInvalid: true })
-    const nextRefreshToken = MapperQuery(data)
-      .keys('refresh_token', 'refreshToken')
-      .string('')
-    // 0.4.1+ 的终结器 map：解析后统一把负数有效期归一为 0（兜底值也会经过 map）
-    const expiresIn = MapperQuery(data)
-      .keys('expires_in', 'expiresIn')
-      .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
-    const refreshExpiresIn = MapperQuery(data)
-      .keys('refresh_expires_in', 'refreshExpiresIn')
-      .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
-    return {
-      accessToken,
-      refreshToken: nextRefreshToken || undefined,
-      expiresIn: expiresIn || undefined,
-      refreshExpiresIn: refreshExpiresIn || undefined,
-    }
+    // 响应映射是纯函数（src/api/http-helpers.ts），并有对应单测：
+    // required() 缺 accessToken 抛 MapperError；{ map } 把负数有效期归一为 0。
+    return mapRefreshPayload(data)
   },
 })

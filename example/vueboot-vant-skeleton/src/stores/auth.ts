@@ -13,6 +13,8 @@ export interface SessionEventEntry {
   reason?: string
   time: string
   errorMessage?: string
+  /** 0.7.0：invalid / refresh-failed 的失败是否可自愈 */
+  recoverable?: boolean
 }
 
 /** 事件账本最多保留的条数 */
@@ -51,6 +53,7 @@ export function bindSessionEvents(): void {
         reason: payload.reason,
         time: new Date().toISOString(),
         errorMessage: payload.error ? toErrorText(payload.error) : undefined,
+        recoverable: payload.recoverable,
       }
       sessionEvents.value = [entry, ...sessionEvents.value].slice(
         0,
@@ -64,7 +67,21 @@ export const useAuthStore = defineStore('auth', () => {
   const user = shallowRef<User | null>(null)
   const pending = shallowRef(false)
   const error = shallowRef<string | null>(null)
-  const authenticated = shallowRef(session.isAuthenticated())
+  /** 0.7.0：本轮会话遇到可自愈的刷新失败，保留登录态等待恢复 */
+  const degraded = shallowRef(false)
+
+  function hasRenewableCredential(): boolean {
+    return session.cookieMode || session.hasRefreshToken()
+  }
+
+  function computeAuthenticated(): boolean {
+    return (
+      session.isAuthenticated() ||
+      (degraded.value && hasRenewableCredential())
+    )
+  }
+
+  const authenticated = shallowRef(computeAuthenticated())
   const tokenStatus = shallowRef(session.getStatus())
   const tokenExpiresAt = shallowRef(session.getSnapshot().expiresAt)
   const sessionVersion = shallowRef(session.getVersion())
@@ -78,8 +95,12 @@ export const useAuthStore = defineStore('auth', () => {
   const displayName = computed(() => user.value?.name ?? '访客')
 
   // session 是模块级单例；store 创建时订阅一次，后续登录 / 刷新 / 清理都同步到这里
+  session.on('invalid', (payload) => {
+    // 0.7.0：可自愈的 invalid 不清 token、不清用户，只标记降级
+    degraded.value = payload.recoverable === true
+  })
   session.on('change', () => {
-    authenticated.value = session.isAuthenticated()
+    authenticated.value = computeAuthenticated()
     tokenStatus.value = session.getStatus()
     tokenExpiresAt.value = session.getSnapshot().expiresAt
     sessionVersion.value = session.getVersion()
@@ -88,6 +109,16 @@ export const useAuthStore = defineStore('auth', () => {
     refreshExpiresAt.value = session.getSnapshot().refreshExpiresAt
     isRefreshTokenExpired.value = session.isRefreshTokenExpired()
     if (!authenticated.value) user.value = null
+  })
+  // 登录 / 刷新成功 / 清理后退出降级态
+  session.on('login', () => {
+    degraded.value = false
+  })
+  session.on('refresh', () => {
+    degraded.value = false
+  })
+  session.on('clear', () => {
+    degraded.value = false
   })
 
   async function login(account: string, password: string) {
@@ -179,6 +210,8 @@ export const useAuthStore = defineStore('auth', () => {
     pending,
     error,
     authenticated,
+    /** 0.7.0：可自愈失败期间为 true；UI 可据此展示「网络异常，正在恢复」 */
+    degraded,
     tokenStatus,
     tokenExpiresAt,
     sessionVersion,

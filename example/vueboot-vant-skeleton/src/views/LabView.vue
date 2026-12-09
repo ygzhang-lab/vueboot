@@ -15,12 +15,12 @@ import {
   parseInteger,
   rgbToOklch,
 } from '@vueboot/helper'
-import { toErrorText } from '@vueboot/http'
+import { toErrorText, type SessionEventPayload } from '@vueboot/http'
 import { showToast } from 'vant'
 import 'vant/es/toast/style'
 import { computed, onUnmounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { httpStats } from '@/api/http'
+import { httpStats, session, setLabTransientFailure } from '@/api/http'
 import {
   fetchBrokenNotice,
   fetchBusinessError,
@@ -287,7 +287,86 @@ async function probeSession() {
   }
 }
 
-// ---------- 7) 事件调试 ----------
+// ---------- 7) 瞬态失败分级（0.7.0） ----------
+interface RecoverableView {
+  recoverable: boolean | undefined
+  errorKind: string
+  status: string
+  bootstrapCooldown: boolean
+  unauthorizedCooldown: boolean
+  retryOk: boolean | null
+}
+
+const recoverableView = shallowRef<RecoverableView | null>(null)
+const webLocksAvailable =
+  typeof navigator !== 'undefined' && Boolean(navigator.locks)
+
+/** 让 bootstrap 刷新以 network 错误失败，观察 invalid.recoverable 与冷却隔离 */
+async function triggerRecoverableInvalid() {
+  if (!session.getSnapshot().accessToken) {
+    showToast('请先在登录页登录 demo/vueboot')
+    return
+  }
+  sessionBusy.value = true
+  try {
+    // accessToken 不可用时，bootstrap 失败才会派发 invalid
+    session.updateTokens({ expiresAt: Math.floor(Date.now() / 1000) - 1 })
+    setLabTransientFailure(true)
+    let payload: SessionEventPayload | undefined
+    const off = session.on('invalid', (next) => {
+      payload = next
+    })
+    try {
+      await session.refresh('bootstrap')
+    } catch {
+      /* 预期失败：invalid / refresh-failed 已派发 */
+    } finally {
+      off()
+      setLabTransientFailure(false)
+    }
+    const error = payload?.error as
+      | { kind?: unknown; status?: unknown }
+      | undefined
+    recoverableView.value = {
+      recoverable: payload?.recoverable,
+      errorKind: String(error?.kind ?? '—'),
+      status: String(error?.status ?? '—'),
+      bootstrapCooldown: session.isCoolingDown('bootstrap'),
+      unauthorizedCooldown: session.isCoolingDown('unauthorized'),
+      retryOk: null,
+    }
+    showToast(
+      payload ? '已触发可自愈 invalid' : '未收到 invalid，请查看下方事件账本',
+    )
+  } finally {
+    sessionBusy.value = false
+  }
+}
+
+/** bootstrap 失败后立即用 unauthorized 刷新，验证冷却没有互相污染 */
+async function retryAfterRecoverable() {
+  sessionBusy.value = true
+  try {
+    await session.refresh('unauthorized')
+    if (recoverableView.value) {
+      recoverableView.value = {
+        ...recoverableView.value,
+        retryOk: true,
+        unauthorizedCooldown: session.isCoolingDown('unauthorized'),
+      }
+    }
+    showToast('bootstrap 失败后 unauthorized 刷新成功')
+  } catch (cause) {
+    if (recoverableView.value) {
+      recoverableView.value = { ...recoverableView.value, retryOk: false }
+    }
+    showToast(toErrorText(cause))
+  } finally {
+    sessionBusy.value = false
+  }
+}
+
+// ---------- 8) 事件调试 ----------
 const labFeedback = shallowRef<string[]>([])
 const listenerInfo = shallowRef('')
 
@@ -347,7 +426,7 @@ onUnmounted(() => {
   offBoomSecond()
 })
 
-// ---------- 8) 环境与设备 ----------
+// ---------- 9) 环境与设备 ----------
 const uaRefreshing = shallowRef(false)
 
 const versionKnown = computed(() => isVersionKnown(ua.browserVersion))
@@ -580,7 +659,8 @@ function runAssertDemo() {
         <p v-if="secretError" class="lab-error">{{ secretError }}</p>
         <p class="lab-note">
           先点「模拟 token 失效」，再点 secret：被消费的 401 不会进入日志；流水里会出现 http.refresh
-          的刷新记录与随后的重放成功，会话面板会多出 invalid / refresh 事件。
+          的刷新记录与随后的重放成功，会话面板会多出 refresh 事件。只有刷新本身失败时，
+          才会看到 invalid / refresh-failed（0.7.0 起 payload 带 recoverable）。
         </p>
       </template>
       <p v-else class="panel-empty">请先在登录页登录 demo/vueboot。</p>
@@ -710,6 +790,10 @@ function runAssertDemo() {
           <dt>isRefreshTokenExpired</dt>
           <dd>{{ auth.isRefreshTokenExpired ? 'true' : 'false' }}</dd>
         </div>
+        <div>
+          <dt>degraded（0.7.0）</dt>
+          <dd>{{ auth.degraded ? 'true' : 'false' }}</dd>
+        </div>
       </dl>
       <div class="lab-actions">
         <van-button size="small" plain type="primary" :loading="sessionBusy" @click="refreshSession">
@@ -727,6 +811,9 @@ function runAssertDemo() {
           <div class="log-head">
             <code>{{ entry.type }}</code>
             <span>{{ entry.reason ?? '—' }}</span>
+            <span v-if="entry.recoverable !== undefined">
+              {{ entry.recoverable ? 'recoverable' : 'authoritative' }}
+            </span>
             <time>{{ clock(entry.time) }}</time>
           </div>
           <span v-if="entry.errorMessage" class="log-message">{{ entry.errorMessage }}</span>
@@ -734,6 +821,78 @@ function runAssertDemo() {
       </ol>
       <p v-else class="panel-empty">登录、刷新或模拟失效后，会话事件会出现在这里（最多 20 条）。</p>
       <p v-if="auth.error" class="lab-error">{{ auth.error }}</p>
+    </section>
+
+    <section class="vb-panel">
+      <header class="panel-head">
+        <h2>瞬态失败分级</h2>
+        <span>0.7.0 · invalid.recoverable</span>
+      </header>
+      <div class="lab-actions">
+        <van-button
+          size="small"
+          type="primary"
+          :loading="sessionBusy"
+          @click="triggerRecoverableInvalid"
+        >
+          模拟刷新网络失败
+        </van-button>
+        <van-button
+          size="small"
+          plain
+          type="primary"
+          :loading="sessionBusy"
+          :disabled="!recoverableView"
+          @click="retryAfterRecoverable"
+        >
+          立即 unauthorized 重试
+        </van-button>
+      </div>
+      <dl v-if="recoverableView" class="lab-fields">
+        <div>
+          <dt>invalid.recoverable</dt>
+          <dd>{{ String(recoverableView.recoverable) }}</dd>
+        </div>
+        <div>
+          <dt>error.kind</dt>
+          <dd>{{ recoverableView.errorKind }}</dd>
+        </div>
+        <div>
+          <dt>error.status</dt>
+          <dd>{{ recoverableView.status }}</dd>
+        </div>
+        <div>
+          <dt>isCoolingDown('bootstrap')</dt>
+          <dd>{{ String(recoverableView.bootstrapCooldown) }}</dd>
+        </div>
+        <div>
+          <dt>isCoolingDown('unauthorized')</dt>
+          <dd>{{ String(recoverableView.unauthorizedCooldown) }}</dd>
+        </div>
+        <div>
+          <dt>unauthorized 重试</dt>
+          <dd>
+            {{
+              recoverableView.retryOk === null
+                ? '—'
+                : recoverableView.retryOk
+                  ? '成功'
+                  : '失败'
+            }}
+          </dd>
+        </div>
+      </dl>
+      <p class="lab-note">
+        实验台开关注入 network 形状的刷新错误：<code>invalid.recoverable</code> 为
+        <code>true</code>，业务可据此保留登录态；bootstrap 失败不写 unauthorized 冷却，
+        因此「立即重试」会直接发起请求。
+      </p>
+      <p class="lab-note">
+        跨 Tab 单飞：当前环境
+        {{ webLocksAvailable ? '支持' : '不支持' }} Web Locks。
+        支持时，同一 <code>storage.key</code> 的多个 Tab 串行刷新，等待方在锁内重读存储后直接采纳；
+        不支持时自动回退为各 Tab 独立刷新，无需配置。
+      </p>
     </section>
 
     <section class="vb-panel">

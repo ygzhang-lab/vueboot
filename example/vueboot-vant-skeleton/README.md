@@ -1,7 +1,7 @@
 # VueBoot Vant Skeleton
 
-VueBoot 0.6.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
-五个 `@vueboot/*` 包均从 npm 安装（`^0.6.1`），不使用 monorepo 内的 workspace 软链。
+VueBoot 0.7.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
+五个 `@vueboot/*` 包均从 npm 安装（`^0.7.0`），不使用 monorepo 内的 workspace 软链。
 
 ## 快速开始
 
@@ -13,10 +13,10 @@ pnpm dev
 
 - 开发地址：<http://localhost:5174>
 - 演示账号：`demo` / `vueboot`
-- 其他命令：`pnpm build`、`pnpm preview`、`pnpm typecheck`
+- 其他命令：`pnpm test`、`pnpm build`、`pnpm preview`、`pnpm typecheck`
 
 > 本目录是独立项目，依赖与锁文件都在目录内。根目录的 `pnpm-workspace.yaml` 只包含
-> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.6.x 版本（当前 `^0.6.1`）。
+> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.7.x 版本（当前 `^0.7.0`）。
 
 ## 这个示例演示了什么
 
@@ -28,19 +28,23 @@ pnpm dev
 | 事件总线 | `src/events.ts`、`src/App.vue` | 类型化 `AppEvents`，`useEvent` / `useEventOnce` 自动清理，事件汇总到启动台 |
 | 主题 / 方向 / UA | `src/views/HomeView.vue`、`src/views/ProfileView.vue` | `setupEnvironment` 同步 Vant 暗色 class；`useUserAgent` 展示设备能力 |
 | 实体映射 | `src/api/schemas.ts` | `Mapper.define` 用候选键兼容 snake_case / camelCase 的 mock 数据 |
-| 链式必填与转换 | `src/api/http.ts`、`src/views/LabView.vue` | `MapperQuery(...).required()` 缺字段直接抛 `MapperError`；`{ map }` 归一化有效期 |
+| 链式必填与转换 | `src/api/http-helpers.ts`、`src/views/LabView.vue` | `MapperQuery(...).required()` 缺字段直接抛 `MapperError`；`{ map }` 归一化有效期 |
 | 跨域认证放行 | `src/api/lab.ts`、`src/views/LabView.vue` | 请求级 `allowCrossOriginAuth` 放行跨域绝对 URL 的 `Authorization` 注入 |
 | 通用工具 | `src/views/ProfileView.vue`、`src/views/LabView.vue` | `@vueboot/helper`：手机号脱敏、断言错误、颜色解析 / OKLCH / 对比度 / 色差 |
 | Mock 路由 | `mocks/` | `vite-plugin-mock` 在开发环境拦截 `/api/*` |
 | 实验台 `/lab` | `src/views/LabView.vue` | 十一个区块集中演示五个包的高频接口，不改变既有页面主流程 |
 | HTTP 日志与拦截器 | `src/api/logger.ts`、`src/api/http.ts` | `HttpLogger` 按 scope 记日志；`beforeAuth` / `afterAuth` / `afterSettled` 分别注入 trace、统计认证头与成功失败数 |
 | 会话事件与手动刷新 | `src/stores/auth.ts` | 订阅 7 种会话事件成账本；`refresh('proactive')` / `probe()` / `updateTokens()` 手动驱动 |
+| 瞬态失败分级（0.7.0） | `src/api/http.ts`、`src/stores/auth.ts`、`src/views/LabView.vue` | `isRecoverableError` 覆盖判定；`invalid.recoverable` 驱动 `degraded` 登录态，避免网络抖动踢人 |
+| 冷却按原因隔离（0.7.0） | `src/views/LabView.vue` | `bootstrap` 失败不写 `unauthorized` 冷却，实验中可立即重试并观察 `isCoolingDown` |
+| 跨 Tab 刷新单飞（0.7.0） | `src/api/http.ts` | 有持久化时自动启用 Web Locks；锁内重读并采纳其他 Tab 的新快照，无 `navigator.locks` 自动回退 |
+| 适配层单测 | `src/api/__tests__/http-helpers.test.ts` | 覆盖刷新响应映射、瞬态判定与错误摘要；Node 环境，不加载 Vite / mock |
 | Mapper 错误聚合 | `src/api/schemas.ts`、`src/api/lab.ts` | `required()` 缺字段时抛 `MapperError`，`error.api` 与 `error.issues` 一次收齐 |
 | 事件调试与错误隔离 | `src/events.ts`、`src/views/LabView.vue` | `eventBus` 门面 + `useEventManager`；监听器抛错只写日志，不影响后续监听器 |
 
 ## 实验台 /lab
 
-底部导航的「实验台」（`/lab`，无登录校验）把五个包的高频接口按 11 个区块排开：
+底部导航的「实验台」（`/lab`，无登录校验）把五个包的高频接口按 12 个区块排开：
 
 1. **HTTP 流水与统计**：`httpStats`（`requests` / `failures` / `authHeaders` / `lastError`）与 `httpLogs` 面板，
    展示拦截器与 `logger.child(scope)` 写入的记录，可一键清空。
@@ -49,30 +53,47 @@ pnpm dev
    `fetchPublicHealth` 走 `refreshHttp` 直连公开接口。
 3. **认证请求与被动刷新**：`GET /secure/secret` 需要有效 accessToken；「模拟 token 失效」把 accessToken
    改成 `invalid-token`，再请求时返回的业务 401 会被 jwt 拦截器消费并触发 `refresh` 回调，
-   原请求随后重放成功；被消费的 401 本身不会进入日志。
+   原请求随后重放成功；被消费的 401 本身不会进入日志。只有刷新本身失败时才会派发
+   `invalid` / `refresh-failed`（0.7.0 起 payload 带 `recoverable`）。
 4. **业务 500 归一化错误**：`GET /lab/error` 返回 HTTP 200 + `code: 500`，视图展示 `NormalizedError` 的
    `kind` / `status` / `code` / `message`，文案可用 `toErrorText` 直接取。
 5. **Mapper 错误聚合**：解析缺 `id` 的列表项，`MapperError.issues` 逐条列出失败字段。
 6. **MapperQuery required / map**：对缺 token 的 health 响应调用 `required().string()`，终结时抛
    `MapperError`（`api` 为 `<query>`，恰好一条 issue）；刷新链路同时用 `{ map }` 把负有效期归一为 0。
 7. **会话面板与三个动作**：`tokenStatus`、`sessionVersion`、`sessionId`、`refreshTokenStatus`、
-   `refreshExpiresAt`、`isRefreshTokenExpired` 以及会话事件账本；动作为 `refreshSession` / `probeSession` /
-   `simulateInvalidToken`。
-8. **事件调试**：`eventBus.emit` 触发 `lab:demo`，配合 `on` / `once` / `off` / `clear` / `listenerCount` /
+   `refreshExpiresAt`、`isRefreshTokenExpired`、`degraded` 以及会话事件账本；动作为
+   `refreshSession` / `probeSession` / `simulateInvalidToken`。
+8. **瞬态失败分级（0.7.0）**：「模拟刷新网络失败」把 accessToken 置为过期，再让刷新回调抛出
+   network 错误，观察 `invalid.recoverable`、`error.kind`、`isCoolingDown('bootstrap' /
+   'unauthorized')`；随后「立即 unauthorized 重试」验证 bootstrap 失败没有阻塞 401 刷新。
+   面板同时展示当前环境是否支持 Web Locks。
+9. **事件调试**：`eventBus.emit` 触发 `lab:demo`，配合 `on` / `once` / `off` / `clear` / `listenerCount` /
    `hasListeners` 观察注册与清理；`lab:demo:boom` 故意让首个监听器抛错，验证错误隔离。
-9. **环境与设备**：`useEnvironment` 的方向字段与视口、`useUserAgent` 的品牌 / 内核 / 浏览器 / 触摸能力，
-   以及子路径导入的 `isVersionKnown` / `isVersionAtLeast`；`refreshUserAgent()` 可重新解析。
-10. **跨域认证放行**：对同一跨域绝对 URL 发两次请求，由请求级 `adapter` 捕获实际请求头；
+10. **环境与设备**：`useEnvironment` 的方向字段与视口、`useUserAgent` 的品牌 / 内核 / 浏览器 / 触摸能力，
+    以及子路径导入的 `isVersionKnown` / `isVersionAtLeast`；`refreshUserAgent()` 可重新解析。
+11. **跨域认证放行**：对同一跨域绝对 URL 发两次请求，由请求级 `adapter` 捕获实际请求头；
     默认不注入 `Authorization`，传 `allowCrossOriginAuth: true` 后注入，`X-Trace-Id` 两次都在。
     默认分支会触发一次 `@vueboot/http` 的开发期警告（同文案只提示一次），属预期行为。
-11. **Helper 工具与颜色**：输入 HEX / `rgb()` 颜色，实时查看 `colorToHex` / `colorToRgb` / `rgbToOklch`、
+12. **Helper 工具与颜色**：输入 HEX / `rgb()` 颜色，实时查看 `colorToHex` / `colorToRgb` / `rgbToOklch`、
     亮度调整、反色、WCAG 对比度和 CIEDE2000 色差；「运行断言演示」展示 `assertRecord`
     的 `TypeError` / `RangeError`。
 
 推荐操作顺序：先登录 → 打开 `/lab` → 点「模拟 token 失效」→ 再请求 secret，
 在「HTTP 流水与统计」里观察 `http.refresh` 刷新记录与重放成功；被消费的 401 不会出现在流水里，
 `failures` 保持 0，终态错误（如业务 500）才会让 `failures` 与 `lastError` 增加。
-同时看会话面板多出的 `invalid` / `refresh` 事件。
+会话面板会多出 `refresh` 事件；接着点「模拟刷新网络失败」，可看到带 `recoverable` 的
+`invalid` / `refresh-failed`，以及冷却与手动重试的结果。
+
+## 适配层测试
+
+```bash
+pnpm test
+```
+
+- 只测与 Vue / axios 解耦的纯函数（`src/api/http-helpers.ts`），Node 环境，不加载 Vite 插件与 mock。
+- 覆盖刷新响应映射（snake_case / camelCase、负数有效期、缺失 accessToken）、
+  `recoverable` 瞬态判定矩阵（network / timeout / 5xx / 4xx / business）与错误摘要。
+- 刷新、重放、跨 Tab 等交互行为通过 `/lab` 手工验证，不引入浏览器测试环境。
 
 ## 接口覆盖表
 
@@ -87,7 +108,12 @@ pnpm dev
 | `interceptors.request.afterAuth` 统计携带 `Authorization` 的请求 | `src/api/http.ts` |
 | `interceptors.response.afterSettled`（成功 / 失败计数、`lastError`） | `src/api/http.ts` |
 | `refresh` 回调（`skipAuth` 直发刷新请求） | `src/api/http.ts` |
-| `MapperQuery` 解析刷新响应（`keys` / `string` / `int` / `emptyAsInvalid`） | `src/api/http.ts` |
+| `isRecoverableError`（0.7.0）：network / timeout / 5xx 判为可自愈 | `src/api/http.ts`、`src/api/http-helpers.ts` |
+| `invalid` / `refresh-failed` 的 `recoverable` 与脱敏 `error`（0.7.0） | `src/stores/auth.ts`、`src/views/LabView.vue` |
+| `degraded` 登录态：可自愈失败不清 token / 用户，路由守卫放行 | `src/stores/auth.ts`、`src/router/index.ts` |
+| `isCoolingDown()` 按原因隔离（0.7.0） | `src/views/LabView.vue` |
+| 跨 Tab 刷新锁：Web Locks 自动启用 / 无锁回退（0.7.0） | `src/api/http.ts`（createHttp 默认行为） |
+| `MapperQuery` 解析刷新响应（`keys` / `string` / `int` / `emptyAsInvalid`） | `src/api/http-helpers.ts` |
 | `refreshHttp` 直连公开接口（不注入 JWT） | `src/api/lab.ts` |
 | `skipUnwrap` 取原始响应体 | `src/api/lab.ts` |
 | `session.restore()` | `src/main.ts` |
@@ -141,9 +167,9 @@ pnpm dev
 | `.map()` 派生 `levelLabel` | `src/api/schemas.ts` |
 | `Mapper.raw`（`attachments` 原样透传） | `src/api/schemas.ts` |
 | `Mapper.int(..., { coerce: true })`（`views` / `uptimeMs` 接受字符串数字） | `src/api/schemas.ts` |
-| `MapperQuery` 取值（刷新响应、列表容器） | `src/api/http.ts`、`src/api/lab.ts` |
-| `MapperQuery.required()`（0.4.1+） | `src/api/http.ts`、`src/api/lab.ts`、`src/views/LabView.vue` |
-| 终结器 `{ map }` 选项（0.4.1+） | `src/api/http.ts` |
+| `MapperQuery` 取值（刷新响应、列表容器） | `src/api/http-helpers.ts`、`src/api/lab.ts` |
+| `MapperQuery.required()`（0.4.1+） | `src/api/http-helpers.ts`、`src/api/lab.ts`、`src/views/LabView.vue` |
+| 终结器 `{ map }` 选项（0.4.1+） | `src/api/http-helpers.ts` |
 | `MapperError`：`isMapperError` 收窄后读 `error.api` 与 `error.issues` | `src/api/lab.ts`、`src/views/LabView.vue` |
 
 ### @vueboot/helper
@@ -166,25 +192,30 @@ vueboot-vant-skeleton/
 ├─ src/
 │  ├─ api/                # createHttp 装配 + 接口函数 + Mapper schema
 │  │  ├─ http.ts          # createHttp：headers、logger、拦截器、refresh 回调、统计
+│  │  ├─ http-helpers.ts  # 纯函数：刷新响应映射、recoverable 判定、错误摘要
+│  │  ├─ __tests__/       # Node 环境单测（纯函数，无 Vue / axios 依赖）
 │  │  ├─ logger.ts        # httpLogger（含 child）/ eventLogger，写入日志面板
 │  │  ├─ lab.ts           # envelope / skipUnwrap / required / 跨域认证 / MapperError 演示
 │  │  ├─ auth.ts          # 登录、资料、登出
 │  │  ├─ notices.ts       # 通知列表
 │  │  └─ schemas.ts       # Mapper 定义（候选键、oneOf、map、raw、coerce）
-│  ├─ router/             # 路由与登录守卫
-│  ├─ stores/             # Pinia：auth 会话、activity 事件账本
+│  ├─ router/             # 路由与登录守卫（degraded 期间放行受保护页）
+│  ├─ stores/             # Pinia：auth 会话（含 degraded）、activity 事件账本
 │  ├─ views/              # 启动台 / 登录 / 通知 / 实验台 / 我的
-│  │  └─ LabView.vue      # 实验台：11 个演示区块
+│  │  └─ LabView.vue      # 实验台：12 个演示区块
 │  ├─ App.vue             # 底部导航 + App 级事件监听
 │  ├─ events.ts           # 类型化 EventManager（logger + onError）
 │  └─ main.ts             # 主题初始化、会话恢复、插件安装
 ├─ vite.config.ts         # Vue、Vant 按需导入、Mock 插件
+├─ vitest.config.ts       # 适配层单测（node 环境）
 └─ src/components.d.ts    # unplugin-vue-components 生成的组件类型
 ```
 
 ## Mock 说明
 
 - Mock 仅在 `pnpm dev` 时由 Vite 中间件生效；`pnpm build` 的产物会请求真实 `/api`，不包含 mock。
+- 实验台的「模拟刷新网络失败」不经过 mock：它由 `src/api/http.ts` 的 `setLabTransientFailure`
+  在刷新回调发出请求前注入 network 错误，用于演示 0.7.0 的 `recoverable` 分级。
 - 路由分别位于 `mocks/auth.ts`、`mocks/user.ts`、`mocks/notices.ts`、`mocks/lab.ts`，修改后自动重载。
 - 全部接口返回 `{ code, message, data }` 信封；业务失败统一用 HTTP 200 + 非 0 `code` 表达
   （`vite-plugin-mock` 的 `statusCode` 是方法级静态值，无法按请求变化）。
@@ -211,14 +242,16 @@ vueboot-vant-skeleton/
 
 ## 版本对齐
 
-示例锁定五个 `@vueboot/*` 包为 `^0.6.1`。五个包通过 Changesets `fixed` 共用版本号：任一条 changeset 会把
+示例锁定五个 `@vueboot/*` 包为 `^0.7.0`。五个包通过 Changesets `fixed` 共用版本号：任一条 changeset 会把
 `@vueboot/http`、`@vueboot/event`、`@vueboot/composables`、`@vueboot/mapper`、`@vueboot/helper`
 一起升到同一版本。
 
-本示例接入全部五个包；本目录自己的 `pnpm-lock.yaml` 已解析到 `0.6.1`（不是 workspace 软链），
-与 npm 上已发布的 `0.6.1` 一致。升级时把示例 `package.json` 里这五个包的版本统一改成同一版本，
+本示例接入全部五个包；本目录自己的 `pnpm-lock.yaml` 已解析到 `0.7.0`（不是 workspace 软链），
+与 npm 上已发布的 `0.7.0` 一致。升级时把示例 `package.json` 里这五个包的版本统一改成同一版本，
 同步 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`，再重新安装。
 
 相对 0.4.0，本示例额外覆盖：`MapperQuery.required()` / `{ map }`（0.4.1）、请求级
 `allowCrossOriginAuth`（0.4.2）、`@vueboot/helper` 颜色函数（0.5.0）、断言选项 `{ from, message, allowEmpty }`
-与 `isHex` / `parseInteger`（0.6.0）。0.5.0 / 0.6.1 的入参兜底加固不改变公共用法。
+与 `isHex` / `parseInteger`（0.6.0）。0.7.0 新增：`invalid` / `refresh-failed` 的 `recoverable` 分级、
+`isRecoverableError` 覆盖、`bootstrap` 冷却隔离、跨 Tab Web Locks 单飞，以及适配层纯函数单测；
+这些能力均为向后兼容扩展，唯一行为变化是 `isCoolingDown('bootstrap')` 恒为 `false`。

@@ -169,7 +169,8 @@ try {
 
 `kind` 取值：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`。请求级开关（`skipAuth` / `skipRefresh` / `skipApiKey` / `skipUnwrap` / `retryUnauthorized` / `allowCrossOriginAuth`）见下方「常用任务」。
 
-完整可运行工程（路由守卫、Pinia 镜像会话、日志与刷新回调）见 [Vant 移动端骨架](../../example/vueboot-vant-skeleton/README.md)。
+完整可运行工程（路由守卫、Pinia 镜像会话、`invalid.recoverable` 分流与 `degraded` 登录态、
+跨 Tab 刷新单飞、日志与刷新回调）见 [Vant 移动端骨架](../../example/vueboot-vant-skeleton/README.md)。
 
 ## 认证方式
 

@@ -1,4 +1,4 @@
-# @vueboot/composables — 主题 / 横竖屏 / User-Agent
+# @vueboot/composables — 主题 / 横竖屏 / User-Agent / HTTP 请求
 
 ← [VueBoot](../../README.md) · [Composables 接口参考（API）](./API.md)
 
@@ -8,7 +8,11 @@
 视口尺寸、以及 UA 解析出的系统 / 浏览器 / App 容器。状态是模块级单例的只读响应式对象，
 同时自动把结果同步到 `<html>` 上，CSS 可以直接用。
 
-依赖：`vue` 3.5+（无第三方运行时依赖）。
+另提供 `@vueboot/composables/use-http` 子路径：对接任意 axios 实例的请求封装，可自由选择
+响应式句柄（`useHttp`）或 Promise 风格（`useSyncHttp`），自动处理请求取消、竞态互斥与
+loading / data / error 状态。
+
+依赖：`vue` 3.5+；`use-http` 子路径另需 `axios` 1.7+（可选 peer 依赖，仅类型引用，运行时零依赖）。
 
 | 入口                                  | 返回                             | 作用                                                   |
 | ------------------------------------- | -------------------------------- | ------------------------------------------------------ |
@@ -23,11 +27,14 @@
 | `@vueboot/composables/use-user-agent` | `UserAgentState`                 | 窄入口：只含 `useUserAgent()`                          |
 | `@vueboot/composables/user-agent`     | —                                | 纯函数：`parseUserAgent` / 能力探查 / 版本工具         |
 | `@vueboot/composables/orientation`    | —                                | 纯函数：`resolveOrientation`                           |
+| `@vueboot/composables/use-http`       | `setupHttp` / `useHttp` / `useSyncHttp` | HTTP 请求封装（响应式句柄 / Promise 风格）        |
 
 ## 安装
 
 ```bash
 pnpm add @vueboot/composables vue
+# 使用 HTTP 子路径时再安装 axios（可选 peer 依赖）
+pnpm add axios
 ```
 
 ## 按需引入与 tree-shaking
@@ -46,6 +53,12 @@ const env = useEnvironment();
 ```ts
 import { useUserAgent } from "@vueboot/composables/use-user-agent";
 const ua = useUserAgent();
+```
+
+HTTP 请求封装只从子路径导入（不进入主入口，未安装 axios 的项目不受影响）：
+
+```ts
+import { setupHttp, useHttp, useSyncHttp } from "@vueboot/composables/use-http";
 ```
 
 纯函数（不依赖 Vue、可在服务端用）仍走 `@vueboot/composables/user-agent` 与
@@ -71,6 +84,61 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 > 属性已经是解包后的值：模板和脚本里都写 `env.isPortrait` / `ua.isWeChat`，**不要**再写
 > `.value`。CSS 侧可以直接用 `html[data-theme="dark"]`、`html[data-orientation="portrait"]`
 > 或 `.light` / `.dark` class。
+
+## HTTP 请求（useHttp / useSyncHttp）
+
+先在应用入口注入你的 axios 实例（可以是 `@vueboot/http` 的 `createHttp()` 返回的 `http`）：
+
+```ts
+import { setupHttp } from "@vueboot/composables/use-http";
+import { http } from "@/http";
+
+setupHttp(http);
+```
+
+每次使用时可自由选择风格，二者共享默认实例与取消逻辑：
+
+```ts
+import { useHttp, useSyncHttp } from "@vueboot/composables/use-http";
+
+// Promise 风格：方法与 axios 签名一致
+const { get, post } = useSyncHttp();
+const res = await get<User[]>("/users");
+
+// 响应式风格：返回响应式句柄，模板直接写 handle.loading / handle.data
+const reactiveHttp = useHttp();
+const detail = reactiveHttp.get<User>("/user/1");
+// detail.status / detail.loading / detail.data / detail.response / detail.error / detail.canceled
+```
+
+```vue
+<script setup lang="ts">
+import { useHttp } from "@vueboot/composables/use-http";
+
+const { get } = useHttp();
+const detail = get<User>("/user/1");
+</script>
+
+<template>
+  <div v-if="detail.loading">加载中…</div>
+  <div v-else-if="detail.error">加载失败</div>
+  <div v-else-if="detail.canceled">已取消</div>
+  <div v-else>{{ detail.data?.name }}</div>
+</template>
+```
+
+- **自动取消**：组件 / 作用域卸载时自动取消在途请求；`useHttp({ autoCancel: false })` 可关闭。
+- **手动取消**：单请求传 `config.signal`（或响应式句柄 `handle.cancel()`），
+  按 `cancelKey` 用 `cancel("key")`，全部用 `cancelAll()`。
+- **竞态控制**：传 `cancelKey`，同实例内同 key 新请求自动取消旧请求。
+- **延迟 / 手动执行**：`useHttp({ immediate: false })` 或单次
+  `get(url, { immediate: false })` 返回 idle 句柄，调用 `handle.execute()` 发起或再次请求。
+- **多实例项目**：`useHttp({ instance: otherAxios })` / `useSyncHttp({ instance: otherAxios })`
+  单次覆盖默认实例。
+
+> 状态对象是 `shallowReadonly(reactive(...))`：属性自动解包，模板和脚本都写
+> `detail.loading`，**不要**写 `.value`，**不要解构状态字段**；`watch` 传 getter：
+> `watch(() => detail.loading, cb)`。方法可以安全解构：`const { get, post } = useHttp()`。
 
 ## 作为插件安装
 
@@ -226,13 +294,67 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 监听在首次初始化时注册，不会因为调用方组件卸载而停止。完整的触发源与更新方式见
 [API.md 的「响应式与更新时机」](./API.md#响应式与更新时机)。
 
+**i) `useHttp` 和 `useSyncHttp` 怎么选？**
+
+- 模板里要直接展示 `loading` / `data` / `error`、需要手动刷新（`execute()`）或延迟请求，
+  选响应式风格 `useHttp`；
+- 命令式调用、拿到 axios `AxiosResponse` 直接 `await` / 链式处理，选 `useSyncHttp`；
+- 两者可以在同一项目甚至同一组件里混用，每次调用各自维护独立状态。
+
+**j) 如何取消单个请求或全部请求？**
+
+```ts
+const { get, cancel, cancelAll } = useHttp();
+
+// 单个请求：原生 AbortController
+const controller = new AbortController();
+get("/users", { signal: controller.signal });
+controller.abort();
+
+// 单个响应式句柄
+const detail = get("/user/1");
+detail.cancel();
+
+// 按 cancelKey 取消
+get("/search?q=a", { cancelKey: "search" });
+cancel("search");
+
+// 全部取消
+cancelAll();
+```
+
+取消产生的错误是 axios `CanceledError`（`code: "ERR_CANCELED"`），不会写入 `error`；
+调用方仍需处理返回的 Promise 的 rejection，句柄的 `canceled` 会变为 `true`。
+
+**k) 怎么延迟发送请求或手动刷新？**
+
+```ts
+const http = useHttp({ immediate: false });
+const req = http.get("/list", { initialData: [] }); // 此时 status=idle，不发请求
+await req.execute(); // 点击按钮 / 条件满足时发起
+await req.execute(); // 再次调用会先取消当前在途请求，再重新发起
+```
+
+`immediate` 也可以只对某一次请求覆盖：`http.get("/list", { immediate: false })`。
+请求期间 `data` 保留旧值，成功后才替换；失败时 `error` 写入错误，重试开始时会清空。
+
+**l) 实例级 loading / data / error 怎么用？**
+
+```ts
+const { get, loading, error, clearError } = useHttp();
+```
+
+`loading` / `pendingCount` / `data` / `error` 是只读自动解包属性；`loading` 在任意并发请求
+在途时为 `true`，全部 settle 后为 `false`。`error` 记录最近一次非取消失败，成功请求会
+清空，也可以手动 `clearError()`。
+
 ## 测试覆盖率
 
 `pnpm test:coverage` 最近一次全量结果：
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 96.73% | 93.68% | 98.55% | 98.19% |
+| 97.63% | 94.87% | 99.01% | 98.71% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

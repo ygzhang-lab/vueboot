@@ -1,7 +1,7 @@
 {
   "name": "@vueboot/composables",
   "version": "0.8.0",
-  "description": "Vue 3 主题、屏幕方向与 User-Agent 解析工具——响应式状态",
+  "description": "Vue 3 主题、屏幕方向、User-Agent 解析与 Axios 请求封装——响应式状态",
   "keywords": [
     "vue",
     "vue3",
@@ -10,6 +10,8 @@
     "dark-mode",
     "orientation",
     "user-agent",
+    "axios",
+    "http",
     "typescript",
     "tree-shaking"
   ],
@@ -54,6 +56,11 @@
       "import": "./dist/use-user-agent.js",
       "default": "./dist/use-user-agent.js"
     },
+    "./use-http": {
+      "types": "./dist/use-http.d.ts",
+      "import": "./dist/use-http.js",
+      "default": "./dist/use-http.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -74,6 +81,12 @@
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
+    "axios": "^1.7.0",
     "vue": "^3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "axios": {
+      "optional": true
+    }
   }
 }

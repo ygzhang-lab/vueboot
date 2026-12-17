@@ -193,6 +193,9 @@ importers:
 
   packages/composables:
     dependencies:
+      axios:
+        specifier: ^1.7.0
+        version: 1.21.1(debug@4.4.3)
       vue:
         specifier: ^3.5.0
         version: 3.5.46(typescript@5.8.3)

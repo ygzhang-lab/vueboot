@@ -5,6 +5,7 @@ export default defineConfig({
     index: "src/index.ts",
     environment: "src/environment.ts",
     "use-user-agent": "src/use-user-agent.ts",
+    "use-http": "src/use-http.ts",
     "user-agent": "src/user-agent.ts",
     orientation: "src/orientation.ts",
   },

@@ -9,6 +9,8 @@ import {
   MapperError,
   type KeysInput,
   type MapperBoolOptions,
+  type MapperFloatOptions,
+  type MapperIntegerOptions,
   type MapperIssue,
   type MapperMap,
   type MapperMapOption,
@@ -28,31 +30,28 @@ import {
   normalizeRecordDefault,
   normalizeStringDefault,
   optionObject,
+  resolveFloatRounding,
+  resolveIntegerRoundMode,
   resolvePath,
   resolveStringList,
+  roundToInteger,
+  roundToPrecision,
   toBoolLoose,
   toFiniteNumber,
   type PathSegments,
 } from "./internal";
 import { resolveNumberCoerce } from "./field";
 
-type NumberKind = "int" | "float";
-
-/** 数字终结器共用解析；返回 INVALID 表示当前候选不匹配 */
-function parseNumber(
+/** 数字终结器共用的有限数字解析；返回 INVALID 表示当前候选不匹配 */
+function parseFiniteNumber(
   raw: unknown,
-  kind: NumberKind,
   options: MapperNumberOptions | boolean,
 ): number | typeof INVALID {
-  if (kind === "int") {
-    if (Number.isInteger(raw)) return raw as number;
-  } else if (typeof raw === "number" && Number.isFinite(raw)) {
-    return raw;
-  }
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
   const coerce = resolveNumberCoerce(options);
   if (coerce) {
     const n = toFiniteNumber(raw);
-    if (n !== undefined && (kind === "float" || Number.isInteger(n))) return n;
+    if (n !== undefined) return n;
   }
   return INVALID;
 }
@@ -138,31 +137,58 @@ export interface MapperQuery {
   /**
    * **终结**：取整数。非有限数字 `defaultVal` 回退为 `0`。
    *
+   * 浮点数按 {@link MapperIntegerOptions.roundMode} 取整，默认 `"trunc"`
+   * （向零截断）；兜底值同样取整。`map` 在取整之后执行。
+   *
    * @param defaultVal 缺失时的兜底值，默认 `0`
-   * @param options `boolean` 简写或数字 / `map` 选项
+   * @param options `boolean` 简写或整数 / `map` 选项
    * @returns 整数或兜底值
-   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
+   * @throws {TypeError} `options` 是数组，`options.map` 非法，
+   *   或 `roundMode` 不是四种策略之一
    */
+  integer(
+    defaultVal?: number,
+    options?: (MapperIntegerOptions & MapperMapOption<number>) | boolean,
+  ): number;
+
+  /**
+   * {@link integer} 的别名（签名、默认值与抛错行为完全一致）。
+   *
+   * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`，并按 `roundMode` 取整
+   * @param options `boolean` 简写或整数 / `map` 选项；数组抛 `TypeError`
+   * @returns 整数或兜底值
+   * @throws {TypeError} `options` 是数组，`options.map` 非法，或 `roundMode` 不是四种策略之一
+   * @deprecated 自 `0.8.0` 起改用 {@link integer}；`int()` 将在 `0.9.0` 移除。
+   */
+  // TODO(0.9.0): 移除 int 别名，同步删除接口声明与测试中的废弃标记。
   int(
     defaultVal?: number,
-    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+    options?: (MapperIntegerOptions & MapperMapOption<number>) | boolean,
   ): number;
 
   /**
    * **终结**：取浮点数（任意有限数字）。非有限数字 `defaultVal` 回退为 `0`。
    *
+   * 可通过 {@link MapperFloatOptions.precision} / {@link MapperFloatOptions.roundMode}
+   * 舍入；未指定 `precision` 时保留全部小数。兜底值同样参与舍入，
+   * `map` 在舍入之后执行。
+   *
    * @param defaultVal 缺失时的兜底值，默认 `0`
-   * @param options `boolean` 简写或数字 / `map` 选项
+   * @param options `boolean` 简写或浮点数字 / `map` 选项
    * @returns 有限数字或兜底值
-   * @throws {TypeError} `options` 是数组，或 `options.map` 非法
+   * @throws {TypeError} `options` 是数组，`options.map` 非法，`precision` 不是数字，
+   *   或 `roundMode` 不是四种策略之一
+   * @throws {RangeError} `precision` 不是 `0..100` 的整数
    */
   float(
     defaultVal?: number,
-    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
+    options?: (MapperFloatOptions & MapperMapOption<number>) | boolean,
   ): number;
 
   /**
    * **终结**：取任意有限数字（{@link float} 的语义别名）。
+   *
+   * 与 {@link float} 的区别：不接受 `precision` / `roundMode`，始终保留全部小数。
    *
    * @param defaultVal 缺失时的兜底值，默认 `0`
    * @param options `boolean` 简写或数字 / `map` 选项
@@ -349,7 +375,7 @@ class MapperInstance implements MapperQuery {
         : optionObject<MapperMapOption<number>>(options).map;
     return this.resolve<number>(
       (raw) => {
-        const parsed = parseNumber(raw, "float", options);
+        const parsed = parseFiniteNumber(raw, options);
         return parsed === INVALID ? INVALID : Math.abs(parsed);
       },
       normalizeNumberDefault(defaultVal),
@@ -357,32 +383,62 @@ class MapperInstance implements MapperQuery {
     );
   }
 
-  int(
+  integer(
     defaultVal = 0,
-    options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
+    options: (MapperIntegerOptions & MapperMapOption<number>) | boolean = false,
   ): number {
     const map =
       typeof options === "boolean"
         ? undefined
         : optionObject<MapperMapOption<number>>(options).map;
+    const roundMode = resolveIntegerRoundMode(options);
+    const finish = (value: number): number =>
+      roundToInteger(value, roundMode);
     return this.resolve<number>(
-      (raw) => parseNumber(raw, "int", options),
-      normalizeNumberDefault(defaultVal),
+      (raw) => {
+        const parsed = parseFiniteNumber(raw, options);
+        return parsed === INVALID ? INVALID : finish(parsed);
+      },
+      finish(normalizeNumberDefault(defaultVal)),
       map,
     );
   }
 
+  /**
+   * `integer` 的别名（签名、默认值与抛错行为完全一致）。
+   *
+   * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`，并按 `roundMode` 取整
+   * @param options `boolean` 简写或整数 / `map` 选项；数组抛 `TypeError`
+   * @returns 整数或兜底值
+   * @throws {TypeError} `options` 是数组，`options.map` 非法，或 `roundMode` 不是四种策略之一
+   * @deprecated 自 `0.8.0` 起改用 `integer`；`int()` 将在 `0.9.0` 移除。
+   */
+  int(
+    defaultVal = 0,
+    options: (MapperIntegerOptions & MapperMapOption<number>) | boolean = false,
+  ): number {
+    return this.integer(defaultVal, options);
+  }
+
   float(
     defaultVal = 0,
-    options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
+    options: (MapperFloatOptions & MapperMapOption<number>) | boolean = false,
   ): number {
     const map =
       typeof options === "boolean"
         ? undefined
         : optionObject<MapperMapOption<number>>(options).map;
+    const rounding = resolveFloatRounding(options);
+    const finish = (value: number): number =>
+      rounding.precision === undefined
+        ? value
+        : roundToPrecision(value, rounding.precision, rounding.roundMode);
     return this.resolve<number>(
-      (raw) => parseNumber(raw, "float", options),
-      normalizeNumberDefault(defaultVal),
+      (raw) => {
+        const parsed = parseFiniteNumber(raw, options);
+        return parsed === INVALID ? INVALID : finish(parsed);
+      },
+      finish(normalizeNumberDefault(defaultVal)),
       map,
     );
   }
@@ -391,7 +447,15 @@ class MapperInstance implements MapperQuery {
     defaultVal = 0,
     options: (MapperNumberOptions & MapperMapOption<number>) | boolean = false,
   ): number {
-    return this.float(defaultVal, options);
+    const map =
+      typeof options === "boolean"
+        ? undefined
+        : optionObject<MapperMapOption<number>>(options).map;
+    return this.resolve<number>(
+      (raw) => parseFiniteNumber(raw, options),
+      normalizeNumberDefault(defaultVal),
+      map,
+    );
   }
 
   bool(

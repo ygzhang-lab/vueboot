@@ -54,7 +54,7 @@ describe("数字 coerce 只认 JSON 数字字面量", () => {
       expect(MapperQuery({ v: raw }).keys("v").float(-1, { coerce: true })).toBe(
         -1,
       );
-      expect(MapperQuery({ v: raw }).keys("v").int(-1, { coerce: true })).toBe(
+      expect(MapperQuery({ v: raw }).keys("v").integer(-1, { coerce: true })).toBe(
         -1,
       );
       expect(
@@ -63,11 +63,14 @@ describe("数字 coerce 只认 JSON 数字字面量", () => {
     }
   });
 
-  it("int() 拒绝小数，接受 3.0", () => {
+  it("integer() 对小数按默认 trunc 取整，int() 别名行为一致", () => {
+    expect(
+      MapperQuery({ v: "3.5" }).keys("v").integer(-1, { coerce: true }),
+    ).toBe(3);
+    expect(
+      MapperQuery({ v: "3.0" }).keys("v").integer(-1, { coerce: true }),
+    ).toBe(3);
     expect(MapperQuery({ v: "3.5" }).keys("v").int(-1, { coerce: true })).toBe(
-      -1,
-    );
-    expect(MapperQuery({ v: "3.0" }).keys("v").int(-1, { coerce: true })).toBe(
       3,
     );
   });
@@ -78,8 +81,8 @@ describe("数字 coerce 只认 JSON 数字字面量", () => {
   });
 
   it("未开 coerce 时数字字符串一律回退，数字仍命中", () => {
-    expect(MapperQuery({ v: "18" }).keys("v").int(7)).toBe(7);
-    expect(MapperQuery({ v: 18 }).keys("v").int(7)).toBe(18);
+    expect(MapperQuery({ v: "18" }).keys("v").integer(7)).toBe(7);
+    expect(MapperQuery({ v: 18 }).keys("v").integer(7)).toBe(18);
     expect(MapperQuery({ v: "3.14" }).keys("v").float(7)).toBe(7);
     expect(MapperQuery({ v: Number.NaN }).keys("v").float(7)).toBe(7);
     expect(MapperQuery({ v: Number.POSITIVE_INFINITY }).keys("v").float(7)).toBe(

@@ -16,6 +16,7 @@
 import {
   boolCore,
   createField,
+  integerCore,
   numberCore,
   oneOfCore,
   rawCore,
@@ -31,6 +32,10 @@ import {
   normalizeNumberDefault,
   normalizeRecordDefault,
   normalizeStringDefault,
+  resolveFloatRounding,
+  resolveIntegerRoundMode,
+  roundToInteger,
+  roundToPrecision,
 } from "./internal";
 import {
   arrayCore,
@@ -41,6 +46,8 @@ import {
 } from "./schema";
 import type {
   MapperBoolOptions,
+  MapperFloatOptions,
+  MapperIntegerOptions,
   MapperNumberOptions,
   MapperStringOptions,
 } from "./types";
@@ -63,7 +70,7 @@ function oneOfDefaultNormalizer<T extends string | number>(
 /**
  * 映射工具主入口。
  *
- * 基础类型字段（`string` / `int` / `float` / `number` / `bool`）的签名与
+ * 基础类型字段（`string` / `integer` / `float` / `number` / `bool`）的签名与
  * 链式终结器一致：`defaultVal` 在前、`options` 在后。
  * `array` / `record` / `oneOf` 按各自语义定义参数，不套用该顺序。
  */
@@ -81,7 +88,7 @@ export class Mapper {
    * @example
    * ```ts
    * const card = Mapper.define({
-   *   cardId: Mapper.int().required(),
+   *   cardId: Mapper.integer().required(),
    *   title: Mapper.string(),
    * });
    * const entity = card.parse(raw, { api: 'card/list' });
@@ -117,49 +124,86 @@ export class Mapper {
   }
 
   /**
-   * 整数字段（签名与链式 `.int()` 一致）。
+   * 整数字段（签名与链式 `.integer()` 一致）。
+   *
+   * 浮点数按 `options.roundMode` 取整，默认 `"trunc"`（向零截断）；
+   * 兜底值同样取整。`coerce` 开启时字符串小数也先转数字再取整。
    *
    * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`
-   * @param options `boolean` 简写或 {@link MapperNumberOptions}；
+   * @param options `boolean` 简写或 {@link MapperIntegerOptions}；
    *   `true` 等价于 `{ coerce: true }`
    * @returns 整数字段描述符
+   * @throws {TypeError} `roundMode` 不是四种策略之一
    *
    * @example
    * ```ts
-   * Mapper.int(0, { coerce: true });
+   * Mapper.integer(0, { coerce: true, roundMode: "ceil" });
    * ```
    */
+  static integer(
+    defaultVal = 0,
+    options: MapperIntegerOptions | boolean = false,
+  ): Field<number> {
+    const roundMode = resolveIntegerRoundMode(options);
+    const normalizeDefault = (value: unknown): number =>
+      roundToInteger(normalizeNumberDefault(value), roundMode);
+    return createField(
+      integerCore(resolveNumberCoerce(options), roundMode),
+      normalizeDefault(defaultVal),
+      normalizeDefault,
+    );
+  }
+
+  /**
+   * {@link integer} 的别名（签名、默认值与抛错行为完全一致）。
+   *
+   * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`，并按 `roundMode` 取整
+   * @param options `boolean` 简写或 {@link MapperIntegerOptions}；
+   *   `true` 等价于 `{ coerce: true }`，数组抛 `TypeError`
+   * @returns 整数字段描述符
+   * @throws {TypeError} `options` 是数组，或 `roundMode` 不是四种策略之一
+   * @deprecated 自 `0.8.0` 起改用 {@link integer}；`int()` 将在 `0.9.0` 移除。
+   */
+  // TODO(0.9.0): 移除 int 别名，同步删除文档与测试中的废弃标记。
   static int(
     defaultVal = 0,
-    options: MapperNumberOptions | boolean = false,
+    options: MapperIntegerOptions | boolean = false,
   ): Field<number> {
-    return createField(
-      numberCore("int", resolveNumberCoerce(options)),
-      normalizeNumberDefault(defaultVal),
-      normalizeNumberDefault,
-    );
+    return Mapper.integer(defaultVal, options);
   }
 
   /**
    * 浮点 / 任意有限数字字段（签名与链式 `.float()` 一致）。
    *
-   * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`
-   * @param options `boolean` 简写或 {@link MapperNumberOptions}
+   * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`，
+   *   并同样按 `options.precision` / `options.roundMode` 舍入
+   * @param options `boolean` 简写或 {@link MapperFloatOptions}
    * @returns 数字字段描述符
+   * @throws {TypeError} `precision` 不是数字，或 `roundMode` 不是四种策略之一
+   * @throws {RangeError} `precision` 不是 `0..100` 的整数
    */
   static float(
     defaultVal = 0,
-    options: MapperNumberOptions | boolean = false,
+    options: MapperFloatOptions | boolean = false,
   ): Field<number> {
+    const rounding = resolveFloatRounding(options);
+    const normalizeDefault = (value: unknown): number => {
+      const n = normalizeNumberDefault(value);
+      return rounding.precision === undefined
+        ? n
+        : roundToPrecision(n, rounding.precision, rounding.roundMode);
+    };
     return createField(
-      numberCore("float", resolveNumberCoerce(options)),
-      normalizeNumberDefault(defaultVal),
-      normalizeNumberDefault,
+      numberCore(resolveNumberCoerce(options), rounding),
+      normalizeDefault(defaultVal),
+      normalizeDefault,
     );
   }
 
   /**
    * 任意有限数字字段（{@link float} 的语义别名）。
+   *
+   * 与 {@link float} 的区别：不接受 `precision` / `roundMode`，始终保留全部小数。
    *
    * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`
    * @param options `boolean` 简写或 {@link MapperNumberOptions}
@@ -170,7 +214,7 @@ export class Mapper {
     options: MapperNumberOptions | boolean = false,
   ): Field<number> {
     return createField(
-      numberCore("float", resolveNumberCoerce(options)),
+      numberCore(resolveNumberCoerce(options)),
       normalizeNumberDefault(defaultVal),
       normalizeNumberDefault,
     );

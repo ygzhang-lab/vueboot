@@ -16,7 +16,7 @@ function catchIssue(run: () => unknown) {
 describe("链式 required", () => {
   it("所有候选缺失时抛 MapperError，path 为首个候选路径", () => {
     const err = catchIssue(() =>
-      MapperQuery({}).keys("id", ["data", "id"]).required().int(),
+      MapperQuery({}).keys("id", ["data", "id"]).required().integer(),
     );
     expect(err.api).toBeUndefined();
     expect(err.issues[0]?.path).toBe("id");
@@ -25,7 +25,7 @@ describe("链式 required", () => {
 
   it("候选存在但类型不符时 message 为类型不符", () => {
     const err = catchIssue(() =>
-      MapperQuery({ n: "18" }).keys("n").required().int(),
+      MapperQuery({ n: "18" }).keys("n").required().integer(),
     );
     expect(err.issues[0]?.path).toBe("n");
     expect(err.issues[0]?.message).toBe("类型不符（尝试 n）");
@@ -41,20 +41,20 @@ describe("链式 required", () => {
   });
 
   it("required 优先于终结器默认值", () => {
-    expect(() => MapperQuery({}).keys("n").required().int(5)).toThrow(
+    expect(() => MapperQuery({}).keys("n").required().integer(5)).toThrow(
       MapperError,
     );
   });
 
   it("未声明候选键时 path 为 <query>", () => {
-    const err = catchIssue(() => MapperQuery({}).required().int());
+    const err = catchIssue(() => MapperQuery({}).required().integer());
     expect(err.issues[0]?.path).toBe("<query>");
     expect(err.issues[0]?.message).toBe("字段缺失（未声明候选键）");
   });
 
   it("只有空白字符串候选时归类为字段缺失", () => {
     const err = catchIssue(() =>
-      MapperQuery({ id: "   " }).keys("id").required().int(),
+      MapperQuery({ id: "   " }).keys("id").required().integer(),
     );
     expect(err.issues[0]?.message).toBe("字段缺失（尝试 id）");
   });
@@ -66,15 +66,15 @@ describe("链式 required", () => {
 
   it("required 不可变，不影响基础查询", () => {
     const base = MapperQuery({}).keys("n");
-    expect(() => base.required().int()).toThrow(MapperError);
-    expect(base.int(7)).toBe(7);
+    expect(() => base.required().integer()).toThrow(MapperError);
+    expect(base.integer(7)).toBe(7);
   });
 });
 
 describe("终结器 map 选项", () => {
   it("单个函数作用于解析结果", () => {
     expect(
-      MapperQuery({ n: 2 }).keys("n").int(0, { map: (n) => n * 10 }),
+      MapperQuery({ n: 2 }).keys("n").integer(0, { map: (n) => n * 10 }),
     ).toBe(20);
   });
 
@@ -93,13 +93,13 @@ describe("终结器 map 选项", () => {
   });
 
   it("兜底值也执行 map", () => {
-    expect(MapperQuery({}).keys("n").int(5, { map: (n) => n * 2 })).toBe(10);
+    expect(MapperQuery({}).keys("n").integer(5, { map: (n) => n * 2 })).toBe(10);
   });
 
   it("required 抛错时不执行 map", () => {
     const fn = vi.fn((n: number) => n * 2);
     expect(() =>
-      MapperQuery({}).keys("n").required().int(0, { map: fn }),
+      MapperQuery({}).keys("n").required().integer(0, { map: fn }),
     ).toThrow(MapperError);
     expect(fn).not.toHaveBeenCalled();
   });
@@ -107,7 +107,7 @@ describe("终结器 map 选项", () => {
   it("map 异常原样抛出", () => {
     const boom = new Error("boom");
     expect(() =>
-      MapperQuery({ n: 1 }).keys("n").int(0, {
+      MapperQuery({ n: 1 }).keys("n").integer(0, {
         map: () => {
           throw boom;
         },
@@ -168,6 +168,6 @@ describe("终结器 map 选项", () => {
   });
 
   it("数字 boolean 简写仍然可用", () => {
-    expect(MapperQuery({ n: "18" }).keys("n").int(0, true)).toBe(18);
+    expect(MapperQuery({ n: "18" }).keys("n").integer(0, true)).toBe(18);
   });
 });

@@ -25,13 +25,13 @@ const name = MapperQuery(api)
   .string("匿名", { emptyAsInvalid: true });
 ```
 
-依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `int()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，省略默认值时按类型取零值（`""` / `0` / `false` / `[]` / `{}`；`raw()` 为 `undefined`）。
+依次尝试 `api.nickname` → `api.name` → `api.user.displayName`，第一个可用字符串胜出；都不可用（含空串）时返回 `"匿名"`。`string()` / `integer()` / `bool()` / `array()` / `record()` 等终结方法都支持这种写法，省略默认值时按类型取零值（`""` / `0` / `false` / `[]` / `{}`；`raw()` 为 `undefined`）。
 
 链式入口还可以标记必填、在解析后追加转换：
 
 ```ts
 // 所有候选都缺失或类型不符时直接抛 MapperError
-MapperQuery(api).keys("id", ["data", "id"]).required().int();
+MapperQuery(api).keys("id", ["data", "id"]).required().integer();
 
 // map 在终结器解析（含兜底值）之后按顺序执行
 MapperQuery(api)
@@ -45,7 +45,7 @@ MapperQuery(api)
 import { Mapper, type Infer } from "@vueboot/mapper";
 
 const card = Mapper.define({
-  cardId: Mapper.int().required(),
+  cardId: Mapper.integer().required(),
   periodStartAt: Mapper.string().map(toDayjs), // toDayjs 为业务转换函数；输出类型变为 Dayjs
   remark: Mapper.string().optional(), // 缺失时为 undefined
   notices: Mapper.array(
@@ -64,19 +64,50 @@ type Card = Infer<typeof card>;
 转换速查（完整规则表见 [API.md](./API.md)）：
 
 - `string()` 默认 `trim()`；加 `{ emptyAsInvalid: true }` 后空串视为无效，继续回退。
-- `int()` / `float()` 严格只认 JS 数字；后端给字符串时加 `{ coerce: true }`。
+- `integer()` 接受有限数字，浮点按 `{ roundMode }` 取整（默认 `trunc`）；`int()` 是废弃别名。
+- `integer()` / `float()` 严格只认 JS 数字；后端给字符串时加 `{ coerce: true }`。
+- `float()` 可用 `{ precision, roundMode }` 按小数位舍入；`number()` 不支持，保留全部小数。
 - `bool()` 宽松：`0/1`、`"1"/"0"`、`"true"/"false"`、`"yes"/"no"`、`"on"/"off"` 都能转。
 
 ## 常用任务
 
 ### 数字字符串怎么办
 
-`int()` / `float()` / `number()` 默认严格，`"18"` 不会被当成数字。确认后端给的是 JSON 数字字符串时显式开启 `coerce`（只认 JSON 数字文法，`0x10`、`1_000`、`+1`、`.5`、`5.` 一律拒绝）：
+`integer()` / `float()` / `number()` 默认严格，`"18"` 不会被当成数字。确认后端给的是 JSON 数字字符串时显式开启 `coerce`（只认 JSON 数字文法，`0x10`、`1_000`、`+1`、`.5`、`5.` 一律拒绝）：
 
 ```ts
-MapperQuery(api).keys("count").int(0, { coerce: true }); // "18" → 18
-Mapper.int(0, true); // boolean 简写
+MapperQuery(api).keys("count").integer(0, { coerce: true }); // "18" → 18
+Mapper.integer(0, true); // boolean 简写
 ```
+
+### 浮点数转整数
+
+后端偶尔把整数字段给成 `1.9` 这样的浮点。`integer()` 接受任意有限数字，按 `roundMode`
+取整（`trunc` 向零 / `floor` 向下 / `ceil` 向上 / `round` 四舍五入），默认 `trunc`：
+
+```ts
+MapperQuery(api).keys("age").integer(); // 1.9 → 1，-1.9 → -1
+Mapper.integer(0, { roundMode: "round" }); // 1.5 → 2
+```
+
+取整同样作用于兜底值，`map` 在取整之后执行；`NaN` / `Infinity` 仍视为不匹配。
+`int()` / `Mapper.int()` 是它的废弃别名，行为一致，将在 `0.9.0` 移除——新代码请用 `integer()`。
+细节见 [API.md](./API.md#整数取整roundmode)。
+
+### 浮点数保留小数位
+
+后端给的金额 / 比例常带一长串浮点尾巴。`float()` 支持 `precision`（保留小数位数）与
+`roundMode`（`trunc` 向零 / `floor` 向下 / `ceil` 向上 / `round` 四舍五入，默认 `round`）：
+
+```ts
+MapperQuery(api).keys("price").float(0, { precision: 2 }); // 12.3456 → 12.35
+Mapper.float(0, { precision: 1, roundMode: "ceil" }); // 1.21 → 1.3
+```
+
+省略 `precision` 时不做任何处理，保留全部小数。舍入同样作用于兜底值，`map` 在舍入之后执行；
+`number()` / `abs()` 不支持这两个选项，`integer()` 只支持 `roundMode` 而不支持 `precision`。
+`precision` 必须是 `0..100` 的整数，非法值会抛 `TypeError` / `RangeError`，
+详见 [API.md](./API.md#浮点精度precision--roundmode)。
 
 ### 多级路径与多候选
 
@@ -125,13 +156,16 @@ try {
 ## FAQ
 
 **传入错误类型会怎样？**
-自 `0.5.0` 起，非法 keys、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确错误：候选类型错误抛 `TypeError`，空参数 / 空数组候选抛 `Error`；`null` / 非对象 options 按省略处理。自 `0.6.1` 起，`options` 传数组会抛 `TypeError`，`.default(v)` 与构造器 `defaultVal` 使用同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。`raw(defaultVal)` 显式传 `null` 时会原样返回该值（当前已知限制），详见 [API.md](./API.md#边界条件)。合法的候选语义、`required` 聚合与原型安全不变。
+自 `0.5.0` 起，非法 keys、非函数 `map`、非数组 `oneOf` 白名单、畸形字段表会抛明确错误：候选类型错误抛 `TypeError`，空参数 / 空数组候选抛 `Error`；`null` / 非对象 options 按省略处理。自 `0.6.1` 起，`options` 传数组会抛 `TypeError`，`.default(v)` 与构造器 `defaultVal` 使用同一套归一化：基础类型字段的非法值回退零值，`oneOf` 的默认值必须在白名单内。`raw(defaultVal)` 显式传 `null` 时会原样返回该值（当前已知限制），详见 [API.md](./API.md#边界条件)。合法的候选语义、`required` 聚合与原型安全不变。自 `0.8.0` 起，未知 `roundMode` 与非法 `precision` 也会在终结调用 / 构造字段时抛 `TypeError` / `RangeError`。
+
+**`int()` 还能用吗？**
+能用，`int()` / `Mapper.int()` 与 `integer()` / `Mapper.integer()` 行为完全一致；但自 `0.8.0` 起已标记废弃，将在 `0.9.0` 移除，新代码请直接使用 `integer()`。
 
 **字段缺失该用 `default` 还是 `required`？**
 取决于这个字段缺失后业务能不能继续：有合理空值（标题、备注、列表）用 `default` / `optional`；缺失就意味着接口契约坏了（id、单号）用 `required`，让它进 `issues` 而不是被静默填空。`optional()` 保留键且值为 `undefined`，`default(v)` 给具体兜底值。
 
 **后端把数字给成字符串怎么办？**
-加 `{ coerce: true }`（或 `Mapper.int(0, true)`）。它只接受 JSON 数字字面量：`"18"`、`"-3.14"`、`"1e3"` 可以，`0x10` / `1_000` / `+1` / `.5` / `5.` 会被当成类型不符继续回退。
+加 `{ coerce: true }`（或 `Mapper.integer(0, true)`）。它只接受 JSON 数字字面量：`"18"`、`"-3.14"`、`"1e3"` 可以，`0x10` / `1_000` / `+1` / `.5` / `5.` 会被当成类型不符继续回退。
 
 **多级路径 / 多个候选键怎么写？`data.name` 和 `["data","name"]` 有什么区别？**
 `"data.name"` 是**字面键名**，查的是对象上真实存在的 `"data.name"` 键；`["data", "name"]` 才是**多级路径**，依次下钻 `data` → `name`。多个候选直接并排传入 `.keys()` 或多次调用，按顺序回退。
@@ -162,7 +196,7 @@ try {
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.41% | 98.19% | 98.95% | 99.67% |
+| 99.24% | 97.85% | 99.10% | 99.71% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 

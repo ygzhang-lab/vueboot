@@ -19,7 +19,7 @@ describe("keys 候选", () => {
 
   it("类型不符时继续试下一个候选", () => {
     expect(
-      MapperQuery({ age: "18", ageNum: 20 }).keys("age", "ageNum").int(),
+      MapperQuery({ age: "18", ageNum: 20 }).keys("age", "ageNum").integer(),
     ).toBe(20);
   });
 
@@ -39,14 +39,14 @@ describe("keys 候选", () => {
 
   it("多次 keys 累积，顺序保持", () => {
     const source = { a: 1, b: 2 };
-    expect(MapperQuery(source).keys("a").keys("b").int()).toBe(1);
-    expect(MapperQuery(source).keys("missing").keys("b").int()).toBe(2);
+    expect(MapperQuery(source).keys("a").keys("b").integer()).toBe(1);
+    expect(MapperQuery(source).keys("missing").keys("b").integer()).toBe(2);
   });
 
   it("链式调用不可变，互不影响", () => {
     const base = MapperQuery({ a: 1, b: 2 });
-    expect(base.keys("a").int()).toBe(1);
-    expect(base.keys("b").int()).toBe(2);
+    expect(base.keys("a").integer()).toBe(1);
+    expect(base.keys("b").integer()).toBe(2);
   });
 
   it("空参数或空数组候选抛错", () => {
@@ -58,7 +58,7 @@ describe("keys 候选", () => {
     const segments = ["a", "b"];
     const query = MapperQuery({ a: { b: 1 } }).keys(segments);
     segments.push("c");
-    expect(query.int(0)).toBe(1);
+    expect(query.integer(0)).toBe(1);
   });
 });
 
@@ -70,8 +70,8 @@ describe("原型链安全", () => {
     expect(
       MapperQuery(polluted).keys(["__proto__", "polluted"]).bool(false),
     ).toBe(false);
-    expect(MapperQuery(polluted).keys(["constructor", "x"]).int(-1)).toBe(-1);
-    expect(MapperQuery(polluted).keys(["prototype", "y"]).int(-1)).toBe(-1);
+    expect(MapperQuery(polluted).keys(["constructor", "x"]).integer(-1)).toBe(-1);
+    expect(MapperQuery(polluted).keys(["prototype", "y"]).integer(-1)).toBe(-1);
   });
 
   it("原型上的属性不可读", () => {
@@ -81,7 +81,7 @@ describe("原型链安全", () => {
 
   it("函数不作为容器下钻", () => {
     const fn = Object.assign(() => 1, { meta: { id: 9 } });
-    expect(MapperQuery({ fn }).keys(["fn", "meta", "id"]).int(-1)).toBe(-1);
+    expect(MapperQuery({ fn }).keys(["fn", "meta", "id"]).integer(-1)).toBe(-1);
     expect(MapperQuery({ fn }).keys("fn").raw()).toBe(fn);
   });
 
@@ -97,11 +97,11 @@ describe("数组下标硬化", () => {
   const source = { items: [{ id: 7 }] };
 
   it("数组的 length 不属于 JSON 数据", () => {
-    expect(MapperQuery(source).keys(["items", "length"]).int(-1)).toBe(-1);
+    expect(MapperQuery(source).keys(["items", "length"]).integer(-1)).toBe(-1);
   });
 
   it("下标可命中，越界回退默认值", () => {
-    expect(MapperQuery(source).keys(["items", "0", "id"]).int()).toBe(7);
-    expect(MapperQuery(source).keys(["items", "9", "id"]).int(-1)).toBe(-1);
+    expect(MapperQuery(source).keys(["items", "0", "id"]).integer()).toBe(7);
+    expect(MapperQuery(source).keys(["items", "9", "id"]).integer(-1)).toBe(-1);
   });
 });

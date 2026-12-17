@@ -5,7 +5,10 @@
  */
 import type {
   KeysInput,
+  MapperFloatOptions,
+  MapperIntegerOptions,
   MapperMapFn,
+  RoundMode,
   Segment,
 } from "./types";
 
@@ -226,6 +229,131 @@ export function normalizeStringDefault(value: unknown): string {
 /** 数字终结器 / 字段的兜底值：非有限数字（含 `NaN` / `Infinity`）回退 0 */
 export function normalizeNumberDefault(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+const ROUND_MODES: ReadonlySet<RoundMode> = new Set<RoundMode>([
+  "trunc",
+  "floor",
+  "ceil",
+  "round",
+]);
+
+const ROUND_FNS: Readonly<Record<RoundMode, (value: number) => number>> = {
+  trunc: Math.trunc,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+};
+
+/**
+ * 校验舍入策略；`undefined` 回退默认值，未知取值抛 `TypeError`。
+ *
+ * @throws {TypeError} 不是四种策略之一
+ */
+function resolveRoundMode(
+  value: unknown,
+  fallback: RoundMode,
+): RoundMode {
+  if (value === undefined) return fallback;
+  if (!ROUND_MODES.has(value as RoundMode)) {
+    throw new TypeError(
+      "[mapper] roundMode 必须是 trunc / floor / ceil / round",
+    );
+  }
+  return value as RoundMode;
+}
+
+/** `float()` 精度选项的归一化结果；`precision` 为 `undefined` 表示不舍入 */
+export interface FloatRounding {
+  /** 保留的小数位数；`undefined` 表示不处理 */
+  readonly precision: number | undefined;
+  /** 舍入策略，默认 `"round"` */
+  readonly roundMode: RoundMode;
+}
+
+/**
+ * 归一化 `float()` 的精度选项。
+ *
+ * `options` 为 `boolean` 简写 / `null` / 非对象时按省略处理（不舍入）；
+ * 数组按非法 options 抛 `TypeError`（沿用 `optionObject` 契约）。
+ *
+ * @throws {TypeError} `precision` 不是数字，或 `roundMode` 不是四种策略之一
+ * @throws {RangeError} `precision` 不是 `0..100` 的整数
+ */
+export function resolveFloatRounding(options: unknown): FloatRounding {
+  const opts = optionObject<MapperFloatOptions>(options);
+  const { precision } = opts;
+  const mode = resolveRoundMode(opts.roundMode, "round");
+
+  if (precision === undefined) {
+    return { precision: undefined, roundMode: mode };
+  }
+  if (typeof precision !== "number") {
+    throw new TypeError("[mapper] precision 必须是数字");
+  }
+  if (!Number.isInteger(precision) || precision < 0 || precision > 100) {
+    throw new RangeError("[mapper] precision 必须是 0 到 100 之间的整数");
+  }
+  return { precision, roundMode: mode };
+}
+
+/**
+ * 把计算结果钳制到安全整数范围内；溢出（含 `±Infinity`）按方向取最大 / 最小值。
+ * `-0` 归一为 `0`。
+ */
+function clampToSafeRange(value: number): number {
+  if (Number.isNaN(value)) return Number.NaN;
+  if (!Number.isFinite(value)) {
+    return value > 0 ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER;
+  }
+  if (value > Number.MAX_SAFE_INTEGER) return Number.MAX_SAFE_INTEGER;
+  if (value < Number.MIN_SAFE_INTEGER) return Number.MIN_SAFE_INTEGER;
+  return Object.is(value, -0) ? 0 : value;
+}
+
+/**
+ * 按精度与策略舍入有限数字；语义与 `@vueboot/helper` 的数字函数一致。
+ *
+ * 安全整数无需舍入，直接返回，避免 `value * factor` 超过 `2^53` 后丢失低位；
+ * 其余结果超出安全整数范围时按方向钳制。
+ *
+ * @param value 已确认的有限数字
+ * @param precision `0..100` 的整数
+ * @param roundMode 舍入策略
+ */
+export function roundToPrecision(
+  value: number,
+  precision: number,
+  roundMode: RoundMode,
+): number {
+  if (Number.isSafeInteger(value)) return value === 0 ? 0 : value;
+  const factor = 10 ** precision;
+  return clampToSafeRange(ROUND_FNS[roundMode](value * factor) / factor);
+}
+
+/**
+ * 归一化 `integer()` 的取整选项。
+ *
+ * `options` 为 `boolean` 简写 / `null` / 非对象时按省略处理（默认 `"trunc"`）；
+ * 数组按非法 options 抛 `TypeError`（沿用 `optionObject` 契约）。
+ *
+ * @returns 取整策略，默认 `"trunc"`
+ * @throws {TypeError} `roundMode` 不是四种策略之一
+ */
+export function resolveIntegerRoundMode(options: unknown): RoundMode {
+  return resolveRoundMode(
+    optionObject<MapperIntegerOptions>(options).roundMode,
+    "trunc",
+  );
+}
+
+/**
+ * 按策略把有限数字转为整数；结果贴近零的负数（如 `-0`）归一为 `0`。
+ * 不做安全整数范围钳制：安全整数以上的整数结果原样返回。
+ */
+export function roundToInteger(value: number, roundMode: RoundMode): number {
+  const result = ROUND_FNS[roundMode](value);
+  return Object.is(result, -0) ? 0 : result;
 }
 
 /** 布尔终结器 / 字段的兜底值：非布尔回退 false */

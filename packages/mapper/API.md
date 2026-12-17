@@ -12,7 +12,8 @@
 
 除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
 `0.4.1` 新增的链式 `required()` 与终结器 `map` 选项、`0.5.0` 的入参兜底、
-`0.6.1` 的 `.default()` 归一化与 `options` 数组拒绝在对应位置单独标注。
+`0.6.1` 的 `.default()` 归一化与 `options` 数组拒绝、`0.8.0` 的 `integer()` 重命名与
+`float` 精度选项在对应位置单独标注。
 
 ## 两套入口
 
@@ -43,18 +44,23 @@ interface MapperQuery {
     defaultVal?: string,
     options?: MapperStringOptions & MapperMapOption<string>,
   ): string; // 默认 ""
+  integer(
+    defaultVal?: number,
+    options?: (MapperIntegerOptions & MapperMapOption<number>) | boolean,
+  ): number; // 默认 0；roundMode 自 0.8.0
+  /** @deprecated 自 0.8.0 起改用 integer()；int() 将在 0.9.0 移除 */
   int(
     defaultVal?: number,
-    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
-  ): number; // 默认 0
+    options?: (MapperIntegerOptions & MapperMapOption<number>) | boolean,
+  ): number; // integer 的废弃别名
   float(
     defaultVal?: number,
-    options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
-  ): number; // 默认 0
+    options?: (MapperFloatOptions & MapperMapOption<number>) | boolean,
+  ): number; // 默认 0；precision / roundMode 自 0.8.0
   number(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
-  ): number; // float 别名，默认 0
+  ): number; // float 别名，默认 0；不支持 precision / roundMode
   abs(
     defaultVal?: number,
     options?: (MapperNumberOptions & MapperMapOption<number>) | boolean,
@@ -82,14 +88,17 @@ interface MapperQuery {
 ```
 
 以上方法自 `0.3.0` 起提供；`required()` 与 `map` 选项自 `0.4.1` 起提供（见下文两节）。
+`integer()` 自 `0.8.0` 起提供，`int()` 自同一版本起为待移除的别名。
 
 所有终结方法都会按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`。
 
 | 终结方法           | 匹配条件                                          | 说明                                                                                  | 版本  |
 | ------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------- | ----- |
 | `string`           | `typeof raw === "string"`                         | 默认 `trim`；`emptyAsInvalid` 时空白串视为不匹配，继续下一候选                        | 0.3.0 |
-| `int`              | `Number.isInteger(raw)`                           | 默认值可为任意数字，不做整数校验                                                      | 0.3.0 |
-| `float` / `number` | `typeof raw === "number" && Number.isFinite(raw)` | `number` 是 `float` 的语义别名                                                        | 0.3.0 |
+| `integer`          | 有限数字（浮点按 `roundMode` 取整）               | 默认 `trunc` 向零截断；兜底值同样取整；`roundMode` 自 0.8.0                           | 0.8.0 |
+| `int`              | 同 `integer`                                      | `integer` 的废弃别名，行为自 0.8.0 起一致；**将在 0.9.0 移除**                         | 0.3.0 / 0.8.0 |
+| `float`            | `typeof raw === "number" && Number.isFinite(raw)` | 支持 `precision` / `roundMode` 精度处理（0.8.0）；省略 `precision` 时保留全部小数    | 0.3.0 |
+| `number`           | 同 `float`                                        | `float` 的语义别名；**不支持** `precision` / `roundMode`，始终保留全部小数            | 0.3.0 |
 | `abs`              | 同 `float`                                        | 返回 `Math.abs(值)`；`defaultVal` **原样返回**，不会再取绝对值                        | 0.3.0 |
 | `bool`             | 宽松转换（见下表）                                | 只有 `null` / `undefined` 不匹配，其余值都能落到 `true` / `false`                     | 0.3.0 |
 | `array`            | `Array.isArray(raw)`                              | 链式只校验数组，不逐项解析（逐项解析用 `Mapper.array(item)`）；返回源数组本身，不复制 | 0.3.0 |
@@ -122,7 +131,7 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 自 `0.4.1` 起提供。
 
 ```ts
-MapperQuery(api).keys("id", ["data", "id"]).required().int();
+MapperQuery(api).keys("id", ["data", "id"]).required().integer();
 ```
 
 - 所有候选都缺失或类型不符时，**终结调用**抛 `MapperError`；`api` 为 `undefined`，恰好一条 issue。
@@ -137,7 +146,7 @@ MapperQuery(api).keys("id", ["data", "id"]).required().int();
 
 ```ts
 try {
-  MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().int();
+  MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().integer();
 } catch (error) {
   if (error instanceof MapperError) {
     error.issues; // [{ path: "cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
@@ -161,7 +170,7 @@ interface MapperMapOption<T> {
 ```ts
 MapperQuery(api)
   .keys("n")
-  .int(0, { map: (n) => n * 2 });
+  .integer(0, { map: (n) => n * 2 });
 MapperQuery(api)
   .keys("name")
   .string("", {
@@ -172,8 +181,9 @@ MapperQuery(api)
 - 单个函数执行一次；函数数组按声明顺序依次执行；空数组原样返回。
 - 在终结器解析后执行，**兜底值也执行**；`required` 抛错时不执行；函数自身异常原样抛出。
 - `abs` 先取绝对值再执行 `map`；兜底值不取绝对值，但仍过 `map`。
+- `float` 的 `precision` 舍入在 `map` 之前执行，兜底值同样先舍入再 `map`（0.8.0）。
 - 返回类型仍由终结器决定，转换函数必须保持同类型。
-- 数字终结器的 `boolean` 简写（`int(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
+- 数字终结器的 `boolean` 简写（`integer(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
 - 自 `0.5.0` 起，`map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`；
   `null` 视为不转换，空数组原样返回。
 
@@ -183,7 +193,7 @@ MapperQuery(api)
 `array` / `record` / `oneOf` 按各自语义定义参数，不套用该顺序。
 
 自 `0.5.0` 起，`options` 为 `null` / 非对象按省略处理；`defaultVal` 类型不符时回退零值
-（`string` → `""`、`int` / `float` → 有限数字或 `0`、`bool` → `false`、
+（`string` → `""`、`integer` / `float` → 有限数字或 `0`、`bool` → `false`、
 `array` → `[]`、`record` → `{}`），合法值与引用保持不变。`oneOf` 的 `allowed`
 必须是数组且元素只能是 `string` / `number`，否则抛 `TypeError`。
 
@@ -198,18 +208,23 @@ class Mapper {
     defaultVal?: string,
     options?: MapperStringOptions,
   ): Field<string>; // 默认 ""
+  static integer(
+    defaultVal?: number,
+    options?: MapperIntegerOptions | boolean,
+  ): Field<number>; // 默认 0；roundMode 自 0.8.0
+  /** @deprecated 自 0.8.0 起改用 integer()；int() 将在 0.9.0 移除 */
   static int(
     defaultVal?: number,
-    options?: MapperNumberOptions | boolean,
-  ): Field<number>; // 默认 0
+    options?: MapperIntegerOptions | boolean,
+  ): Field<number>; // integer 的废弃别名
   static float(
     defaultVal?: number,
-    options?: MapperNumberOptions | boolean,
-  ): Field<number>; // 默认 0
+    options?: MapperFloatOptions | boolean,
+  ): Field<number>; // 默认 0；precision / roundMode 自 0.8.0
   static number(
     defaultVal?: number,
     options?: MapperNumberOptions | boolean,
-  ): Field<number>; // 默认 0
+  ): Field<number>; // 默认 0；不支持 precision / roundMode
   static bool(
     defaultVal?: boolean,
     options?: MapperBoolOptions,
@@ -228,7 +243,8 @@ class Mapper {
 }
 ```
 
-以上构造器自 `0.3.0` 起提供。
+以上构造器自 `0.3.0` 起提供；`Mapper.integer` 与 `Mapper.float` 的精度 / 取整选项自 `0.8.0` 起提供，
+`Mapper.int` 自 `0.8.0` 起为待移除的废弃别名。
 
 - `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item`（或传 `null`）时只校验是数组。
 - `record(fields)`：按字段表递归解析；不传字段表（或传 `null`）时只校验是普通对象。
@@ -269,8 +285,10 @@ interface Field<T> {
 | 构造器             | 接受                                                                            | 拒绝 / 边界                                                 | 版本  |
 | ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----- |
 | `string`           | 字符串                                                                          | 非字符串一律不匹配；默认 `trim()`（`trim: false` 保留原文） | 0.3.0 |
-| `int`              | `Number.isInteger` 为真的数字                                                   | 非数字、小数（除非 `coerce` 后仍为整数）                    | 0.3.0 |
-| `float` / `number` | 有限数字                                                                        | `NaN` / `Infinity` / 非数字                                 | 0.3.0 |
+| `integer`          | 有限数字（浮点按 `roundMode` 取整）                                             | `NaN` / `Infinity` / 非数字；结果超出安全整数范围时原样返回 | 0.8.0 |
+| `int`              | 同 `integer`                                                                    | `integer` 的废弃别名；将在 `0.9.0` 移除                     | 0.3.0 / 0.8.0 |
+| `float`            | 有限数字                                                                        | `NaN` / `Infinity` / 非数字                                 | 0.3.0 |
+| `number`           | 有限数字                                                                        | `NaN` / `Infinity` / 非数字；不支持精度选项                 | 0.3.0 |
 | `bool`             | 布尔、数字（`0` / `NaN` 为 `false`，其余为 `true`）、`bigint`、字符串、包装对象 | `null` / `undefined` 不匹配                                 | 0.3.0 |
 | `array`            | 数组                                                                            | 类数组、字符串、普通对象                                    | 0.3.0 |
 | `record`           | 原型为 `Object.prototype` 或 `null` 的对象                                      | 数组、`Date`、`Map`、`Set`、class 实例                      | 0.3.0 |
@@ -285,10 +303,76 @@ interface Field<T> {
 
 严格模式只接受 JS 数字。显式开启 `coerce` 后**额外**接受字符串形式的 JSON 数字字面量：
 
-`MapperQuery(api).keys("count").int(0, { coerce: true })` 把 `"18"` 转成 `18`；`Mapper.int(0, true)` 是 boolean 简写，等价。
+`MapperQuery(api).keys("count").integer(0, { coerce: true })` 把 `"18"` 转成 `18`；`Mapper.integer(0, true)` 是 boolean 简写，等价。
 
 - 只认 JSON 数字文法：`"18"`、`"-3.14"`、`"1e3"`、`" 42 "`（先 `trim`）均可；拒绝 `0x10` / `0b101` / `1_000` / `+1` / `.5` / `5.` / `Infinity` / `NaN` / 空串。
-- `coerce` 不会把小数塞进 `int`：`"3.14"` 在 `int(0, true)` 下仍不匹配。
+- `coerce` 只负责把字符串还原为数字；取整规则由 `roundMode` 决定：`"3.14"` 在 `integer(0, true)` 下按默认 `trunc` 得 `3`。
+
+### 整数取整：`roundMode`
+
+自 `0.8.0` 起提供，作用于链式 `.integer()` 与声明式 `Mapper.integer()`。
+`int()` / `Mapper.int()` 作为**废弃别名**保留相同行为，将在 `0.9.0` 移除。
+
+```ts
+interface MapperIntegerOptions extends MapperNumberOptions {
+  roundMode?: RoundMode;
+}
+```
+
+| 选项        | 默认值    | 语义                                                                   | 版本  |
+| ----------- | --------- | ---------------------------------------------------------------------- | ----- |
+| `roundMode` | `"trunc"` | 取整策略：`trunc` 向零 / `floor` 向下 / `ceil` 向上 / `round` 四舍五入 | 0.8.0 |
+
+```ts
+MapperQuery(api).keys("age").integer(0, { coerce: true, roundMode: "round" });
+Mapper.integer(0, { roundMode: "floor" });
+```
+
+- 接受任意有限数字（不再只接受整数）；浮点数按 `roundMode` 取整，默认 `trunc`。
+- `roundMode` 同时作用于解析出的值和 `defaultVal`；`map` 在取整之后执行。
+- 开启 `coerce` 后，字符串小数先还原为数字再取整：`"1.9"` → `1`（`trunc`）。
+- `NaN` / `Infinity` / 非数字仍不匹配，回退下一候选或兜底值。
+- 不做安全整数范围钳制：取整结果超出安全整数范围时原样返回。
+- 舍入到 `-0`（如 `trunc(-0.4)`）时归一为 `0`。
+- 未知 `roundMode` 在终结调用 / 构造字段时立即抛 `TypeError`；布尔简写（`integer(0, true)`）
+  只开启 `coerce`，不携带取整策略。
+
+### 浮点精度：`precision` / `roundMode`
+
+自 `0.8.0` 起提供，仅作用于链式 `.float()` 与声明式 `Mapper.float()`；
+`.number()` / `Mapper.number()` 不支持这两个选项，始终保留全部小数；
+`.abs()` 只取绝对值，不做精度处理；
+`.integer()` 只支持 `roundMode`，不支持 `precision`（见上一节）。
+
+```ts
+type RoundMode = "trunc" | "floor" | "ceil" | "round";
+
+interface MapperFloatOptions extends MapperNumberOptions {
+  precision?: number;
+  roundMode?: RoundMode;
+}
+```
+
+| 选项        | 默认值    | 语义                                                                   | 版本  |
+| ----------- | --------- | ---------------------------------------------------------------------- | ----- |
+| `precision` | 省略      | 保留的小数位数，必须是 `0..100` 的整数；省略时不做任何舍入             | 0.8.0 |
+| `roundMode` | `"round"` | 取整策略：`trunc` 向零 / `floor` 向下 / `ceil` 向上 / `round` 四舍五入 | 0.8.0 |
+
+```ts
+MapperQuery(api).keys("price").float(0, { coerce: true, precision: 2 });
+Mapper.float(0, { precision: 1, roundMode: "ceil" });
+```
+
+- `roundMode` 只在指定 `precision` 时生效；只传 `roundMode` 不会改变结果。
+- `"round"` 遵循 `Math.round` 语义，`.5` 向正无穷（`-1.25` 保留 1 位 → `-1.2`）。
+- 舍入同时作用于解析出的值和 `defaultVal`；`map` 在舍入之后执行。
+- 算法与 `@vueboot/helper` 的数字函数一致：安全整数原样返回（避免 `value * 10^precision`
+  超过 `2^53` 丢低位）；其余结果超出安全整数范围时按方向钳制为
+  `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`；`-0` 归一为 `0`。
+- 受 IEEE-754 浮点表示影响，`1.005` 这类值可能舍入到 `1`。
+- 非法 `precision` 在终结调用 / 构造字段时**立即抛错**：非数字抛 `TypeError`，
+  非 `0..100` 整数（含 `NaN` / `Infinity`）抛 `RangeError`；未知 `roundMode` 抛 `TypeError`。
+- 布尔简写（`float(0, true)`）只开启 `coerce`，不携带精度选项。
 
 ### 布尔宽松转换
 
@@ -324,7 +408,7 @@ interface ParseOptions {
 
 ```ts
 const card = Mapper.define({
-  cardId: Mapper.int().required(),
+  cardId: Mapper.integer().required(),
   title: Mapper.string(),
   notices: Mapper.array(Mapper.record({ id: Mapper.string().required() })),
 });
@@ -391,6 +475,9 @@ import type {
   MapperIssue,
   MapperStringOptions,
   MapperNumberOptions,
+  MapperIntegerOptions,
+  MapperFloatOptions,
+  RoundMode,
   MapperBoolOptions,
   MapperMapFn,
   MapperMap,
@@ -414,6 +501,7 @@ import {
 | `Schema<S>` / `ParseOptions`                                        | `.define()` 的返回值 / `.parse()` 选项（当前只有 `api`）                            | 0.3.0 |
 | `MapperIssue` / `MapperError`                                       | 单条错误 / 聚合错误                                                                 | 0.3.0 |
 | `MapperStringOptions` / `MapperNumberOptions` / `MapperBoolOptions` | 各转换器选项                                                                        | 0.3.0 |
+| `MapperIntegerOptions` / `MapperFloatOptions` / `RoundMode`         | `integer` 的取整选项 / `float` 的精度选项（均继承 `MapperNumberOptions`）/ 取整策略 | 0.8.0 |
 | `MapperMapFn` / `MapperMap` / `MapperMapOption`                     | 单个转换函数 / 函数或函数数组 / 终结器 `map` 选项                                   | 0.4.1 |
 
 > 构建产物 `dist/index.d.ts` 里还能看到 `arrayCore` / `recordCore`：它们属于 `schema.ts` 的内部实现，被 `export *` 带出，不是公共 API，不要在业务代码中 import 或依赖其签名。

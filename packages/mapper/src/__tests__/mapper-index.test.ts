@@ -25,11 +25,17 @@ describe("Mapper 数值字段构造器", () => {
     });
   });
 
-  it("int 的 boolean 简写等价 coerce: true，且仍拒绝小数", () => {
-    const shape = Mapper.define({ n: Mapper.int(7, true) });
+  it("integer 的 boolean 简写等价 coerce: true，并对小数按 trunc 取整", () => {
+    const shape = Mapper.define({ n: Mapper.integer(7, true) });
 
     expect(shape.parse({ n: "18" })).toEqual({ n: 18 });
-    expect(shape.parse({ n: "18.5" })).toEqual({ n: 7 });
+    expect(shape.parse({ n: "18.5" })).toEqual({ n: 18 });
+  });
+
+  it("int 是 integer 的废弃别名，行为一致", () => {
+    const shape = Mapper.define({ n: Mapper.int(7, true) });
+
+    expect(shape.parse({ n: "18.5" })).toEqual({ n: 18 });
   });
 
   it("number 的 coerce 接受数字字符串", () => {
@@ -44,6 +50,106 @@ describe("Mapper 数值字段构造器", () => {
 
     expect(shape.parse({ n: "1.5" })).toEqual({ n: 0 });
     expect(shape.parse({ n: 1.5 })).toEqual({ n: 1.5 });
+  });
+});
+
+describe("Mapper.integer 取整选项", () => {
+  it("默认按 trunc 截断浮点数，支持其它策略", () => {
+    const shape = Mapper.define({
+      a: Mapper.integer(),
+      b: Mapper.integer(0, { roundMode: "floor" }),
+      c: Mapper.integer(0, { roundMode: "ceil" }),
+      d: Mapper.integer(0, { roundMode: "round" }),
+    });
+
+    expect(shape.parse({ a: 1.9, b: -1.2, c: 1.2, d: -1.5 })).toEqual({
+      a: 1,
+      b: -2,
+      c: 2,
+      d: -1,
+    });
+  });
+
+  it("严格模式不认字符串小数，coerce + roundMode 可组合", () => {
+    const strict = Mapper.define({ n: Mapper.integer(7) });
+    expect(strict.parse({ n: "1.9" })).toEqual({ n: 7 });
+
+    const coerced = Mapper.define({
+      n: Mapper.integer(0, { coerce: true, roundMode: "floor" }),
+    });
+    expect(coerced.parse({ n: "-1.2" })).toEqual({ n: -2 });
+  });
+
+  it("缺失时的兜底值同样按 roundMode 取整", () => {
+    const shape = Mapper.define({
+      a: Mapper.integer(1.9),
+      b: Mapper.integer(1.2, { roundMode: "ceil" }),
+    });
+
+    expect(shape.parse({})).toEqual({ a: 1, b: 2 });
+  });
+
+  it("非法 roundMode 在构造时抛 TypeError", () => {
+    expect(() =>
+      Mapper.integer(0, { roundMode: "banker" as unknown as "round" }),
+    ).toThrow(TypeError);
+  });
+});
+
+describe("Mapper.float 精度选项", () => {
+  it("默认按四舍五入保留指定小数位", () => {
+    const shape = Mapper.define({ n: Mapper.float(0, { precision: 2 }) });
+
+    expect(shape.parse({ n: 1.2345 })).toEqual({ n: 1.23 });
+    expect(
+      Mapper.define({ n: Mapper.float(0, { precision: 1, roundMode: "ceil" }) }).parse({
+        n: 1.21,
+      }),
+    ).toEqual({ n: 1.3 });
+    expect(
+      Mapper.define({ n: Mapper.float(0, { precision: 1, roundMode: "trunc" }) }).parse({
+        n: -1.29,
+      }),
+    ).toEqual({ n: -1.2 });
+  });
+
+  it("缺失时的兜底值与 .default() 同样按精度处理", () => {
+    const shape = Mapper.define({
+      a: Mapper.float(1.236, { precision: 2 }),
+      b: Mapper.float(0, { precision: 2 }).default(2.346),
+    });
+
+    expect(shape.parse({})).toEqual({ a: 1.24, b: 2.35 });
+  });
+
+  it("coerce 与 precision 可组合", () => {
+    const shape = Mapper.define({
+      n: Mapper.float(0, { coerce: true, precision: 2 }),
+    });
+
+    expect(shape.parse({ n: "1.2345" })).toEqual({ n: 1.23 });
+  });
+
+  it("非法 precision 在构造时抛错", () => {
+    expect(() =>
+      Mapper.float(0, { precision: "2" as unknown as number }),
+    ).toThrow(TypeError);
+    expect(() => Mapper.float(0, { precision: 1.5 })).toThrow(RangeError);
+    expect(() => Mapper.float(0, { precision: 101 })).toThrow(RangeError);
+  });
+
+  it("未知 roundMode 在构造时抛 TypeError", () => {
+    expect(() =>
+      Mapper.float(0, { precision: 2, roundMode: "banker" as unknown as "round" }),
+    ).toThrow(TypeError);
+  });
+
+  it("Mapper.number 不参与精度处理", () => {
+    const shape = Mapper.define({
+      n: Mapper.number(0, { precision: 2 } as unknown as { coerce: boolean }),
+    });
+
+    expect(shape.parse({ n: 1.2345 })).toEqual({ n: 1.2345 });
   });
 });
 
@@ -87,7 +193,7 @@ describe("raw 字段", () => {
 describe("required 候选中的空白字符串", () => {
   it("空白字符串不算命中，错误归类为字段缺失而不是类型不符", () => {
     const shape = Mapper.define({
-      id: Mapper.int().keys("a", "b").required(),
+      id: Mapper.integer().keys("a", "b").required(),
     });
 
     try {
@@ -104,7 +210,7 @@ describe("required 候选中的空白字符串", () => {
 describe("array 元素字段的 required / optional / default", () => {
   it("required 元素缺失与类型不符都聚合到带下标的路径", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.int().required()),
+      list: Mapper.array(Mapper.integer().required()),
     });
 
     try {
@@ -120,7 +226,7 @@ describe("array 元素字段的 required / optional / default", () => {
 
   it("required 元素为空白字符串时归类为字段缺失", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.int().required()),
+      list: Mapper.array(Mapper.integer().required()),
     });
 
     try {
@@ -133,7 +239,7 @@ describe("array 元素字段的 required / optional / default", () => {
 
   it("optional 元素缺失为 undefined，不影响其他元素", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.int().optional()),
+      list: Mapper.array(Mapper.integer().optional()),
     });
 
     expect(shape.parse({ list: [null, 3] })).toEqual({
@@ -143,7 +249,7 @@ describe("array 元素字段的 required / optional / default", () => {
 
   it("default 元素缺失时使用字段默认值", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.int(9)),
+      list: Mapper.array(Mapper.integer(9)),
     });
 
     expect(shape.parse({ list: [null, 1] })).toEqual({ list: [9, 1] });

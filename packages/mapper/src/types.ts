@@ -19,7 +19,7 @@ export interface MapperStringOptions {
   emptyAsInvalid?: boolean;
 }
 
-/** `int()` / `float()` / `number()` 的选项 */
+/** `integer()` / `float()` / `number()` 的基础选项 */
 export interface MapperNumberOptions {
   /**
    * 是否允许把字符串形式的 JSON 数字字面量（如 `"18"`、`"3.14"`）转为数字。
@@ -29,6 +29,34 @@ export interface MapperNumberOptions {
    * `1_000` / `+1` / `.5` / `5.` / 空串；`"1e3"` 是合法 JSON 数字，接受。
    */
   coerce?: boolean;
+}
+
+/** 取整策略与 helper 包数字函数同步：向零 / 向下 / 向上 / 四舍五入 */
+export type RoundMode = "trunc" | "floor" | "ceil" | "round";
+
+/** `integer()` 的选项：在 {@link MapperNumberOptions} 基础上增加取整策略 */
+export interface MapperIntegerOptions extends MapperNumberOptions {
+  /**
+   * 浮点数转整数的策略，默认 `"trunc"`（向零截断）。
+   * 支持 `"trunc"` / `"floor"` / `"ceil"` / `"round"`；未知取值抛 `TypeError`。
+   */
+  roundMode?: RoundMode;
+}
+
+/** `float()` 的选项：在 {@link MapperNumberOptions} 基础上增加精度控制 */
+export interface MapperFloatOptions extends MapperNumberOptions {
+  /**
+   * 保留的小数位数，必须是 `0` 到 `100` 的整数。
+   * 省略时不做任何舍入（保留全部小数）。
+   *
+   * 非数字抛 `TypeError`；非整数 / 越界抛 `RangeError`。
+   */
+  precision?: number;
+  /**
+   * 舍入策略，默认 `"round"`（四舍五入，`.5` 向正无穷）。
+   * 仅在指定 `precision` 时生效；未知取值抛 `TypeError`。
+   */
+  roundMode?: RoundMode;
 }
 
 /** `bool()` 的选项：自定义「真 / 假」字符串集合 */

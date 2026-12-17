@@ -12,14 +12,18 @@ import {
   type MapperIssue,
   type MapperNumberOptions,
   type MapperStringOptions,
+  type RoundMode,
 } from "./types";
 import {
   INVALID,
   normalizeKeys,
   optionObject,
   resolveStringList,
+  roundToInteger,
+  roundToPrecision,
   toBoolLoose,
   toFiniteNumber,
+  type FloatRounding,
   type PathSegments,
 } from "./internal";
 
@@ -194,21 +198,37 @@ export function stringCore(options: MapperStringOptions): FieldCore<string> {
 }
 
 export function numberCore(
-  kind: "int" | "float",
   coerce: boolean,
+  rounding?: FloatRounding,
+): FieldCore<number> {
+  const finish = (value: number): number =>
+    rounding?.precision === undefined
+      ? value
+      : roundToPrecision(value, rounding.precision, rounding.roundMode);
+  return {
+    parse(raw) {
+      if (typeof raw === "number" && Number.isFinite(raw)) return finish(raw);
+      if (coerce) {
+        const n = toFiniteNumber(raw);
+        if (n !== undefined) return finish(n);
+      }
+      return INVALID;
+    },
+  };
+}
+
+export function integerCore(
+  coerce: boolean,
+  roundMode: RoundMode,
 ): FieldCore<number> {
   return {
     parse(raw) {
-      if (kind === "int") {
-        if (Number.isInteger(raw)) return raw as number;
-      } else if (typeof raw === "number" && Number.isFinite(raw)) {
-        return raw;
+      if (typeof raw === "number" && Number.isFinite(raw)) {
+        return roundToInteger(raw, roundMode);
       }
       if (coerce) {
         const n = toFiniteNumber(raw);
-        if (n !== undefined && (kind === "float" || Number.isInteger(n))) {
-          return n;
-        }
+        if (n !== undefined) return roundToInteger(n, roundMode);
       }
       return INVALID;
     },

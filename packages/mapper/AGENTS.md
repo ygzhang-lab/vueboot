@@ -5,7 +5,7 @@
 ## 文件职责
 
 - `internal.ts`：候选归一化、安全深取值、类型转换（两套入口共用，**不要绕过**）。
-- `query.ts`：链式 `MapperQuery(source).keys(...).int()`。
+- `query.ts`：链式 `MapperQuery(source).keys(...).integer()`。
 - `field.ts`：字段描述符与基础类型 core（内部实现）。
 - `schema.ts`：字段表解析、错误聚合、`Schema`。
 - `types.ts`：公共类型、选项常量、`MapperError`。
@@ -65,9 +65,24 @@
   `array` / `record` / `oneOf` 按各自语义定义参数。声明式构造器必须给
   `createField` 传入对应的默认值归一化器；链式终结器还要接受 `MapperMapOption<T>`
   并走 `resolve(..., map)`。
-- 数字解析：链式走 `query.ts` 的 `parseNumber`，声明式走 `field.ts` 的 `numberCore`，
-  两者都基于 `internal.ts` 的 `toFiniteNumber`；不要引入 `parseInt` 的宽松语义
+- 数字解析：链式走 `query.ts` 的 `parseFiniteNumber`，声明式走 `field.ts` 的 `numberCore` /
+  `integerCore`，两者都基于 `internal.ts` 的 `toFiniteNumber`；不要引入 `parseInt` 的宽松语义
   （`0x10` / `1_000` / `+1` / `.5` / `5.` 都必须拒绝）。
+- 整数取整：`integer()` / `Mapper.integer()` 接受任意有限数字，由 `internal.ts` 的
+  `resolveIntegerRoundMode` 统一校验（默认 `trunc`，未知值 → `TypeError`）、`roundToInteger`
+  统一取整。`roundMode` 同时作用于解析值与兜底值，`map` 在取整之后执行；字符串小数在
+  `coerce` 开启后同样先转数字再取整。结果不做安全整数范围钳制，`-0` 归一为 `0`。
+  `int()` / `Mapper.int()` 是**废弃别名**（行为完全一致），计划在 `0.9.0` 移除；
+  修改 `integer` 契约时必须同步别名与测试，且删除前不得再新增对 `int` 的依赖。
+- 浮点精度：`precision` / `roundMode` 只作用于 `.float()` 与 `Mapper.float()`，
+  由 `internal.ts` 的 `resolveFloatRounding` 统一校验、`roundToPrecision` 统一舍入；
+  `.number()` / `Mapper.number()` / `.integer()` / `.abs()` 一律不参与精度处理。兜底值与解析值走同一
+  舍入函数，`map` 在舍入之后执行；`precision` 省略时不做任何处理。舍入语义必须与
+  `@vueboot/helper` 一致：安全整数快速路径、`10 ** precision` 因子、超出安全整数按方向钳制、
+  `-0` 归一为 `0`。非法 `precision`（非数字 → `TypeError`，非 `0..100` 整数 → `RangeError`）
+  与未知 `roundMode`（`TypeError`）在终结调用 / 构造字段时立即抛错，不得静默兜底。
+- **TODO（0.9.0）**：移除 `int()` / `Mapper.int()` 别名及 `MapperIntegerOptions` 文档中的
+  过渡说明，同时更新 `API.md` / `README.md` / 本文件的废弃标记与测试。
 - 新路径能力只改 `internal.ts`，保证链式与声明式行为一致。
 - 新增公共导出时同步 `API.md` 的“类型转换规则”与 `README.md` 示例。
 
@@ -76,10 +91,10 @@
 | 文件 | 覆盖 |
 | --- | --- |
 | `mapper-path.test.ts` | 链式候选、数组下标、原型链安全、不可变性 |
-| `mapper-terminals.test.ts` | 各终结器、零值兜底、oneOf、raw/exists、abs |
-| `mapper-coerce.test.ts` | JSON 数字字面量、bool 宽松转换、string 选项 |
+| `mapper-terminals.test.ts` | 各终结器、零值兜底、oneOf、raw/exists、abs、`integer` 的 roundMode 与 int 别名、`float` 的 precision / roundMode |
+| `mapper-coerce.test.ts` | JSON 数字字面量、bool 宽松转换、string 选项、整数小数取整 |
 | `mapper-define.test.ts` | 字段表、required 聚合、默认值/optional/map、嵌套、`__proto__` 字段名 |
-| `mapper-index.test.ts` | `Mapper` 构造器（float/number/int 的 coerce 简写、oneOf 默认值校验）、raw、string 选项、array 元素的 required/optional/default |
+| `mapper-index.test.ts` | `Mapper` 构造器（float/number/integer 的 coerce 简写、`integer` 的 roundMode 与 int 别名、`float` 的 precision / roundMode、oneOf 默认值校验）、raw、string 选项、array 元素的 required/optional/default |
 | `mapper-query-required-map.test.ts` | 链式 required 抛错与 issue 形状、终结器 map 选项 |
 | `mapper-validation.test.ts` | keys / options / defaultVal / map / oneOf / 字段表 / Schema 选项 / MapperError 的入参兜底 |
 

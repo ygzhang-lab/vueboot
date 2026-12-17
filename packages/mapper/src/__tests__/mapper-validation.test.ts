@@ -336,6 +336,11 @@ describe("options 属性读取抛错时按缺省处理", () => {
 
     expect(() => Mapper.string("x", options as never)).not.toThrow();
     expect(() => Mapper.int(1, options as never)).not.toThrow();
+    expect(() => Mapper.integer(1, options as never)).not.toThrow();
+    expect(() => Mapper.float(1, options as never)).not.toThrow();
+    expect(() =>
+      MapperQuery({ v: 1.2345 }).keys("v").float(0, options as never),
+    ).not.toThrow();
     expect(() =>
       MapperQuery({ v: "a" }).keys("v").string("", options as never),
     ).not.toThrow();
@@ -357,6 +362,40 @@ describe("options 属性读取抛错时按缺省处理", () => {
         s: Mapper.string("", options as never),
       }).parse({ s: " a " }),
     ).toEqual({ s: "a" });
+  });
+
+  it("precision getter 抛错时按未指定精度处理", () => {
+    const options = {
+      get precision(): never {
+        throw new Error("precision getter boom");
+      },
+    };
+
+    expect(
+      Mapper.define({ n: Mapper.float(0, options as never) }).parse({
+        n: 1.2345,
+      }),
+    ).toEqual({ n: 1.2345 });
+    expect(
+      MapperQuery({ v: 1.2345 }).keys("v").float(0, options as never),
+    ).toBe(1.2345);
+  });
+
+  it("roundMode getter 抛错时按默认策略处理", () => {
+    const options = {
+      get roundMode(): never {
+        throw new Error("roundMode getter boom");
+      },
+    };
+
+    expect(
+      Mapper.define({ n: Mapper.integer(0, options as never) }).parse({
+        n: 1.9,
+      }),
+    ).toEqual({ n: 1 });
+    expect(
+      MapperQuery({ v: 1.9 }).keys("v").integer(0, options as never),
+    ).toBe(1);
   });
 
   it("保留继承的选项，且 __proto__ 自有键不污染副本", () => {
@@ -383,7 +422,15 @@ describe("options 为数组时显式拒绝", () => {
     ).toThrow(TypeError);
     expect(() => Mapper.string("", [] as never)).toThrow(TypeError);
     expect(() => Mapper.int(0, [] as never)).toThrow(TypeError);
+    expect(() => Mapper.integer(0, [] as never)).toThrow(TypeError);
+    expect(() => Mapper.float(0, [] as never)).toThrow(TypeError);
     expect(() => Mapper.bool(false, [] as never)).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({ v: 1 }).keys("v").integer(0, [] as never),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({ v: 1 }).keys("v").float(0, [] as never),
+    ).toThrow(TypeError);
     const schema = Mapper.define({ id: Mapper.int() });
     expect(() => schema.parse({}, [] as never)).toThrow(TypeError);
   });

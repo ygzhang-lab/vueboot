@@ -44,7 +44,7 @@ export interface ParseOptions {
  *
  * ```ts
  * const card = Mapper.define({
- *   cardId: Mapper.int().required(),
+ *   cardId: Mapper.integer().required(),
  *   title: Mapper.string(),
  * });
  * type Card = Infer<typeof card>;
@@ -74,7 +74,7 @@ export class Schema<S extends FieldMap> {
    *
    * @example
    * ```ts
-   * const card = Mapper.define({ id: Mapper.int().required() });
+   * const card = Mapper.define({ id: Mapper.integer().required() });
    * card.parse({ id: 1 }, { api: "card/detail" });
    * ```
    */

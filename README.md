@@ -153,7 +153,7 @@ const name = MapperQuery(api)
   .string("匿名");
 
 const card = Mapper.define({
-  cardId: Mapper.int().required(),
+  cardId: Mapper.integer().required(),
   isLimit: Mapper.bool(),
 });
 ```
@@ -221,11 +221,11 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
 | [`@vueboot/composables`](packages/composables/README.md) | 96.73% | 93.68% | 98.55% | 98.19% |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 99.41% | 98.19% | 98.95% | 99.67% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 99.24% | 97.85% | 99.10% | 99.71% |
 | [`@vueboot/event`](packages/event/README.md) | 99.07% | 97.01% | 100% | 99.48% |
 | [`@vueboot/helper`](packages/helper/README.md) | 98.34% | 97.06% | 100% | 99.45% |
 | [`@vueboot/http`](packages/http/README.md) | 95.77% | 92.57% | 98.94% | 97.02% |
-| **全部** | **97.20%** | **94.60%** | **99.16%** | **98.29%** |
+| **全部** | **97.22%** | **94.61%** | **99.19%** | **98.33%** |
 
 数字会随测试变化，以命令输出为准。
 

@@ -4,7 +4,7 @@ import { Mapper, MapperError } from "../index";
 describe("define 基本映射", () => {
   it("按字段表产出实体，缺失字段使用默认值", () => {
     const card = Mapper.define({
-      id: Mapper.int(),
+      id: Mapper.integer(),
       title: Mapper.string(),
       vip: Mapper.bool(),
     });
@@ -17,7 +17,7 @@ describe("define 基本映射", () => {
   });
 
   it("非普通对象源直接报错", () => {
-    const card = Mapper.define({ id: Mapper.int() });
+    const card = Mapper.define({ id: Mapper.integer() });
     expect(() => card.parse(null)).toThrow(MapperError);
     expect(() => card.parse("x")).toThrow(MapperError);
   });
@@ -26,7 +26,7 @@ describe("define 基本映射", () => {
 describe("required 与错误聚合", () => {
   it("多个必填缺失时一次性收集全部错误", () => {
     const card = Mapper.define({
-      id: Mapper.int().required(),
+      id: Mapper.integer().required(),
       sn: Mapper.string().required(),
     });
     try {
@@ -59,7 +59,7 @@ describe("required 与错误聚合", () => {
   });
 
   it("类型不符与缺失在错误信息中可区分", () => {
-    const card = Mapper.define({ id: Mapper.int().required() });
+    const card = Mapper.define({ id: Mapper.integer().required() });
     try {
       card.parse({ id: "abc" });
       expect.unreachable();
@@ -93,10 +93,10 @@ describe("default 与 optional", () => {
 describe("字段转换", () => {
   it("coerce 通过构造器选项开启，接受数字字符串", () => {
     const shape = Mapper.define({
-      n: Mapper.int(0, { coerce: true }).required(),
+      n: Mapper.integer(0, { coerce: true }).required(),
     });
     expect(shape.parse({ n: "18" })).toEqual({ n: 18 });
-    expect(() => shape.parse({ n: "18.5" })).toThrow(MapperError);
+    expect(shape.parse({ n: "18.5" })).toEqual({ n: 18 });
   });
 
   it("bool 直接按宽松规则转换 0/1 与布尔", () => {
@@ -131,7 +131,7 @@ describe("嵌套与数组", () => {
 
   it("array 逐项解析并保留顺序", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.record({ id: Mapper.int().required() })),
+      list: Mapper.array(Mapper.record({ id: Mapper.integer().required() })),
     });
     expect(shape.parse({ list: [{ id: 1 }, { id: 2 }] })).toEqual({
       list: [{ id: 1 }, { id: 2 }],
@@ -140,7 +140,7 @@ describe("嵌套与数组", () => {
 
   it("数组元素错误路径带下标", () => {
     const shape = Mapper.define({
-      list: Mapper.array(Mapper.record({ id: Mapper.int().required() })),
+      list: Mapper.array(Mapper.record({ id: Mapper.integer().required() })),
     });
     try {
       shape.parse({ list: [{}, { id: 2 }] });
@@ -194,7 +194,7 @@ describe("无参 array / record / raw", () => {
 describe("字段版多候选", () => {
   it("第一个候选类型不符时继续尝试下一个", () => {
     const shape = Mapper.define({
-      age: Mapper.int().keys("ageStr", "ageNum").required(),
+      age: Mapper.integer().keys("ageStr", "ageNum").required(),
     });
     expect(shape.parse({ ageStr: "18", ageNum: 20 })).toEqual({ age: 20 });
   });
@@ -209,7 +209,7 @@ describe("字段版多候选", () => {
 describe("字段名与原型安全", () => {
   it("字段名为 __proto__ / constructor / prototype 时仍输出普通自有属性", () => {
     const shape = Mapper.define({
-      ["__proto__"]: Mapper.record({ id: Mapper.int() }),
+      ["__proto__"]: Mapper.record({ id: Mapper.integer() }),
       constructor: Mapper.string("c"),
       prototype: Mapper.string("p"),
     });

@@ -20,8 +20,8 @@ export type User = Infer<typeof userSchema>
 export const loginSchema = Mapper.define({
   accessToken: Mapper.string('').keys('access_token', 'accessToken', 'token').required(),
   refreshToken: Mapper.string('').keys('refresh_token', 'refreshToken'),
-  expiresIn: Mapper.int().keys('expires_in', 'expiresIn').optional(),
-  refreshExpiresIn: Mapper.int().keys('refresh_expires_in', 'refreshExpiresIn').optional(),
+  expiresIn: Mapper.integer().keys('expires_in', 'expiresIn').optional(),
+  refreshExpiresIn: Mapper.integer().keys('refresh_expires_in', 'refreshExpiresIn').optional(),
   user: Mapper.record(userFields).keys('user', 'profile'),
 })
 
@@ -29,8 +29,8 @@ export const loginSchema = Mapper.define({
 export const refreshSchema = Mapper.define({
   accessToken: Mapper.string('').keys('access_token', 'accessToken', 'token').required(),
   refreshToken: Mapper.string('').keys('refresh_token', 'refreshToken'),
-  expiresIn: Mapper.int().keys('expires_in', 'expiresIn').optional(),
-  refreshExpiresIn: Mapper.int().keys('refresh_expires_in', 'refreshExpiresIn').optional(),
+  expiresIn: Mapper.integer().keys('expires_in', 'expiresIn').optional(),
+  refreshExpiresIn: Mapper.integer().keys('refresh_expires_in', 'refreshExpiresIn').optional(),
 })
 
 const noticeFields = {
@@ -63,7 +63,7 @@ const noticeListFields = {
   // 原样字段：只要求非 null / undefined，不做类型校验，类型为 string[] | undefined
   attachments: Mapper.raw<string[]>([]).keys('attachments', 'files'),
   // 字符串数字也接受（"128" → 128），缺失时为 0
-  views: Mapper.int(0, { coerce: true }).keys('view_count', 'viewCount', 'views'),
+  views: Mapper.integer(0, { coerce: true }).keys('view_count', 'viewCount', 'views'),
 }
 
 /** 列表响应可能包在 list / items / records 中 */
@@ -88,5 +88,5 @@ export const brokenNoticeSchema = Mapper.define({
 export const healthSchema = Mapper.define({
   timestamp: Mapper.string('').keys('timestamp', 'time').required(),
   traceId: Mapper.string('').keys('trace_id', 'traceId'),
-  uptimeMs: Mapper.int(0, { coerce: true }).keys('uptime_ms', 'uptimeMs'),
+  uptimeMs: Mapper.integer(0, { coerce: true }).keys('uptime_ms', 'uptimeMs'),
 })

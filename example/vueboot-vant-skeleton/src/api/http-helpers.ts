@@ -72,10 +72,10 @@ export function mapRefreshPayload(data: unknown): AuthTokens {
     .string('')
   const expiresIn = MapperQuery(data)
     .keys('expires_in', 'expiresIn')
-    .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
+    .integer(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
   const refreshExpiresIn = MapperQuery(data)
     .keys('refresh_expires_in', 'refreshExpiresIn')
-    .int(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
+    .integer(0, { coerce: true, map: (seconds) => Math.max(0, seconds) })
 
   return {
     accessToken,

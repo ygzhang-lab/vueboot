@@ -1,7 +1,7 @@
 # VueBoot Vant Skeleton
 
-VueBoot 0.7.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
-五个 `@vueboot/*` 包均从 npm 安装（`^0.7.0`），不使用 monorepo 内的 workspace 软链。
+VueBoot 0.8.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
+五个 `@vueboot/*` 包均从 npm 安装（`^0.8.0`），不使用 monorepo 内的 workspace 软链。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@ pnpm dev
 - 其他命令：`pnpm test`、`pnpm build`、`pnpm preview`、`pnpm typecheck`
 
 > 本目录是独立项目，依赖与锁文件都在目录内。根目录的 `pnpm-workspace.yaml` 只包含
-> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.7.x 版本（当前 `^0.7.0`）。
+> `packages/*`，因此这里的 `@vueboot/*` 会解析到 npm 上的 0.8.x 版本（当前 `^0.8.0`）。
 
 ## 这个示例演示了什么
 
@@ -166,7 +166,7 @@ pnpm test
 | `Mapper.oneOf`（`level` 白名单） | `src/api/schemas.ts` |
 | `.map()` 派生 `levelLabel` | `src/api/schemas.ts` |
 | `Mapper.raw`（`attachments` 原样透传） | `src/api/schemas.ts` |
-| `Mapper.int(..., { coerce: true })`（`views` / `uptimeMs` 接受字符串数字） | `src/api/schemas.ts` |
+| `Mapper.integer(..., { coerce: true })`（`views` / `uptimeMs` 接受字符串数字） | `src/api/schemas.ts` |
 | `MapperQuery` 取值（刷新响应、列表容器） | `src/api/http-helpers.ts`、`src/api/lab.ts` |
 | `MapperQuery.required()`（0.4.1+） | `src/api/http-helpers.ts`、`src/api/lab.ts`、`src/views/LabView.vue` |
 | 终结器 `{ map }` 选项（0.4.1+） | `src/api/http-helpers.ts` |
@@ -227,7 +227,7 @@ vueboot-vant-skeleton/
 | POST | `/api/auth/logout` | 恒返回 `code: 0`；退出接口失败不阻塞本地清理 |
 | GET | `/api/user/profile` | snake_case 用户资料，交给 Mapper 候选键统一成前端形状 |
 | GET | `/api/notices` | 列表包在 `data.list`；字段混用 snake_case / camelCase，含 `attachments` 与字符串 `views` |
-| GET | `/api/meta/health` | 回显请求头 `X-Trace-Id`；`uptime_ms` 为字符串 `"1234"`，演示 `Mapper.int(..., { coerce: true })` |
+| GET | `/api/meta/health` | 回显请求头 `X-Trace-Id`；`uptime_ms` 为字符串 `"1234"`，演示 `Mapper.integer(..., { coerce: true })` |
 | GET | `/api/secure/secret` | 仅 `Authorization` 以 `Bearer mock-access-` 开头才返回 secret，否则返回业务 401（HTTP 200） |
 | GET | `/api/notice-broken` | 列表项缺 `id`，触发 `MapperError` 的 `issues` 聚合 |
 | GET | `/api/lab/error` | 返回业务码 500，演示 `NormalizedError` 的归一化结果 |

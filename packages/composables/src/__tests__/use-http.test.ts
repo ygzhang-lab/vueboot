@@ -67,6 +67,23 @@ describe("setupHttp", () => {
     }
   });
 
+  it("接受可调用的 axios 实例（axios.create 返回带方法的函数对象）", () => {
+    const { methods, calls } = createFakeAxios();
+    const callable = Object.assign(
+      (config: unknown) =>
+        (methods.request as (arg: unknown) => unknown)(config),
+      methods,
+    );
+
+    expect(() => setupHttp(callable as unknown as AxiosInstance)).not.toThrow();
+    expect(() =>
+      useSyncHttp({ instance: callable as unknown as AxiosInstance }),
+    ).not.toThrow();
+
+    void useSyncHttp().get("/users");
+    expect(calls).toHaveLength(1);
+  });
+
   it("重复调用允许覆盖，传 null 清空", () => {
     const first = createFakeAxios();
     const second = createFakeAxios();

@@ -219,7 +219,12 @@ type RequestMethod = Exclude<(typeof INSTANCE_METHODS)[number], "getUri">;
 let defaultInstance: AxiosInstance | null = null;
 
 function isAxiosInstanceLike(value: unknown): value is AxiosInstance {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  // axios.create() 返回的是带请求方法的可调用函数对象，不能只接受普通 object
+  if (
+    value === null ||
+    (typeof value !== "object" && typeof value !== "function") ||
+    Array.isArray(value)
+  ) {
     return false;
   }
   try {

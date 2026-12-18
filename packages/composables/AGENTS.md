@@ -106,7 +106,9 @@
 - 模块级只保存 `setupHttp` 注入的默认实例（`defaultInstance`）；两种风格在每次调用时快照，
   之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法
   （含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；非法抛
-  `TypeError`，`null` 清空，重复调用覆盖。
+  `TypeError`，`null` 清空，重复调用覆盖。实例形状必须是普通对象**或可调用函数对象**
+  （`axios.create()` 返回值是带方法的函数，拒绝 `typeof === "function"` 会让真实 axios 实例
+  全部被拒）。
 - 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、
   `keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` /
   取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、

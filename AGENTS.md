@@ -8,7 +8,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 | ---------------------- | ---------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
 | `@vueboot/http`        | `packages/http`        | axios | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
 | `@vueboot/event`       | `packages/event`       | vue   | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
-| `@vueboot/composables` | `packages/composables` | vue   | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
 | `@vueboot/mapper`      | `packages/mapper`      | 无    | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |
 | `@vueboot/helper`      | `packages/helper`      | 无    | [README](packages/helper/README.md) · [API](packages/helper/API.md) · [AGENTS](packages/helper/AGENTS.md)                |
 
@@ -47,7 +47,7 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
    既破坏本条边界，也会让只用 http 的项目连带加载 `@vueboot/composables`
    的 Vue 响应式单例与主题偏好链（并失去按包独立安装的能力）。统一入口写在根 `README.md`
    的「安装」与「设计原则」。
-2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue，mapper → 无，helper → 无。
+2. **peer 依赖只声明本包需要的**：http → axios，event → vue，composables → vue（`use-http` 子路径可将 axios 声明为可选 peer，但仅限 `import type`、运行时零依赖），mapper → 无，helper → 无。
 3. **不引入应用层代码**：不得 import 业务项目、API 层、配置、日志实现、视图或 store。
 4. **ESM only**：不产出 CJS，不引入 Node 内置模块。
 5. **DOM/SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` / `Blob` 前必须守卫。
@@ -155,5 +155,5 @@ pnpm build
 - 五个包的入口元数据保持一致：`main` 统一指向 `./dist/index.js`（供忽略 `exports` 的旧解析器
   落到确定入口），`exports` 里每个子路径都要同时给 `types` 与 `import` / `default`。
   `@vueboot/event` 另有 `./core` 无 Vue 入口；`@vueboot/composables` 另有 `./user-agent`、
-  `./orientation`、`./environment`、`./use-user-agent`。新增或调整子路径后必须 `pnpm build`
+  `./orientation`、`./environment`、`./use-user-agent`、`./use-http`。新增或调整子路径后必须 `pnpm build`
   并确认对应 `dist/*.js` 与 `dist/*.d.ts` 都已产出。

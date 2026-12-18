@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/composables",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Vue 3 主题、屏幕方向、User-Agent 解析与 Axios 请求封装——响应式状态",
   "keywords": [
     "vue",

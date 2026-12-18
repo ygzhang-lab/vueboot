@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("边界数据：响应与初始数据", () => {
-  it("response.data 为各种边界值（null / 0 / false / '' / 数组 / 嵌套对象）时原样写入", async () => {
+  it("response.data 为各种边界值（null / 0 / false / '' / 数组 / 嵌套对象）时原样交付", async () => {
     const values: unknown[] = [
       null,
       0,
@@ -39,9 +39,9 @@ describe("边界数据：响应与初始数据", () => {
     const http = useHttp();
 
     for (const expected of values) {
-      await sync.get("/x");
-      expect(sync.data).toBe(expected);
-      expect(sync.error).toBeNull();
+      const response = await sync.get("/x");
+      expect(response.data).toBe(expected);
+      expect(sync.pendingCount).toBe(0);
     }
     index = 0;
     for (const expected of values) {
@@ -63,7 +63,7 @@ describe("边界数据：响应与初始数据", () => {
     const http = useHttp();
 
     await expect(sync.get("/x")).resolves.toBe(response);
-    expect(sync.data).toBe(payload);
+    expect((await sync.get("/x")).data).toBe(payload);
     expect(sync.pendingCount).toBe(0);
 
     const handle = http.get("/x");
@@ -73,18 +73,24 @@ describe("边界数据：响应与初始数据", () => {
     expect(handle.response).toBe(response);
   });
 
-  it("响应不是对象（null / 数字 / 字符串）时 data 为 undefined 且不抛错", async () => {
+  it("响应不是对象（null / 数字 / 字符串）时句柄 data 为 undefined 且不抛错", async () => {
     const responses: unknown[] = [null, 0, "text"];
     let index = 0;
     const fake = createFakeAxios(() => Promise.resolve(responses[index++]));
     setupHttp(fake.instance);
     const sync = useSyncHttp();
+    const http = useHttp();
 
     for (const response of responses) {
       await expect(sync.post("/x")).resolves.toBe(response);
-      expect(sync.data).toBeUndefined();
-      expect(sync.error).toBeNull();
       expect(sync.pendingCount).toBe(0);
+    }
+    index = 0;
+    for (const response of responses) {
+      const handle = http.get("/x");
+      await expect(handle.promise).resolves.toBe(response);
+      expect(handle.status).toBe("success");
+      expect(handle.data).toBeUndefined();
     }
   });
 
@@ -138,8 +144,8 @@ describe("边界数据：响应与初始数据", () => {
 
     for (const error of errors) {
       await expect(sync.get("/x")).rejects.toBe(error);
-      expect(sync.error).toBe(error);
       expect(sync.pendingCount).toBe(0);
+      expect(sync.loading).toBe(false);
     }
     // 重新跑一遍验证响应式句柄
     index = 0;
@@ -184,7 +190,7 @@ describe("边界数据：配置与选项", () => {
     sync.cancel("undefined");
     requests[0]!.resolve({ ok: true });
     await expect(promise).resolves.toBeDefined();
-    expect(sync.error).toBeNull();
+    expect(sync.pendingCount).toBe(0);
   });
 
   it("config 为 Object.create(null) 或自带 __proto__ 键时安全拷贝，不污染原型", async () => {
@@ -240,7 +246,7 @@ describe("边界数据：配置与选项", () => {
     expect(requests).toHaveLength(4);
     for (const request of requests) request.resolve({ ok: true });
     await expect(Promise.all([p1, p2, p3, p4])).resolves.toHaveLength(4);
-    expect(sync.error).toBeNull();
+    expect(sync.pendingCount).toBe(0);
 
     const keyed1 = sync.get("/e", { cancelKey: " " });
     const keyed2 = sync.get("/f", { cancelKey: " " });
@@ -317,14 +323,62 @@ describe("边界数据：配置与选项", () => {
     const sync = useSyncHttp();
     const http = useHttp();
 
-    await sync.request(null as never);
-    await sync.request(undefined as never);
-    await http.request(null as never).promise;
+    await sync.request(null);
+    await sync.request(undefined);
+    await http.request(null).promise;
 
     expect(calls).toHaveLength(3);
     for (const call of calls) {
       const forwarded = call.args[0] as Record<string, unknown>;
       expect(Object.keys(forwarded).every((key) => key === "signal")).toBe(true);
+    }
+  });
+
+  it("可空 config：两种风格直接调用 request() 与各请求方法 config=null", async () => {
+    const { instance, calls } = createFakeAxios();
+    setupHttp(instance);
+    const sync = useSyncHttp();
+    const http = useHttp();
+    const data = { body: true };
+
+    await sync.request();
+    await sync.request(null);
+    await sync.request(undefined);
+    await sync.get("/x", null);
+    await sync.delete("/x", null);
+    await sync.head("/x", null);
+    await sync.options("/x", null);
+    await sync.post("/x", data, null);
+    await sync.put("/x", data, null);
+    await sync.patch("/x", data, null);
+    await sync.postForm("/x", data, null);
+    await sync.putForm("/x", data, null);
+    await sync.patchForm("/x", data, null);
+
+    const handles = [
+      http.request(),
+      http.request(null),
+      http.request(undefined),
+      http.get("/x", null),
+      http.delete("/x", null),
+      http.head("/x", null),
+      http.options("/x", null),
+      http.post("/x", data, null),
+      http.put("/x", data, null),
+      http.patch("/x", data, null),
+      http.postForm("/x", data, null),
+      http.putForm("/x", data, null),
+      http.patchForm("/x", data, null),
+    ];
+    for (const handle of handles) {
+      await handle.promise;
+    }
+
+    expect(calls).toHaveLength(26);
+    for (const call of calls) {
+      const forwarded = getConfigArg(call.method, call.args)!;
+      expect(Object.keys(forwarded).every((key) => key === "signal")).toBe(true);
+      expect(forwarded.signal).toBeDefined();
     }
   });
 });
@@ -386,7 +440,6 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
     const promise = sync.get("/x", { signal: signal as unknown as AbortSignal });
     listener?.();
     await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
-    expect(sync.error).toBeNull();
     expect(sync.pendingCount).toBe(0);
     expect(requests).toHaveLength(1);
   });
@@ -422,10 +475,10 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       signal: signal as unknown as AbortSignal,
     });
     requests[0]!.resolve({ ok: true });
-    await promise;
+    await expect(promise).resolves.toMatchObject({ data: { ok: true } });
     signal.triggerAbort("late");
-    expect(sync.error).toBeNull();
-    expect(sync.data).toEqual({ ok: true });
+    expect(sync.pendingCount).toBe(0);
+    expect(sync.loading).toBe(false);
     expect(signal.removeEventListener).toHaveBeenCalledTimes(1);
   });
 
@@ -494,7 +547,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       const promise = sync.get("/x");
       expect(() => sync.cancelAll("bad-reason")).not.toThrow();
       await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
-      expect(sync.error).toBeNull();
+      expect(sync.pendingCount).toBe(0);
       expect(requests).toHaveLength(1);
     } finally {
       vi.unstubAllGlobals();
@@ -564,7 +617,6 @@ describe("边界数据：cancelKey 与 execute 竞态", () => {
     await expect(first).rejects.toMatchObject({ code: "ERR_CANCELED" });
     sync.cancel("k");
     await expect(second).rejects.toMatchObject({ code: "ERR_CANCELED" });
-    expect(sync.error).toBeNull();
     expect(sync.pendingCount).toBe(0);
   });
 
@@ -629,8 +681,8 @@ describe("边界数据：cancelKey 与 execute 竞态", () => {
     expect(handle.data).toEqual({ v: 1 });
     expect(handle.response).toBe(oldResponse);
     expect(handle.error).toBeNull();
-    expect(http.data).toEqual({ v: 1 });
-    expect(http.error).toBeNull();
+    expect(http.pendingCount).toBe(0);
+    expect(http.loading).toBe(false);
 
     const refreshed = handle.execute();
     requests[2]!.resolve({ v: 2 });

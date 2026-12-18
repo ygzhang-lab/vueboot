@@ -63,8 +63,6 @@ describe("useHttp 响应式请求基础行为", () => {
     expect(handle.canceled).toBe(false);
     expect(http.pendingCount).toBe(0);
     expect(http.loading).toBe(false);
-    expect(http.data).toEqual({ name: "Ada" });
-    expect(http.error).toBeNull();
   });
 
   it("状态字段自动解包，watch 传 getter 可响应", async () => {
@@ -94,7 +92,7 @@ describe("useHttp 响应式请求基础行为", () => {
     expect(statuses).toEqual(["success"]);
   });
 
-  it("请求失败写入 handle 与实例 error，保留旧 data", async () => {
+  it("请求失败只影响对应句柄，另一句柄保留成功数据", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const http = useHttp();
@@ -112,8 +110,11 @@ describe("useHttp 响应式请求基础行为", () => {
     expect(second.error).toBe(failure);
     expect(second.data).toBeUndefined();
     expect(second.canceled).toBe(false);
-    expect(http.error).toBe(failure);
-    expect(http.data).toEqual({ ok: true });
+    expect(first.status).toBe("success");
+    expect(first.data).toEqual({ ok: true });
+    expect(first.error).toBeNull();
+    expect(http.pendingCount).toBe(0);
+    expect(http.loading).toBe(false);
   });
 
   it("初始数据 initialData：成功前与失败后保留，成功后替换", async () => {
@@ -274,7 +275,7 @@ describe("useHttp execute()", () => {
     expect(http.pendingCount).toBe(0);
   });
 
-  it("旧请求晚于新请求 settle 时不影响句柄状态与实例状态", async () => {
+  it("旧请求晚于新请求 settle 时不影响句柄状态与实例计数", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const http = useHttp();
@@ -309,7 +310,6 @@ describe("useHttp cancel / 作用域取消", () => {
     expect(first.canceled).toBe(true);
     expect(first.loading).toBe(false);
     expect(first.error).toBeNull();
-    expect(http.error).toBeNull();
 
     requests[1]!.resolve({ b: true });
     await second.promise;
@@ -362,7 +362,6 @@ describe("useHttp cancel / 作用域取消", () => {
     expect(first.status).toBe("canceled");
     expect(first.canceled).toBe(true);
     expect(first.error).toBeNull();
-    expect(http.error).toBeNull();
 
     http.cancel("search");
     await expect(second.promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
@@ -528,7 +527,7 @@ describe("useHttp 请求转发与配置", () => {
     expect(forwarded).not.toHaveProperty("initialData");
     expect(config).not.toHaveProperty("signal");
 
-    await http.get("/x", null as never).promise;
+    await http.get("/x", null).promise;
     await http.get("/x", [] as never).promise;
     await http.get("/x", throwingProxy({}) as never).promise;
     for (const call of calls.slice(1)) {
@@ -553,7 +552,6 @@ describe("useHttp 请求转发与配置", () => {
     expect(handle.status).toBe("error");
     expect(handle.error).toBe(boom);
     expect(handle.loading).toBe(false);
-    expect(http.error).toBe(boom);
     expect(http.pendingCount).toBe(0);
   });
 
@@ -602,7 +600,6 @@ describe("useHttp 请求转发与配置", () => {
       expect(handle.status).toBe("canceled");
       expect(handle.canceled).toBe(true);
       expect(handle.error).toBeNull();
-      expect(http.error).toBeNull();
     }
   });
 
@@ -622,7 +619,7 @@ describe("useHttp 请求转发与配置", () => {
     }
   });
 
-  it("实例状态按最后一次 settle 更新，并发句柄互相独立", async () => {
+  it("并发句柄状态互相独立，实例只维护 pendingCount / loading", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const http = useHttp();
@@ -643,15 +640,12 @@ describe("useHttp 请求转发与配置", () => {
     await expect(second.promise).rejects.toBe(failure);
     expect(second.error).toBe(failure);
     expect(first.error).toBeNull();
-    expect(http.error).toBe(failure);
-    expect(http.data).toEqual({ n: 1 });
+    expect(first.data).toEqual({ n: 1 });
     expect(http.pendingCount).toBe(0);
-
-    http.clearError();
-    expect(http.error).toBeNull();
+    expect(http.loading).toBe(false);
   });
 
-  it("同实例并发时成功会清空实例级 error", async () => {
+  it("同实例并发时一个句柄成功不清除另一句柄的 error", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const http = useHttp();
@@ -660,31 +654,40 @@ describe("useHttp 请求转发与配置", () => {
     const succeeding = http.get("/ok");
     requests[0]!.reject(new Error("boom"));
     await expect(failing.promise).rejects.toThrow("boom");
-    expect(http.error).toBeInstanceOf(Error);
+    expect(failing.status).toBe("error");
+    expect(failing.error).toBeInstanceOf(Error);
 
     requests[1]!.resolve({ ok: true });
     await succeeding.promise;
-    expect(http.error).toBeNull();
-    expect(http.data).toEqual({ ok: true });
+    expect(succeeding.status).toBe("success");
+    expect(succeeding.error).toBeNull();
+    expect(succeeding.data).toEqual({ ok: true });
+    expect(failing.status).toBe("error");
+    expect(failing.error).toBeInstanceOf(Error);
+    expect(failing.data).toBeUndefined();
+    expect(http.pendingCount).toBe(0);
+    expect(http.loading).toBe(false);
   });
 
-  it("不同 useHttp 运行的 cancelKey 与状态互相隔离", async () => {
+  it("不同 useHttp 运行的 cancelKey、计数与句柄状态互相隔离", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const one = useHttp();
     const two = useHttp();
 
-    const first = one.get("/a", { cancelKey: "same" });
-    const second = two.get("/b", { cancelKey: "same" });
+    const first = one.get<{ a: number }>("/a", { cancelKey: "same" });
+    const second = two.get<{ b: number }>("/b", { cancelKey: "same" });
     expect(one.pendingCount).toBe(1);
     expect(two.pendingCount).toBe(1);
 
     requests[0]!.resolve({ a: 1 });
     requests[1]!.resolve({ b: 2 });
-    await expect(first.promise).resolves.toBeDefined();
-    await expect(second.promise).resolves.toBeDefined();
-    expect(one.data).toEqual({ a: 1 });
-    expect(two.data).toEqual({ b: 2 });
+    await expect(first.promise).resolves.toMatchObject({ data: { a: 1 } });
+    await expect(second.promise).resolves.toMatchObject({ data: { b: 2 } });
+    expect(first.data).toEqual({ a: 1 });
+    expect(second.data).toEqual({ b: 2 });
+    expect(one.pendingCount).toBe(0);
+    expect(two.pendingCount).toBe(0);
   });
 
   it("常量与辅助分支：取消已取消的 controller 不抛错", async () => {

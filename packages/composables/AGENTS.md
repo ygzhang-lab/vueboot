@@ -107,13 +107,17 @@
   之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法
   （含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；非法抛
   `TypeError`，`null` 清空，重复调用覆盖。
-- 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime（`pendingCount`、`data`、`error`、
-  `controllers`、`keyed`），两种风格共享 `dispatch` / 取消 / 状态迁移逻辑；不共享运行时状态。
+- 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、
+  `keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` /
+  取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、
+  响应、错误与取消状态只由各自的 `HttpRequestHandle` 承担，Promise 风格只通过返回的 Promise
+  交付结果；实例级响应式状态只有 `loading`（由 `pendingCount` 派生）与 `pendingCount`。
 - 请求执行不变量（`dispatch`）：
   - 配置先 `parseConfig` 浅拷贝并剥离 `cancelKey` / `immediate` / `initialData` / `signal`
     （`signal` 统一在 dispatch 注入/合并），拷贝使用 `Object.create(null)` 避免自有 `__proto__`
     键改原型；单个字段 getter 抛错只丢弃该字段，对象本身不可遍历时按空配置；不修改调用方
-    对象；每次 `execute` 重新浅拷贝，避免串用 signal；
+    对象；`undefined` / `null` / 非对象 / 数组按空配置处理；`cancelKey` 仅非空字符串、
+    `immediate` 仅严格 boolean 才生效；每次 `execute` 重新浅拷贝，避免串用 signal；
   - 每个请求（含响应式每次 `execute()`）创建独立 `AbortController`；用户 `config.signal`
     用 `linkUserSignal` 合并，settle 时 `cleanupSignal()` 解绑监听；非 AbortSignal 形状忽略；
   - `AbortController` 不存在、构造抛错或返回形状非法（缺 `abort` / `signal`）时降级：不注入
@@ -126,28 +130,42 @@
   - 取消判定走结构化 `isCanceledError`（`code === "ERR_CANCELED"` / `__CANCEL__ === true` /
     `name === "CanceledError"`），不引入 axios 运行时 import；取消不写 `error`，不清空已有
     `error`，但正常扣减计数；
-  - 实例级状态：成功 `data = response.data`、`error = null`；非取消失败只写 `error`，`data`
-    保留；`readResponseData` 吞掉 data getter 抛错；并发按最后一次 settle 生效。
+  - `dispatch` 只维护计数、controller 登记与清理，并通过 `onStart` / `onFulfill` / `onReject`
+    通知句柄，不向 runtime 写入响应数据或错误状态；并发请求的结果互不覆盖。
 - scope 自动取消：仅 `autoCancel` 严格为 `true`（默认）且有活跃 `getCurrentScope()` 时注册
   `onScopeDispose(cancelAll)`；无 scope 不注册、不告警。
 - 返回对象是 `shallowReadonly(reactive(...))`（不是深 `readonly`）：保证 Promise / response /
   data 不被深度代理，同时顶层只读、属性自动解包。模板与脚本不要解构状态字段，`watch` 传
-  getter；方法可安全解构（闭包不依赖 `this`）。
-- 响应式句柄 `createHandle`：
+  getter；方法可安全解构（闭包不依赖 `this`）。实例级状态字段只有 `loading` /
+  `pendingCount`（不要解构）；请求结果读句柄的 `data` / `error` / `response` / `canceled` /
+  `status`，同样不要解构状态字段。
+- 响应式句柄 `createHandle` 是响应式数据与错误状态的权威来源（`data` / `error` / `response` /
+  `canceled` / `status` / `promise` 状态机）：
   - `immediate` 优先级 `config.immediate` > `options.immediate` > `true`；`immediate: false`
     返回 `idle` 句柄（不创建 controller、不占 `pendingCount`、`promise = null`）；
   - 每次 `execute()` 递增 `attempt` token，在途时先取消句柄自己的上一 controller；旧请求
-    后续 settle 因 token 不匹配不得覆盖新请求状态；`finalize` 与实例级状态仍正常处理；
+    后续 settle 因 token 不匹配不得覆盖新请求的句柄状态；`finalize` 仍正常扣减 runtime
+    计数并清理 controller；
   - `onFulfill` / `onReject` 更新句柄；取消时 `status = "canceled"`、`canceled = true`、
     `error` 保持 `null`；成功 / 重试开始清 `error` 与 `canceled`，`data` / `response` 保留
-    旧值直到成功替换；
+    旧值直到成功替换；非取消失败写 `error`，不清空已有 `data` / `response`；成功时
+    `data = response.data`、`error = null`、`canceled = false`，`readResponseData` 吞掉 data
+    getter 抛错（句柄 `data` 为 `undefined`）；多个句柄并发时状态互不影响；
   - `handle.promise` 保留底层 Promise 引用（不代理），内部挂空 `catch` 防止仅消费模板状态时
     触发 unhandledrejection；`await handle.promise` / `execute()` 仍能收到原始 rejection。
 - `useSyncHttp` 不提供 `immediate`（选项类型 `Omit<UseHttpOptions, "immediate">`），调用即返回
   axios Promise；`getUri` 用 `Reflect.apply` 保留 `this` 绑定，不纳入计数与取消。
 - 入参兜底矩阵：`options` 的 `null` / 非对象 / 数组 / 抛错 Proxy；显式非法 `instance` 与无可用
-  实例均抛 `TypeError`；`config` 的 `null` / 非对象 / 数组 / 抛错 getter 按空配置处理；
-  `cancelKey` 仅非空字符串；`immediate` / `autoCancel` 仅严格 boolean；用户 signal 形状校验。
+  实例均抛 `TypeError`；`config` 的 `undefined` / `null` / 非对象 / 数组 / 抛错 getter 按空配置
+  处理，非法字段逐项丢弃；`cancelKey` 仅非空字符串；`immediate` / `autoCancel` 仅严格
+  boolean；用户 signal 形状校验。
+- 公共类型契约：`useHttp` / `useSyncHttp` 的 `options` 可省略且可 `null`；`request` 的 config
+  可省略且可 `null`（公共接口 `request(config?: ... | null)`）；其余 URL / data 类请求方法的
+  config 均可省略且可 `null`（`get` / `delete` / `head` / `options` / `post` / `put` / `patch` /
+  `postForm` / `putForm` / `patchForm` 的 `config?: ... | null`）。`useSyncHttp` 使用
+  `UseHttpRequestConfig`；`useHttp` 使用在 `UseHttpRequestConfig` 上增加 `immediate` /
+  `initialData` 的 `UseHttpReactiveConfig`。签名不得要求调用方用 `as never` 等断言绕过
+  `null` / 省略调用；运行时 `parseConfig` 仍对上述非法输入兜底。
 - axios 仅作为**可选 peer 依赖**（`peerDependenciesMeta.axios.optional`）且只 `import type`；
   构建产物 `dist/use-http.js` 不得出现 axios 运行时 import。`use-http` 子路径必须在
   `tsup.config.ts` entry 与 `package.json` `exports`（`types` / `import` / `default`）同时登记。
@@ -274,18 +292,41 @@
 - 新增方向 / UA 场景优先补纯函数用例，不要在 composable 测试里重复造场景。
 - `input-validation.test.ts` 覆盖 `parseUserAgent` / `resolveOrientation` / `useColorMode` /
   `setThemeMode` 的 `null` / 错误类型 / 非有限数兜底；模块级单例需在 `finally` 还原。
-- HTTP 测试：`use-http.test.ts` 覆盖 `setupHttp` 校验 / 覆盖 / 清空、选项兜底、Promise 风格
-  转发与取消、`cancelKey`、作用域自动取消、`AbortController` 降级与取消错误形状；
-  `use-http-reactive.test.ts` 覆盖响应式句柄状态迁移、`immediate` / `initialData` /
-  `execute()` 竞态与旧请求隔离、句柄 `cancel()`、配置剥离与读取失败兜底；
-  `use-http-boundary.test.ts` 覆盖边界数据：`response.data` / `initialData` 的
-  `null` / `0` / `false` / `""` / 嵌套对象、同步返回值与非对象响应、非对象 rejection、
-  字段级抛错 getter、自有 `__proto__` 键与原型隔离、用户 signal 的抛错 getter / 同步 abort、
-  `reason` 透传、`AbortController` 非法形状与 abort 回退、cancelKey 同 key 旧 settle 不误删
-  映射、旧请求忽略 abort 后成功不覆盖新句柄、内部 catch 抑制 unhandledRejection；
-  `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助。模块级默认实例需在
-  `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)`
-  需在 `finally` 里 `vi.unstubAllGlobals()`。
+- HTTP 测试：三个 HTTP 测试已去除实例级 `data` / `error` / `clearError` 断言，改为验证句柄的
+  权威状态、实例只维护 `pendingCount` / `loading`。
+  - `use-http.test.ts`：`setupHttp` 校验 / 覆盖 / 清空与调用时快照、选项兜底、Promise 风格
+    转发与取消、`cancelKey` 同 key 互斥与不同 runtime 隔离、作用域自动取消、
+    `AbortController` 降级与取消错误形状；并发只断言实例计数，结果由各自 Promise 交付；
+    响应的 data getter 抛错 / 非对象响应时 Promise 原样完成；方法可解构、状态属性为只读
+    解包值；`useHttp` / `useSyncHttp` 返回对象均不含实例级 `data` / `error` / `clearError`
+    （`in` 与自有键均检查）。
+  - `use-http-reactive.test.ts`：响应式句柄状态迁移（成功写 `data` / `response`、失败只写
+    本句柄 `error`、取消标记 `canceled`）、`immediate` / `initialData` / `execute()` 返回并
+    更新 `promise` / 重试清 `error` 与 `canceled` 并保留旧 `data` / `response`；`execute()`
+    竞态与旧请求隔离（旧请求拒绝或晚 settle、忽略 abort 后成功均不覆盖新状态，旧请求仍
+    正常扣减实例计数）；句柄 `cancel()` 幂等、`cancelKey`、scope 自动取消与用户 signal；
+    `AbortController` 降级；配置剥离与 `null` / 数组 / 抛错 Proxy 读取失败兜底；实例同步
+    抛错 / 缺方法进入句柄 `error`，data getter 抛错时句柄 `data` 为 `undefined`；取消
+    错误的不同形状均标记 `canceled` 且不写 `error`，字符串 / 抛错 Proxy 等非取消错误写入
+    句柄 `error`；同实例并发句柄互相独立，一个句柄成功不清除另一句柄的 `error`，实例只
+    维护 `pendingCount` / `loading`；不同 `useHttp` runtime 的 `cancelKey`、计数与句柄状态
+    互相隔离。
+  - `use-http-boundary.test.ts`：边界数据 `response.data` / `initialData` 的
+    `null` / `0` / `false` / `""` / 嵌套对象，同步返回值、非对象响应（句柄 `data` 为
+    `undefined`）、非对象 rejection；字段级抛错 getter、自有 `__proto__` 键与原型隔离、
+    `cancelKey` 非字符串 / 空串 / symbol 被忽略且空白字符串作为 key 生效、options
+    无原型对象 / 抛错 getter、非实例对象、`setupHttp(null)` 后旧实例快照；`post(url)`
+    省略 data 的占位；`request()` /
+    `request(undefined)` / `request(null)` 与两种风格所有请求方法 `config = null` 的真实类型
+    直接调用（无类型断言，共 26 次转发）；用户 signal 的抛错 getter / 同步 abort /
+    `reason` 透传、`AbortController` 非法形状与 abort 回退、不可用时 cancelKey 不互斥；
+    cancelKey 与 `execute` 竞态：手动 cancel 后立刻发同 key 新请求旧 settle 不误删映射、
+    句柄进入同 cancelKey 取消已有请求、连续 `execute` 只保留最后一次状态、成功后 cancel
+    保留旧 `data` / `response`、旧请求错误或忽略 abort 后成功均不覆盖新句柄、内部 catch
+    抑制 unhandledRejection。
+  - `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助。模块级默认实例需在
+    `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)`
+    需在 `finally` 里 `vi.unstubAllGlobals()`。
 
 ```bash
 pnpm test

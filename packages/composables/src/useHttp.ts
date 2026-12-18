@@ -7,7 +7,7 @@ import {
   shallowReadonly,
   shallowRef,
 } from "vue";
-import type { Ref, ShallowRef } from "vue";
+import type { Ref } from "vue";
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
 
 /**
@@ -17,7 +17,7 @@ import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
  * - 每个请求独立 `AbortController`，可合并调用方 `config.signal`；
  * - `cancelKey` 在同一运行时内实现同 key 请求互斥；
  * - 活跃 scope 销毁时自动取消在途请求（可通过 `autoCancel: false` 关闭）；
- * - 取消以 `ERR_CANCELED` 判定，不写入 `error`，但正常扣减 `pendingCount`；
+ * - 取消以 `ERR_CANCELED` 判定，不写入句柄 `error`，但正常扣减 `pendingCount`；
  * - 配置对象浅拷贝后注入 signal，不修改调用方对象，`cancelKey` / `immediate` /
  *   `initialData` 转发前剥离。
  *
@@ -82,125 +82,119 @@ export interface HttpRequestHandle<T = any> {
 
 export interface UseHttp {
   request<T = any, D = any>(
-    config: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   get<T = any, D = any>(
     url: string,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   delete<T = any, D = any>(
     url: string,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   head<T = any, D = any>(
     url: string,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   options<T = any, D = any>(
     url: string,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   post<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   put<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   patch<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   postForm<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   putForm<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
   patchForm<T = any, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpReactiveConfig<T, D>,
+    config?: UseHttpReactiveConfig<T, D> | null,
   ): HttpRequestHandle<T>;
 
   readonly loading: boolean;
   readonly pendingCount: number;
-  readonly data: unknown;
-  readonly error: unknown | null;
 
   cancel(cancelKey: string): void;
   cancelAll(reason?: unknown): void;
-  clearError(): void;
 }
 
 export interface UseSyncHttp {
   request<T = any, R = AxiosResponse<T>, D = any>(
-    config: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   get<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   delete<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   head<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   options<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   post<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   put<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   patch<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   postForm<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   putForm<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   patchForm<T = any, R = AxiosResponse<T>, D = any>(
     url: string,
     data?: D,
-    config?: UseHttpRequestConfig<D>,
+    config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
   getUri: AxiosInstance["getUri"];
 
   readonly loading: boolean;
   readonly pendingCount: number;
-  readonly data: unknown;
-  readonly error: unknown | null;
 
   cancel(cancelKey: string): void;
   cancelAll(reason?: unknown): void;
-  clearError(): void;
 }
 
 /** setupHttp 装配校验要求的方法（也是本模块对外暴露的全部请求方法） */
@@ -516,13 +510,10 @@ function readResponseData(response: unknown): unknown {
 interface Runtime {
   instance: AxiosInstance;
   pendingCount: Ref<number>;
-  data: ShallowRef<unknown>;
-  error: ShallowRef<unknown | null>;
   controllers: Set<AbortController>;
   keyed: Map<string, AbortController>;
   cancel: (cancelKey: string) => void;
   cancelAll: (reason?: unknown) => void;
-  clearError: () => void;
 }
 
 interface DispatchHooks<T = unknown> {
@@ -536,8 +527,6 @@ function createRuntime(
   autoCancel: boolean,
 ): Runtime {
   const pendingCount = ref(0);
-  const data = shallowRef<unknown>(undefined);
-  const error = shallowRef<unknown | null>(null);
   const controllers = new Set<AbortController>();
   const keyed = new Map<string, AbortController>();
 
@@ -559,20 +548,13 @@ function createRuntime(
     abortQuietly(controller);
   };
 
-  const clearError = (): void => {
-    error.value = null;
-  };
-
   const runtime: Runtime = {
     instance,
     pendingCount,
-    data,
-    error,
     controllers,
     keyed,
     cancel,
     cancelAll,
-    clearError,
   };
 
   if (autoCancel && getCurrentScope()) {
@@ -660,15 +642,12 @@ function dispatch<T>(
   return rawPromise.then(
     (response) => {
       finalize();
-      runtime.data.value = readResponseData(response);
-      runtime.error.value = null;
       hooks?.onFulfill?.(response);
       return response;
     },
     (error) => {
       finalize();
       const canceled = isCanceledError(error);
-      if (!canceled) runtime.error.value = error;
       hooks?.onReject?.(error, canceled);
       throw error;
     },
@@ -679,11 +658,8 @@ function wrapReactiveInstanceState(runtime: Runtime) {
   return {
     loading: computed(() => runtime.pendingCount.value > 0),
     pendingCount: runtime.pendingCount,
-    data: runtime.data,
-    error: runtime.error,
     cancel: runtime.cancel,
     cancelAll: runtime.cancelAll,
-    clearError: runtime.clearError,
   };
 }
 
@@ -838,55 +814,55 @@ export function useHttp(options?: UseHttpOptions | null): UseHttp {
   const optionImmediate = sanitized.immediate;
 
   const api = {
-    request: <T = any, D = any>(config: UseHttpReactiveConfig<T, D>) =>
+    request: <T = any, D = any>(config?: UseHttpReactiveConfig<T, D> | null) =>
       runReactive<T>(runtime, "request", undefined, undefined, false, config, optionImmediate),
     get: <T = any, D = any>(
       url: string,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "get", url, undefined, false, config, optionImmediate),
     delete: <T = any, D = any>(
       url: string,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "delete", url, undefined, false, config, optionImmediate),
     head: <T = any, D = any>(
       url: string,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "head", url, undefined, false, config, optionImmediate),
     options: <T = any, D = any>(
       url: string,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) =>
       runReactive<T>(runtime, "options", url, undefined, false, config, optionImmediate),
     post: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "post", url, data, true, config, optionImmediate),
     put: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "put", url, data, true, config, optionImmediate),
     patch: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "patch", url, data, true, config, optionImmediate),
     postForm: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) =>
       runReactive<T>(runtime, "postForm", url, data, true, config, optionImmediate),
     putForm: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) => runReactive<T>(runtime, "putForm", url, data, true, config, optionImmediate),
     patchForm: <T = any, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpReactiveConfig<T, D>,
+      config?: UseHttpReactiveConfig<T, D> | null,
     ) =>
       runReactive<T>(runtime, "patchForm", url, data, true, config, optionImmediate),
     ...wrapReactiveInstanceState(runtime),
@@ -909,53 +885,53 @@ export function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp {
 
   const api = {
     request: <T = any, R = AxiosResponse<T>, D = any>(
-      config: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "request", undefined, undefined, false, config),
     get: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "get", url, undefined, false, config),
     delete: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "delete", url, undefined, false, config),
     head: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "head", url, undefined, false, config),
     options: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "options", url, undefined, false, config),
     post: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "post", url, data, true, config),
     put: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "put", url, data, true, config),
     patch: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "patch", url, data, true, config),
     postForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "postForm", url, data, true, config),
     putForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "putForm", url, data, true, config),
     patchForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
-      config?: UseHttpRequestConfig<D>,
+      config?: UseHttpRequestConfig<D> | null,
     ) => runSync<T, R>(runtime, "patchForm", url, data, true, config),
     getUri: ((...args: Parameters<AxiosInstance["getUri"]>) =>
       Reflect.apply(

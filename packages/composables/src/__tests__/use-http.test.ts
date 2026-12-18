@@ -284,7 +284,7 @@ describe("useSyncHttp 请求转发", () => {
     setupHttp(instance);
     const sync = useSyncHttp();
 
-    await sync.get("/x", null as never);
+    await sync.get("/x", null);
     await sync.get("/x", [] as never);
     await sync.get("/x", "bad" as never);
     await sync.get("/x", throwingProxy({}) as never);
@@ -333,12 +333,8 @@ describe("useSyncHttp 请求转发", () => {
     const sync = useSyncHttp();
 
     await expect(sync.get("/x")).rejects.toBe(boom);
-    expect(sync.error).toBe(boom);
     expect(sync.pendingCount).toBe(0);
     expect(sync.loading).toBe(false);
-
-    sync.clearError();
-    expect(sync.error).toBeNull();
   });
 
   it("实例缺少方法时返回 rejected Promise", async () => {
@@ -352,7 +348,7 @@ describe("useSyncHttp 请求转发", () => {
     expect(sync.pendingCount).toBe(0);
   });
 
-  it("响应数据写入实例状态，成功清空错误", async () => {
+  it("并发请求只维护实例计数，结果由各自 Promise 交付", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const sync = useSyncHttp();
@@ -365,18 +361,18 @@ describe("useSyncHttp 请求转发", () => {
     const failure = new Error("network");
     requests[0]!.reject(failure);
     await expect(failPromise).rejects.toBe(failure);
-    expect(sync.error).toBe(failure);
     expect(sync.pendingCount).toBe(1);
+    expect(sync.loading).toBe(true);
 
     requests[1]!.resolve({ list: [1, 2] });
-    await successPromise;
-    expect(sync.data).toEqual({ list: [1, 2] });
-    expect(sync.error).toBeNull();
+    await expect(successPromise).resolves.toMatchObject({
+      data: { list: [1, 2] },
+    });
     expect(sync.pendingCount).toBe(0);
     expect(sync.loading).toBe(false);
   });
 
-  it("响应的 data getter 抛错 / 非对象响应不抛异常", async () => {
+  it("响应的 data getter 抛错 / 非对象响应时 Promise 原样完成", async () => {
     const fake = createFakeAxios((method) => {
       if (method === "get") {
         return Promise.resolve({
@@ -391,23 +387,41 @@ describe("useSyncHttp 请求转发", () => {
     const sync = useSyncHttp();
 
     await expect(sync.get("/x")).resolves.toBeDefined();
-    expect(sync.data).toBeUndefined();
+    await expect(sync.post("/y")).resolves.toBeNull();
+    expect(sync.pendingCount).toBe(0);
   });
 
   it("方法可解构、状态属性为只读解包值", () => {
     const { instance } = createFakeAxios();
     setupHttp(instance);
     const sync = useSyncHttp();
-    const { get, loading, pendingCount, error, cancelAll, clearError } = sync;
+    const { get, loading, pendingCount, cancel, cancelAll } = sync;
 
     expect(typeof get).toBe("function");
+    expect(typeof cancel).toBe("function");
     expect(typeof cancelAll).toBe("function");
-    expect(typeof clearError).toBe("function");
     expect(loading).toBe(false);
     expect(pendingCount).toBe(0);
-    expect(error).toBeNull();
     expect(Object.getOwnPropertyDescriptor(sync, "loading")?.get).toBeUndefined();
     expect((sync as unknown as { loading: boolean }).loading).toBe(false);
+  });
+
+  it("useHttp / useSyncHttp 返回对象不含实例级 data / error / clearError", () => {
+    const { instance } = createFakeAxios();
+    setupHttp(instance);
+    const sync = useSyncHttp();
+    const http = useHttp();
+
+    for (const api of [sync, http] as unknown as Array<
+      Record<string, unknown>
+    >) {
+      expect("data" in api).toBe(false);
+      expect("error" in api).toBe(false);
+      expect("clearError" in api).toBe(false);
+      expect(Object.keys(api)).not.toContain("data");
+      expect(Object.keys(api)).not.toContain("error");
+      expect(Object.keys(api)).not.toContain("clearError");
+    }
   });
 });
 
@@ -425,7 +439,6 @@ describe("useSyncHttp 取消", () => {
 
     signal.triggerAbort("user cancel");
     await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
-    expect(sync.error).toBeNull();
     expect(sync.pendingCount).toBe(0);
     expect(sync.loading).toBe(false);
     expect(signal.removeEventListener).toHaveBeenCalledTimes(1);
@@ -442,7 +455,6 @@ describe("useSyncHttp 取消", () => {
     const promise = sync.get("/x", { signal: signal as unknown as AbortSignal });
     await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
     expect(requests[0]!.config.signal).toMatchObject({ aborted: true });
-    expect(sync.error).toBeNull();
     expect(signal.addEventListener).not.toHaveBeenCalled();
   });
 
@@ -469,7 +481,7 @@ describe("useSyncHttp 取消", () => {
     const promise = sync.get("/x", { signal: signal as unknown as AbortSignal });
     requests[0]!.resolve({ ok: 1 });
     await expect(promise).resolves.toBeDefined();
-    expect(sync.error).toBeNull();
+    expect(sync.pendingCount).toBe(0);
 
     const signal2 = createFakeSignal();
     signal2.removeEventListener.mockImplementation(() => {
@@ -497,7 +509,6 @@ describe("useSyncHttp 取消", () => {
     await flushPromises();
     expect(sync.pendingCount).toBe(0);
     expect(sync.loading).toBe(false);
-    expect(sync.error).toBeNull();
     expect(requests).toHaveLength(2);
   });
 
@@ -513,7 +524,7 @@ describe("useSyncHttp 取消", () => {
     await expect(keyed).rejects.toMatchObject({ code: "ERR_CANCELED" });
     requests[1]!.resolve({ ok: true });
     await expect(other).resolves.toBeDefined();
-    expect(sync.error).toBeNull();
+    expect(sync.pendingCount).toBe(0);
   });
 
   it("cancel 对空 key / 非字符串 / 不存在的 key 无操作", () => {
@@ -536,7 +547,6 @@ describe("useSyncHttp 取消", () => {
 
     // 旧请求先被取消并 settle
     await expect(first).rejects.toMatchObject({ code: "ERR_CANCELED" });
-    expect(sync.error).toBeNull();
     expect(sync.pendingCount).toBe(1);
 
     // 旧请求 settle 不能删掉新请求的映射：按 key 取消仍能命中新请求
@@ -559,7 +569,7 @@ describe("useSyncHttp 取消", () => {
     requests[2]!.resolve({ a2: true });
     await expect(b).resolves.toBeDefined();
     await expect(a2).resolves.toBeDefined();
-    expect(sync.error).toBeNull();
+    expect(sync.pendingCount).toBe(0);
   });
 
   it("不同 useSyncHttp 运行时的 cancelKey 互相隔离", async () => {
@@ -577,7 +587,7 @@ describe("useSyncHttp 取消", () => {
     await expect(p2).resolves.toBeDefined();
   });
 
-  it("取消错误不写入 error，也不清空已有 error；非取消错误正常写入", async () => {
+  it("取消不覆盖既有失败，后续请求仍可成功", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     const sync = useSyncHttp();
@@ -586,16 +596,20 @@ describe("useSyncHttp 取消", () => {
     const failure = new Error("boom");
     requests[0]!.reject(failure);
     await expect(bad).rejects.toBe(failure);
-    expect(sync.error).toBe(failure);
+    expect(sync.pendingCount).toBe(0);
 
     const canceled = sync.get("/cancel", { cancelKey: "c" });
     sync.cancel("c");
     await expect(canceled).rejects.toMatchObject({ code: "ERR_CANCELED" });
-    expect(sync.error).toBe(failure);
-    expect(sync.data).toBeUndefined();
+    expect(sync.pendingCount).toBe(0);
+
+    const ok = sync.get("/ok");
+    requests[2]!.resolve({ ok: true });
+    await expect(ok).resolves.toMatchObject({ data: { ok: true } });
+    expect(sync.pendingCount).toBe(0);
   });
 
-  it("多种取消错误形状按结构化判定，非取消错误写入 error", async () => {
+  it("多种取消错误形状与非取消失败均原样拒绝并正确扣减计数", async () => {
     const errors: Array<{ error: unknown; canceled: boolean }> = [
       { error: { code: "ERR_CANCELED" }, canceled: true },
       { error: { __CANCEL__: true }, canceled: true },
@@ -613,23 +627,20 @@ describe("useSyncHttp 取消", () => {
 
     for (const item of errors) {
       await expect(sync.get("/x")).rejects.toBe(item.error);
-      if (item.canceled) {
-        expect(sync.error).toBeNull();
-      } else {
-        expect(sync.error).toBe(item.error);
-        sync.clearError();
-      }
+      expect(sync.pendingCount).toBe(0);
+      expect(sync.loading).toBe(false);
     }
   });
 
-  it("错误对象属性读取抛错时按非取消错误写入", async () => {
+  it("错误对象属性读取抛错时原样拒绝并正常扣减计数", async () => {
     const error = throwingProxy({});
     const fake = createFakeAxios(() => Promise.reject(error));
     setupHttp(fake.instance);
     const sync = useSyncHttp();
 
     await expect(sync.get("/x")).rejects.toBe(error);
-    expect(sync.error).toBe(error);
+    expect(sync.pendingCount).toBe(0);
+    expect(sync.loading).toBe(false);
   });
 
   it("返回的 Promise 拒绝时错误原样抛出", async () => {
@@ -717,7 +728,7 @@ describe("useSyncHttp 作用域自动取消", () => {
       expect(requests[0]!.config.signal).toBe(signal);
       signal.triggerAbort("user");
       await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
-      expect(sync.error).toBeNull();
+      expect(sync.pendingCount).toBe(0);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -96,7 +96,8 @@ import { http } from "@/http";
 setupHttp(http);
 ```
 
-每次使用时可自由选择风格，二者共享默认实例与取消逻辑：
+每次使用时可自由选择风格。二者共用 `setupHttp` 注入的默认 axios 实例与同一套请求执行 /
+取消逻辑，但每次调用 `useHttp()` / `useSyncHttp()` 都会创建独立 runtime：
 
 ```ts
 import { useHttp, useSyncHttp } from "@vueboot/composables/use-http";
@@ -130,15 +131,36 @@ const detail = get<User>("/user/1");
 - **自动取消**：组件 / 作用域卸载时自动取消在途请求；`useHttp({ autoCancel: false })` 可关闭。
 - **手动取消**：单请求传 `config.signal`（或响应式句柄 `handle.cancel()`），
   按 `cancelKey` 用 `cancel("key")`，全部用 `cancelAll()`。
-- **竞态控制**：传 `cancelKey`，同实例内同 key 新请求自动取消旧请求。
+- **竞态控制**：传 `cancelKey`，在同一次 `useHttp()` / `useSyncHttp()` 返回的 runtime 内，
+  同 key 的新请求会自动取消旧请求；不同次调用创建的 runtime 之间、不同 axios 实例之间
+  互不影响。
 - **延迟 / 手动执行**：`useHttp({ immediate: false })` 或单次
   `get(url, { immediate: false })` 返回 idle 句柄，调用 `handle.execute()` 发起或再次请求。
 - **多实例项目**：`useHttp({ instance: otherAxios })` / `useSyncHttp({ instance: otherAxios })`
   单次覆盖默认实例。
+- **配置可省略**：所有请求方法的 `config` 都可以省略、传 `undefined` 或 `null`，运行时都按
+  空配置处理；其他非法值（如非对象、数组）在运行时也按空配置处理。
 
-> 状态对象是 `shallowReadonly(reactive(...))`：属性自动解包，模板和脚本都写
-> `detail.loading`，**不要**写 `.value`，**不要解构状态字段**；`watch` 传 getter：
-> `watch(() => detail.loading, cb)`。方法可以安全解构：`const { get, post } = useHttp()`。
+`cancelKey` 只在同一个 runtime 内互斥，`cancel("key")` 也只作用于所属 runtime 的登记：
+
+```ts
+import { useHttp } from "@vueboot/composables/use-http";
+
+const searchHttp = useHttp();
+const first = searchHttp.get("/search?q=a", { cancelKey: "search" });
+const second = searchHttp.get("/search?q=ab", { cancelKey: "search" });
+// 同一个 runtime：second 发起时自动取消 first
+
+const otherHttp = useHttp();
+const third = otherHttp.get("/search?q=abc", { cancelKey: "search" });
+// otherHttp 是另一次 useHttp() 创建的 runtime，不会取消 second
+```
+
+> `useHttp()` 返回的实例与请求句柄都是 `shallowReadonly(reactive(...))`：属性自动解包，
+> 模板和脚本都写 `detail.loading`，**不要**写 `.value`，**不要解构状态字段**；`watch` 传
+> getter：`watch(() => detail.loading, cb)`。方法可以安全解构：`const { get, post } = useHttp()`。
+> 句柄的 `data` / `error` / `response` / `canceled` / `status` 只属于该次请求；实例上只有
+> `loading`、`pendingCount` 与取消方法。
 
 ## 作为插件安装
 
@@ -296,10 +318,14 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 
 **i) `useHttp` 和 `useSyncHttp` 怎么选？**
 
-- 模板里要直接展示 `loading` / `data` / `error`、需要手动刷新（`execute()`）或延迟请求，
-  选响应式风格 `useHttp`；
-- 命令式调用、拿到 axios `AxiosResponse` 直接 `await` / 链式处理，选 `useSyncHttp`；
-- 两者可以在同一项目甚至同一组件里混用，每次调用各自维护独立状态。
+- 模板里要直接展示请求状态（句柄的 `loading` / `data` / `error` / `canceled` / `status`）、
+  需要手动刷新（`execute()`）或延迟请求，选响应式风格 `useHttp`：每次请求返回独立的
+  `HttpRequestHandle`，响应式数据与错误由句柄承担；实例上只提供 `loading` / `pendingCount`
+  与 `cancel` / `cancelAll`，请求结果与错误一律读句柄。
+- 命令式调用、直接 `await` 或链式处理响应，选 `useSyncHttp`：调用即返回 Promise / axios
+  响应，不提供响应式句柄。
+- 两者可以在同一项目甚至同一组件里混用。每次调用 `useHttp()` / `useSyncHttp()` 都会创建
+  独立 runtime，`loading` / `pendingCount` 与 `cancelKey` 作用域互不共享。
 
 **j) 如何取消单个请求或全部请求？**
 
@@ -323,7 +349,7 @@ cancel("search");
 cancelAll();
 ```
 
-取消产生的错误是 axios `CanceledError`（`code: "ERR_CANCELED"`），不会写入 `error`；
+取消产生的错误是 axios `CanceledError`（`code: "ERR_CANCELED"`），不会写入句柄的 `error`；
 调用方仍需处理返回的 Promise 的 rejection，句柄的 `canceled` 会变为 `true`。
 
 **k) 怎么延迟发送请求或手动刷新？**
@@ -336,17 +362,23 @@ await req.execute(); // 再次调用会先取消当前在途请求，再重新�
 ```
 
 `immediate` 也可以只对某一次请求覆盖：`http.get("/list", { immediate: false })`。
-请求期间 `data` 保留旧值，成功后才替换；失败时 `error` 写入错误，重试开始时会清空。
+请求期间句柄的 `data` 保留旧值，成功后才替换；失败时句柄的 `error` 写入错误，重试开始时
+会清空该句柄的 `error`。错误只记录在对应句柄上，实例不保存请求结果。
 
-**l) 实例级 loading / data / error 怎么用？**
+**l) 实例级 loading / pendingCount 和取消怎么用？**
 
 ```ts
-const { get, loading, error, clearError } = useHttp();
+const http = useHttp();
+
+http.get("/users", { cancelKey: "users" });
+console.log(http.loading, http.pendingCount); // true, 1（请求在途时）
+http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创建的 runtime
 ```
 
-`loading` / `pendingCount` / `data` / `error` 是只读自动解包属性；`loading` 在任意并发请求
-在途时为 `true`，全部 settle 后为 `false`。`error` 记录最近一次非取消失败，成功请求会
-清空，也可以手动 `clearError()`。
+`loading` / `pendingCount` 是只读自动解包属性：`loading` 在任意并发请求在途时为 `true`，
+全部 settle 后为 `false`；`pendingCount` 是当前在途请求数。实例级只有这两个状态和
+`cancel(cancelKey)` / `cancelAll(reason)`；响应式数据与错误请直接读对应请求句柄的
+`handle.data` / `handle.error`。
 
 ## 测试覆盖率
 

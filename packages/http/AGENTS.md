@@ -6,6 +6,7 @@
 
 - 唯一装配入口 `createHttp(options)`，返回 `{ http, refreshHttp, session, dispose }`。
 - `index.ts` 的值导出只有 `createHttp` / `Session` / `toErrorText` / `jsonTokenSerializer`；
+  `SessionView` 仅为纯类型导出（`export type`，`0.9.0` 未发布增量），不增加运行时值导出；
   `Session` 是 **值导出**：`createHttp` 产出的 `session` 与 `new Session(options)` 是同一个类
   （d.ts 之前就把它当值导出，运行时缺导出属产物缺陷，本次补齐），构造参数类型为
   `SessionOptions`；`createSessionStorage`、各 plugin 工厂函数属于内部实现。
@@ -80,9 +81,9 @@
 - `options.headers` 写入实例 defaults（内部实例走 `axios.create`，自定义实例合并进
   `defaults.headers.common`）；请求级同名头优先，认证头仍由 jwt 插件覆盖。
 - `dispose()` 后 `restore()` 直接返回当前状态，不再水合或安装订阅。
-- `dispose()` 是终态：置 disposed、abort 在途刷新、清理刷新定时器，并显式 reject inflight
+- `dispose()` 是终态：置 disposed、abort 在途刷新、清理刷新定时器与过期调度，并显式 reject inflight
   （不能依赖刷新实现响应 abort，否则会永久挂起）；`setTokens` / `refresh` / `persist` /
-  `scheduleExpiration` / `recordFailure` 均短路。
+  `scheduleExpiration` / `recordFailure` 均短路；`listeners` 与 `viewListeners` 一并清空。
 - 主动刷新（`proactive`）在请求拦截器内完成；失败只降级为旧 token，不影响请求。
 - 冷却：proactive 默认 3s，unauthorized 默认 10s；**bootstrap 失败不写认证冷却**，
   `isCoolingDown("bootstrap")` 恒为 `false`（bootstrap 本身可绕过冷却重试）。
@@ -114,6 +115,67 @@
   token；`tokenType` 非字符串抛 `TypeError`。`cookieMode` 只认严格 `true`。
 - `Session.on` 对未知事件类型抛 `TypeError`；`off` 对未知类型 / 非函数 listener 静默忽略。
 - `getSnapshot()` 是浅拷贝（字段均为原始值），文档不得写成深拷贝。
+
+## 只读会话视图与过期调度（0.9.0，未发布）
+
+- **凭据边界**：`SessionView` 只含 7 个原始值字段 `tokenStatus` / `authenticated` /
+  `refreshTokenStatus` / `expiresAt` / `refreshExpiresAt` / `version` / `sessionId`，
+  **不得**加入 `accessToken` / `refreshToken`（也不要为方便再加 `tokenType` 等凭据相关字段）。
+  `getViewState()` 每次返回新的独立普通对象副本，类型层字段为 `readonly`、运行时未冻结且对外
+  返回值**不得冻结**（文档需明确“类型只读、运行时未冻结”，不能承诺类型层可直接赋值），不得直接返回
+  `this.state` 或缓存复用同一对象；`expiresAt` / `refreshExpiresAt` 是秒级时间戳，其余状态字段
+  必须与 `getStatus()` / `isAuthenticated()` / `getRefreshTokenStatus()` 的当前语义与默认阈值一致，
+  不能另写一套判定。每次调用只采样一次 token 状态：`tokenStatus` 取自单次 `getStatus()`，
+  `authenticated` 必须由同一个 `tokenStatus` 经未导出的共用派生函数得出（`isAuthenticated()`
+  也用该函数），不得另行调用 `getStatus()` / `isAuthenticated()` 二次采样；`refreshTokenStatus`
+  仍独立调用 `getRefreshTokenStatus()`，使用独立的时间判断。`getSnapshot()` 仍含 token，
+  不能拿来充当视图。
+- **subscribeView 生命周期**：`subscribeView(listener)` 先校验 `typeof listener === "function"`
+  （已 `dispose()` 也先抛 `TypeError`）；合法订阅**不立即回调**，初始值由调用方先调
+  `getViewState()`。`viewListeners` 是 Set，同一 listener 重复注册只保留一份回调；返回的取消函数
+  从 Set 删除且可重复调用。`dispose()` 清空 `listeners` 与 `viewListeners` 并递增通知代次、
+  清空去重基准，之后合法调用只返回空取消函数、不注册也不通知，清理时不得补发最终视图。
+  通知对象不可改写，每次通知对每个 listener 单独 `try/catch` 隔离异常，与事件订阅一致。
+  通知按监听快照投递并带代次守卫：回调中新增的订阅者不参与本次通知，回调期间被取消的订阅者
+  跳过；回调同步写入状态触发嵌套 `notifyView()` 时，嵌套通知递增代次并投递新视图，外层循环
+  发现代次变化必须立即停止，不得再把旧视图交给剩余订阅者；`dispose()` 同样递增代次以截断外层。
+- **通知顺序与 change 语义**：状态写入完成后才发布视图，顺序为具体事件 → `change` →
+  `subscribeView`；只有走 `emit()` 的 `hydrate` / `login` / `refresh` / `expire` / `clear` 会调用
+  `notifyView()`。`invalid` 仍按 `invalid` → `change` → `refresh-failed` 派发但不通知视图；
+  `refresh-failed` 直接 `dispatch`，既不触发 `change` 也不通知视图。`SessionEventType` 保持 8 个、
+  `SessionEventPayload` 形状不变；时间边界不得新增事件类型，不得用 `emit("change")` 或
+  `markExpired()` 来通知 `expiring` 或 refresh 边界，`change` 只沿用现有会话状态事件语义。
+  accessToken 到 `expiresAt` 仍走 `markExpired()` 原有的 `expire` → `change` → 视图通知
+  （同一 token 只一次），其余时间边界只调用 `notifyView()`。
+- **单定时器与四类边界**：只保留一个 `expirationTimer`，不要另建第二套调度器或公开阈值 getter。
+  `scheduleExpiration()` 先取消旧定时器，再用内部 `expiringThresholdMs`（默认 `60_000` 毫秒，
+  与状态 getter 共用）计算下一个未来边界；候选仅在存在对应 token 与过期时间时加入：
+  - accessToken：`expiresAt`（已过期且尚未派发 `expire` 时仍排到下个 tick 补发一次；
+    `expiredEmitted` 后即使到达该点也不再重复派发）与 `expiresAt - threshold`（`expiring`）；
+  - refreshToken：`refreshExpiresAt`（`expired`，只排未来点，已过去的不补排）与
+    `refreshExpiresAt - threshold`（`expiring`）；
+  - `expiring` 候选要求 `threshold > 0` 且严格落在未来、早于对应到期点；取最早候选，
+    延迟继续受 `MAX_TIMEOUT_MS`（`2_147_483_647`）截断并保留 `unref?.()`。
+  到点回调：已 `dispose()` 直接返回；因截断尚未到点（`firedAt < nextBoundary`）只重排、不通知；
+  到达 accessToken 实际到期点且尚未 `expiredEmitted` 时调用 `markExpired("access token expired")`
+  （其 `emit` 已含视图通知，不得再额外 `notifyView()` 造成重复）；其余情况（accessToken
+  `expiring`、refreshToken `expiring` / `expired`，以及已派发过 `expire` 的到期点）只
+  `notifyView()`；随后必须重排下一个边界。
+- **去重与重排清理**：`notifyView()` 通过 `getViewState()` 生成独立视图后，只冻结本次内部生成的
+  通知对象：先执行 `Object.freeze` **浅冻结**（7 个字段均为原始值，不需要深冻结），再用于去重、
+  缓存与分发；`getViewState()` 对外返回的副本不得冻结。拿这个同一个冻结对象与
+  `lastNotifiedView` 按全部 7 个字段逐一比较，完全一致则直接返回；否则把该冻结对象记录为
+  `lastNotifiedView`，并将同一对象传给全部 `subscribeView` 订阅者，不得为各订阅者另造可变
+  副本。订阅者运行时无法改写通知对象（严格模式下抛 `TypeError`），一个订阅者的改写尝试
+  不得影响其他订阅者或污染 `lastNotifiedView` 去重；回调抛错仍逐个隔离。首次通知没有
+  基准必须发出；同时到点的边界或状态未变化时不能重复回调；不要只比较部分字段。
+  `scheduleExpiration()` 自身先 `cancelExpiration()`，在 token 写入、水合、跨 tab 采纳后重排；
+  `installSideEffects()` 只在 `expirationTimer` 为空时调用 `scheduleExpiration()`，不得取消已排
+  但尚未触发（可能已跨过 `expiring` 边界）的定时器，否则首次 `restore()` 会永久丢失该次
+  `expiring` 通知；`clear()` 与 `dispose()` 取消定时器，`dispose()` 后回调即使被触发也直接
+  返回且不重排。
+  token 状态写入时要重置 `expiredEmitted`，否则同一个 token 的 `expire` 会丢失或重复；
+  新增任何写入 token 状态的路径都要调用 `scheduleExpiration()` 并让随后的 `emit` 负责视图通知。
 
 ## 存储
 

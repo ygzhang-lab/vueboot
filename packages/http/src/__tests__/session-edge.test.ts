@@ -6,6 +6,7 @@ import {
   type SessionEventPayload,
   type SessionOptions,
   type SessionRefresh,
+  type SessionView,
 } from "../session";
 import type { SessionStorage, TokenSnapshot } from "../types";
 import {
@@ -1741,5 +1742,717 @@ describe("跨 tab 刷新单飞", () => {
     await expect(pending).rejects.toThrow("disposed");
     gate.resolve();
     await holding;
+  });
+});
+
+describe("Session 视图订阅", () => {
+  it("注册时不立即回调，状态写入后收到新视图", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const views: SessionView[] = [];
+    const listener = vi.fn((view: SessionView) => views.push(view));
+
+    const unsubscribe = session.subscribeView(listener);
+    expect(listener).not.toHaveBeenCalled();
+
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(views[0]).toEqual(session.getViewState());
+    expect(views[0]).not.toBe(session.getViewState());
+    expect(views[0]).not.toHaveProperty("accessToken");
+    expect(views[0]).not.toHaveProperty("refreshToken");
+    unsubscribe();
+  });
+
+  it("listener 不是函数时抛 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    expect(() => session.subscribeView(null as never)).toThrow(TypeError);
+    expect(() => session.subscribeView(undefined as never)).toThrow(
+      /subscribeView/,
+    );
+    expect(() => session.subscribeView({} as never)).toThrow(TypeError);
+  });
+
+  it("单个视图订阅者抛错不影响其余回调和状态写入", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const failing = vi.fn(() => {
+      throw new Error("view boom");
+    });
+    const healthy = vi.fn();
+    session.subscribeView(failing);
+    session.subscribeView(healthy);
+
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(healthy).toHaveBeenCalledWith(session.getViewState());
+    expect(session.getAccessToken()).toBe("a");
+    expect(session.getStatus()).toBe("valid");
+
+    session.clear();
+
+    expect(failing).toHaveBeenCalledTimes(2);
+    expect(healthy).toHaveBeenCalledTimes(2);
+    expect(session.getAccessToken()).toBeUndefined();
+    expect(session.getStatus()).toBe("anonymous");
+  });
+
+  it("取消函数可重复调用，只移除对应订阅并停止后续通知", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const removed = vi.fn();
+    const kept = vi.fn();
+    const cancelRemoved = session.subscribeView(removed);
+    const cancelKept = session.subscribeView(kept);
+
+    cancelRemoved();
+    cancelRemoved();
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(removed).not.toHaveBeenCalled();
+    expect(kept).toHaveBeenCalledTimes(1);
+
+    cancelKept();
+    cancelKept();
+    session.clear();
+
+    expect(removed).not.toHaveBeenCalled();
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose 清空视图订阅，之后调用 subscribeView 不抛错也不通知", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const existing = vi.fn();
+    session.subscribeView(existing);
+
+    session.dispose();
+
+    const late = vi.fn();
+    const cancelLate = session.subscribeView(late);
+    expect(() => cancelLate()).not.toThrow();
+    session.clear();
+    session.markExpired();
+
+    expect(existing).not.toHaveBeenCalled();
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it("login / refresh / clear 按具体事件 → change → 视图通知的顺序回调", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const events: string[] = [];
+    for (const type of ["login", "refresh", "clear", "change"] as const) {
+      session.on(type, () => events.push(type));
+    }
+    session.subscribeView((view) => events.push(`view:${view.tokenStatus}`));
+
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+    expect(events).toEqual(["login", "change", "view:valid"]);
+
+    events.length = 0;
+    session.updateTokens({ expiresIn: 3_600 });
+    expect(events).toEqual(["refresh", "change", "view:valid"]);
+
+    events.length = 0;
+    session.clear();
+    expect(events).toEqual(["clear", "change", "view:anonymous"]);
+  });
+
+  it("expire 按 expire → change → 视图通知的顺序回调", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const events: string[] = [];
+    session.on("expire", () => events.push("expire"));
+    session.on("change", () => events.push("change"));
+    session.subscribeView((view) => events.push(`view:${view.tokenStatus}`));
+
+    session.login({ accessToken: "a", expiresIn: 60 });
+    events.length = 0;
+    vi.advanceTimersByTime(60_000);
+
+    expect(events).toEqual(["expire", "change", "view:expired"]);
+  });
+
+  it("invalid 保持 invalid → change → refresh-failed，且不通知视图订阅者", async () => {
+    const session = track(
+      new Session({
+        refreshTimeoutMs: 0,
+        refresh: async () => {
+          throw Object.assign(new Error("down"), { kind: "network" });
+        },
+      }),
+    );
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 3_600,
+    });
+    const events: string[] = [];
+    session.on("invalid", () => events.push("invalid"));
+    session.on("change", () => events.push("change"));
+    session.on("refresh-failed", () => events.push("refresh-failed"));
+    const viewListener = vi.fn();
+    session.subscribeView(viewListener);
+
+    await expect(session.refresh("unauthorized")).rejects.toThrow("down");
+
+    expect(events).toEqual(["invalid", "change", "refresh-failed"]);
+    expect(viewListener).not.toHaveBeenCalled();
+  });
+
+  it("通知对象运行时冻结，订阅者改写不影响其他订阅者", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const receivedByB: SessionView[] = [];
+    const frozenStates: boolean[] = [];
+    const mutationErrors: unknown[] = [];
+    session.subscribeView((view) => {
+      frozenStates.push(Object.isFrozen(view));
+      try {
+        Object.assign(view, { tokenStatus: "expired", authenticated: false });
+      } catch (error) {
+        mutationErrors.push(error);
+      }
+    });
+    session.subscribeView((view) => receivedByB.push(view));
+
+    session.login({ accessToken: "a", expiresIn: 120 });
+
+    expect(frozenStates).toEqual([true]);
+    expect(mutationErrors.length).toBeGreaterThanOrEqual(1);
+    expect(mutationErrors[0]).toBeInstanceOf(TypeError);
+    expect(receivedByB).toHaveLength(1);
+    expect(receivedByB[0]?.tokenStatus).toBe("valid");
+    expect(receivedByB[0]?.authenticated).toBe(true);
+  });
+
+  it("订阅者改写尝试不会吞掉后续到期通知", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const statusesByB: string[] = [];
+    session.subscribeView((view) => {
+      try {
+        Object.assign(view, { tokenStatus: "expired", authenticated: false });
+      } catch {
+        /* 冻结视图不可改写，忽略即可 */
+      }
+    });
+    session.subscribeView((view) => statusesByB.push(view.tokenStatus));
+
+    session.login({ accessToken: "a", expiresIn: 120 });
+    vi.advanceTimersByTime(120_000);
+
+    expect(statusesByB).toEqual(["valid", "expiring", "expired"]);
+  });
+
+  it("回调中同步写入状态时，其余订阅者不会在较新视图之后再收到旧视图", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const viewsA: string[] = [];
+    const viewsB: string[] = [];
+    session.subscribeView((view) => {
+      viewsA.push(view.tokenStatus);
+      if (view.tokenStatus === "valid") session.clear();
+    });
+    session.subscribeView((view) => viewsB.push(view.tokenStatus));
+
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(viewsA).toEqual(["valid", "anonymous"]);
+    expect(viewsB).toEqual(["anonymous"]);
+  });
+
+  it("回调中新增的视图订阅者不会收到本次通知", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const added = vi.fn();
+    session.subscribeView((view) => {
+      if (view.tokenStatus === "valid") session.subscribeView(added);
+    });
+
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(added).not.toHaveBeenCalled();
+  });
+
+  it("同一 listener 重复注册只保留一份回调", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    const listener = vi.fn();
+    session.subscribeView(listener);
+    session.subscribeView(listener);
+
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose 后传入非法 listener 仍先抛 TypeError", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.dispose();
+
+    expect(() => session.subscribeView(null as never)).toThrow(TypeError);
+  });
+});
+
+describe("Session 视图时间边界调度", () => {
+  const BASE = new Date("2026-01-01T00:00:00Z").getTime();
+
+  function start(options: Partial<SessionOptions> = {}): Session {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE);
+    return track(new Session({ refreshTimeoutMs: 0, ...options }));
+  }
+
+  it("accessToken 进入 expiring 与 expired：仅视图通知，到期恰好一次 expire/change/视图", () => {
+    const session = start();
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    // 阈值边界 = 到期前 60s
+    vi.advanceTimersByTime(3_539_999);
+    expect(views).toHaveLength(0);
+    expect(change).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+    });
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(59_999);
+    expect(views).toHaveLength(1);
+    expect(expire).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+    });
+  });
+
+  it("accessToken 仍 valid 时 refreshToken 的 expiring / expired 各只通知一次视图", () => {
+    const session = start();
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 7_200,
+      refreshExpiresIn: 120,
+    });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+    expect(session.getRefreshTokenStatus()).toBe("valid");
+
+    vi.advanceTimersByTime(59_999);
+    expect(views).toHaveLength(0);
+
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "valid",
+      authenticated: true,
+      refreshTokenStatus: "expiring",
+    });
+
+    vi.advanceTimersByTime(59_999);
+    expect(views).toHaveLength(1);
+
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "valid",
+      authenticated: true,
+      refreshTokenStatus: "expired",
+    });
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("access 与 refresh 同时进入 expiring、同时到期：各边界只通知一次最新视图", () => {
+    const session = start();
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 120,
+      refreshExpiresIn: 120,
+    });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(59_999);
+    expect(views).toHaveLength(0);
+
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+      refreshTokenStatus: "expiring",
+    });
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(59_999);
+    expect(views).toHaveLength(1);
+    expect(expire).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "expired",
+    });
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("重新登录后旧时间边界不再通知，新边界继续生效", () => {
+    const session = start();
+    session.login({ accessToken: "a", expiresIn: 120 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(30_000);
+    session.login({ accessToken: "b", expiresIn: 120 });
+    expect(views).toHaveLength(1);
+    expect(views[0]?.tokenStatus).toBe("valid");
+
+    // 旧 expiring 边界（t=60s）不再通知
+    vi.advanceTimersByTime(29_999);
+    expect(views).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(1);
+
+    // 新的 expiring 边界（t=90s）通知；旧 expiry（t=120s）不派发 expire
+    vi.advanceTimersByTime(60_000);
+    expect(views).toHaveLength(2);
+    expect(views[1]?.tokenStatus).toBe("expiring");
+    expect(expire).not.toHaveBeenCalled();
+
+    // 新的 expiry（t=150s）派发一次 expire
+    vi.advanceTimersByTime(30_000);
+    expect(views).toHaveLength(3);
+    expect(views[2]?.tokenStatus).toBe("expired");
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(2);
+  });
+
+  it("updateTokens 重排后旧到期边界不再派发 expire 或通知", () => {
+    const session = start();
+    session.login({ accessToken: "a", expiresIn: 120 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(30_000);
+    session.updateTokens({ expiresIn: 3_600 });
+    expect(views).toHaveLength(1);
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // 旧到期点 t=120s
+    vi.advanceTimersByTime(90_000);
+    expect(views).toHaveLength(1);
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // 新阈值边界 t=3_570s
+    vi.advanceTimersByTime(3_450_000);
+    expect(views).toHaveLength(2);
+    expect(views[1]?.tokenStatus).toBe("expiring");
+    expect(expire).not.toHaveBeenCalled();
+  });
+
+  it("refresh 成功后旧到期边界不再派发 expire 或通知", async () => {
+    const session = start({
+      refresh: async () => ({ accessToken: "new", expiresIn: 3_600 }),
+    });
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 120 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(30_000);
+    await session.refresh("proactive");
+    expect(views).toHaveLength(1);
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // 旧到期点 t=120s
+    vi.advanceTimersByTime(90_000);
+    expect(views).toHaveLength(1);
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // 新阈值边界 t=3_570s
+    vi.advanceTimersByTime(3_450_000);
+    expect(views).toHaveLength(2);
+    expect(views[1]?.tokenStatus).toBe("expiring");
+    expect(expire).not.toHaveBeenCalled();
+  });
+
+  it("clear 取消旧时间边界并通知一次 anonymous 视图", () => {
+    const session = start();
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 120,
+      refreshExpiresIn: 240,
+    });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(30_000);
+    session.clear();
+    expect(views).toHaveLength(1);
+    expect(views[0]?.tokenStatus).toBe("anonymous");
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(300_000);
+    expect(views).toHaveLength(1);
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose 清理唯一边界定时器，之后不再通知", () => {
+    const session = start();
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 120,
+      refreshExpiresIn: 240,
+    });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+    expect(vi.getTimerCount()).toBe(1);
+
+    session.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(300_000);
+    expect(views).toHaveLength(0);
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("超过 MAX_TIMEOUT_MS 的长有效期分段续排：不提前通知，到边界才通知", () => {
+    const session = start();
+    session.login({ accessToken: "a", expiresIn: 30 * 24 * 3_600 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    vi.advanceTimersByTime(2_147_483_647);
+    expect(views).toHaveLength(0);
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    expect(session.getStatus()).toBe("valid");
+
+    // 阈值边界 = 30 天 - 60s
+    vi.advanceTimersByTime(2_591_940_000 - 2_147_483_647);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+    });
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(60_000);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+    });
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("自定义 expiringThresholdMs 同时驱动 access 与 refresh 的内部边界", () => {
+    const session = start({ expiringThresholdMs: 10_000 });
+    session.login({
+      accessToken: "a",
+      refreshToken: "r",
+      expiresIn: 120,
+      refreshExpiresIn: 300,
+    });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+    expect(session.getStatus()).toBe("valid");
+    expect(session.getRefreshTokenStatus()).toBe("valid");
+
+    // access expiring = 到期前 10s（t=110s）
+    vi.advanceTimersByTime(109_999);
+    expect(views).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+      refreshTokenStatus: "valid",
+    });
+    expect(change).not.toHaveBeenCalled();
+
+    // access 到期（t=120s）
+    vi.advanceTimersByTime(10_000);
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "valid",
+    });
+
+    // refresh expiring = 到期前 10s（t=290s），而非默认 60s（t=240s）
+    vi.advanceTimersByTime(169_999);
+    expect(views).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(3);
+    expect(views[2]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "expiring",
+    });
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // refresh 到期（t=300s）
+    vi.advanceTimersByTime(9_999);
+    expect(views).toHaveLength(3);
+    vi.advanceTimersByTime(1);
+    expect(views).toHaveLength(4);
+    expect(views[3]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "expired",
+    });
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("手动 markExpired 后实际到期点仍通知视图，且不重复派发 expire", () => {
+    const session = start();
+    session.login({ accessToken: "a", expiresIn: 120 });
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    session.markExpired("manual");
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+    // 视图字段与登录时完全一致，去重后不重复通知
+    expect(views).toHaveLength(0);
+
+    vi.advanceTimersByTime(60_000);
+    expect(views).toHaveLength(1);
+    expect(views[0]?.tokenStatus).toBe("expiring");
+
+    vi.advanceTimersByTime(60_000);
+    expect(views).toHaveLength(2);
+    expect(views[1]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+    });
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("写入时已过期的 accessToken 仍在下一 tick 走 markExpired", () => {
+    const session = start();
+    const views: SessionView[] = [];
+    const expire = vi.fn();
+    const change = vi.fn();
+    session.subscribeView((view) => views.push(view));
+    session.on("expire", expire);
+    session.on("change", change);
+
+    session.login({
+      accessToken: "a",
+      expiresAt: Math.floor(BASE / 1000) - 10,
+    });
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+    });
+    expect(expire).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1);
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledTimes(2);
+    // 视图仍是 expired / authenticated=false，不重复通知
+    expect(views).toHaveLength(1);
+  });
+
+  it("首次 restore 不取消已跨过 expiring 边界但尚未触发的视图定时器", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = BASE;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "a", expiresIn: 120 });
+    const views: SessionView[] = [];
+    session.subscribeView((view) => views.push(view));
+
+    // 模拟事件循环阻塞到 expiring 边界之后，原定时器尚未执行
+    now = BASE + 70_000;
+    await session.restore();
+
+    vi.advanceTimersByTime(60_000);
+    expect(views.map((view) => view.tokenStatus)).toContain("expiring");
   });
 });

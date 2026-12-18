@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthTokens } from "../types";
+import type { SessionView } from "../index";
 import { Session } from "../session";
 import { createSessionStorage } from "../storage";
 import { createFakeStorage } from "./helpers";
@@ -174,6 +175,175 @@ describe("Session 状态与事件", () => {
     vi.advanceTimersByTime(60_000);
 
     expect(expired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Session 只读视图", () => {
+  function expectViewMatchesGetters(session: Session): SessionView {
+    const view = session.getViewState();
+    const snapshot = session.getSnapshot();
+    expect(view.tokenStatus).toBe(session.getStatus());
+    expect(view.authenticated).toBe(session.isAuthenticated());
+    expect(view.refreshTokenStatus).toBe(session.getRefreshTokenStatus());
+    expect(view.expiresAt).toBe(snapshot.expiresAt);
+    expect(view.refreshExpiresAt).toBe(snapshot.refreshExpiresAt);
+    expect(view.version).toBe(session.getVersion());
+    expect(view.sessionId).toBe(session.getSessionId());
+    expect(view).not.toHaveProperty("accessToken");
+    expect(view).not.toHaveProperty("refreshToken");
+    return view;
+  }
+
+  it("anonymous 状态返回不含凭据的视图", () => {
+    const session = createSession();
+
+    const view = expectViewMatchesGetters(session);
+
+    expect(view).toEqual({
+      tokenStatus: "anonymous",
+      authenticated: false,
+      refreshTokenStatus: "missing",
+      expiresAt: undefined,
+      refreshExpiresAt: undefined,
+      version: 0,
+      sessionId: undefined,
+    });
+    expect(Object.keys(view)).not.toContain("accessToken");
+    expect(Object.keys(view)).not.toContain("refreshToken");
+  });
+
+  it("仅有 accessToken 时返回对应状态与过期时间", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+    const session = createSession();
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+
+    const view = expectViewMatchesGetters(session);
+
+    expect(view).toMatchObject({
+      tokenStatus: "valid",
+      authenticated: true,
+      refreshTokenStatus: "missing",
+      expiresAt: Math.floor(Date.now() / 1000) + 3_600,
+      refreshExpiresAt: undefined,
+      version: session.getVersion(),
+    });
+    expect(view.sessionId).toEqual(expect.any(String));
+  });
+
+  it("仅有 refreshToken 时返回对应状态与过期时间", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+    const now = Math.floor(Date.now() / 1000);
+    const storage = createFakeStorage();
+    const adapter = createSessionStorage({ key: "auth", storage });
+    adapter.write({
+      refreshToken: "r",
+      tokenType: "Bearer",
+      refreshExpiresAt: now + 3_600,
+      version: 1,
+    });
+    const session = createSession({ storage: adapter });
+
+    await session.restore();
+    const view = expectViewMatchesGetters(session);
+
+    expect(view).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "valid",
+      expiresAt: undefined,
+      refreshExpiresAt: now + 3_600,
+      version: session.getVersion(),
+    });
+    expect(view.sessionId).toEqual(expect.any(String));
+  });
+
+  it("expiring 状态与 getStatus / isAuthenticated 一致", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+    const session = createSession();
+    session.login({ accessToken: "a", expiresIn: 10 });
+
+    const view = expectViewMatchesGetters(session);
+
+    expect(view).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+      refreshTokenStatus: "missing",
+      expiresAt: Math.floor(Date.now() / 1000) + 10,
+      refreshExpiresAt: undefined,
+      version: session.getVersion(),
+    });
+    expect(view.sessionId).toEqual(expect.any(String));
+  });
+
+  it("Date.now 跨过 expiresAt 边界时仍由同一次 token 状态采样派生视图", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+    const session = createSession();
+    session.login({ accessToken: "a", expiresIn: 120 });
+    const expiresAt = session.getSnapshot().expiresAt!;
+    vi.spyOn(Date, "now")
+      .mockReturnValueOnce(expiresAt * 1000 - 1)
+      .mockReturnValue(expiresAt * 1000 + 1);
+
+    const view = session.getViewState();
+
+    expect(view).toMatchObject({
+      tokenStatus: "expiring",
+      authenticated: true,
+      refreshTokenStatus: "missing",
+      expiresAt,
+      refreshExpiresAt: undefined,
+    });
+  });
+
+  it("expired 状态与 getStatus / isAuthenticated 一致", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+    const now = Math.floor(Date.now() / 1000);
+    const session = createSession();
+    session.login({ accessToken: "a", expiresAt: now - 1 });
+
+    const view = expectViewMatchesGetters(session);
+
+    expect(view).toMatchObject({
+      tokenStatus: "expired",
+      authenticated: false,
+      refreshTokenStatus: "missing",
+      expiresAt: now - 1,
+      refreshExpiresAt: undefined,
+      version: session.getVersion(),
+    });
+    expect(view.sessionId).toEqual(expect.any(String));
+  });
+
+  it("每次调用返回新对象，修改返回值不影响会话与后续视图", () => {
+    const session = createSession();
+    session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
+
+    const first = expectViewMatchesGetters(session);
+    const second = session.getViewState();
+    expect(second).not.toBe(first);
+    const original = { ...second };
+
+    Object.assign(first, {
+      tokenStatus: "anonymous",
+      authenticated: false,
+      refreshTokenStatus: "missing",
+      expiresAt: 0,
+      refreshExpiresAt: 0,
+      version: 999,
+      sessionId: "changed",
+      accessToken: "leaked",
+      refreshToken: "leaked",
+    });
+
+    expect(second).toEqual(original);
+    expect(session.getAccessToken()).toBe("a");
+    expect(session.getRefreshToken()).toBe("r");
+    expect(expectViewMatchesGetters(session)).toEqual(original);
   });
 });
 

@@ -135,7 +135,10 @@ export interface SessionOptions {
   refreshCooldownMs?: number;
   /** proactive 失败冷却，默认 3s；不阻塞 401 刷新 */
   proactiveCooldownMs?: number;
-  /** getStatus / isExpiringSoon 的默认阈值，默认 60s */
+  /**
+   * getStatus / isExpiringSoon / getRefreshTokenStatus 的默认临近过期阈值（毫秒），
+   * 同时用于 accessToken / refreshToken 的视图 expiring 时间边界调度；默认 60s
+   */
   expiringThresholdMs?: number;
   /**
    * invalid / refresh-failed 的 `recoverable` 判定。
@@ -160,7 +163,26 @@ export interface SessionOptions {
   refreshLockName?: string | false;
 }
 
+/**
+ * Session 的只读状态视图，可安全用于界面展示或响应式状态。
+ *
+ * 所有时间字段的单位都是**秒**。accessToken / refreshToken 故意不暴露，
+ * 避免凭据随视图进入界面状态、日志或调试工具；字段均为原始值，不含嵌套对象。
+ */
+export interface SessionView {
+  readonly tokenStatus: TokenStatus;
+  readonly authenticated: boolean;
+  readonly refreshTokenStatus: RefreshTokenStatus;
+  /** accessToken 过期时间（秒）；未提供时为 undefined */
+  readonly expiresAt?: number;
+  /** refreshToken 过期时间（秒）；未提供时为 undefined */
+  readonly refreshExpiresAt?: number;
+  readonly version: number;
+  readonly sessionId?: string;
+}
+
 type Listener = (payload: SessionEventPayload) => void;
+type ViewListener = (view: SessionView) => void;
 
 const EMPTY: TokenSnapshot = { tokenType: "Bearer", version: 0 };
 
@@ -168,6 +190,11 @@ const DEFAULT_REFRESH_COOLDOWN_MS = 10_000;
 const DEFAULT_PROACTIVE_COOLDOWN_MS = 3_000;
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** 从一次 token 状态采样派生登录态：expiring / unknown 仍交给 401 兜底 */
+function isAuthenticatedStatus(status: TokenStatus): boolean {
+  return status === "valid" || status === "expiring" || status === "unknown";
+}
 
 function normalizeExpiresAt(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -355,6 +382,11 @@ export class Session {
   private sideEffectsInstalled = false;
   private readonly unsubscribers: Array<() => void> = [];
   private readonly listeners = new Map<SessionEventType, Set<Listener>>();
+  private readonly viewListeners = new Set<ViewListener>();
+  /** 最后一次实际通知给视图订阅者的视图，用于过滤无变化的重复通知 */
+  private lastNotifiedView: SessionView | null = null;
+  /** 视图通知代次：监听者同步写入状态触发重入通知时，外层循环据此停止投递旧视图 */
+  private viewNotifySeq = 0;
   private readonly storage: SessionStorage | null;
   private readonly refreshImpl?: SessionRefresh;
   private readonly refreshTimeoutMs: number;
@@ -607,7 +639,11 @@ export class Session {
       this.hydrateFromExternal(snapshot);
     });
     if (unsubscribe) this.unsubscribers.push(unsubscribe);
-    this.scheduleExpiration();
+    // 已有定时器说明 token 写入时已按当前时间排期；
+    // 此处重排会取消已跨过 expiring 边界但尚未触发的定时器
+    if (!this.expirationTimer) {
+      this.scheduleExpiration();
+    }
   }
 
   /** 从其他 tab 注入状态；version 守卫防止旧数据回退 */
@@ -1264,6 +1300,34 @@ export class Session {
     return { ...this.state };
   }
 
+  /**
+   * 获取当前状态的只读视图；每次调用返回新对象，修改返回值不影响会话。
+   *
+   * `tokenStatus`、`authenticated`、`refreshTokenStatus` 与对应 getter 的当前语义一致，
+   * 过期时间、版本与会话标识来自当前状态。视图**不包含 accessToken / refreshToken**
+   * 等凭据，需要读取 token 的底层场景请使用各自的 getter 或 `getSnapshot()`。
+   * `tokenStatus` 与 `authenticated` 基于同一次 token 状态采样。
+   *
+   * 返回对象在类型层面字段为 `readonly`，运行时未冻结；即使通过断言改写，也不会影响会话状态。
+   *
+   * @returns 新的 `SessionView`；只含不含凭据的状态字段，时间单位为秒
+   * @example
+   * const view = session.getViewState();
+   * console.log(view.authenticated, view.tokenStatus);
+   */
+  getViewState(): SessionView {
+    const tokenStatus = this.getStatus();
+    return {
+      tokenStatus,
+      authenticated: isAuthenticatedStatus(tokenStatus),
+      refreshTokenStatus: this.getRefreshTokenStatus(),
+      expiresAt: this.state.expiresAt,
+      refreshExpiresAt: this.state.refreshExpiresAt,
+      version: this.state.version,
+      sessionId: this.state.sessionId,
+    };
+  }
+
   hasAccessToken(): boolean {
     return Boolean(this.state.accessToken);
   }
@@ -1316,8 +1380,7 @@ export class Session {
 
   /** 路由守卫用；unknown 视为已登录（交给 401 兜底） */
   isAuthenticated(): boolean {
-    const status = this.getStatus();
-    return status === "valid" || status === "expiring" || status === "unknown";
+    return isAuthenticatedStatus(this.getStatus());
   }
 
   /**
@@ -1378,6 +1441,31 @@ export class Session {
     this.listeners.get(type)?.delete(listener);
   }
 
+  /**
+   * 订阅只读状态视图；状态写入完成事件与 change 派发后收到最新视图。
+   *
+   * 注册时不会立即回调，需要初始状态时请先调用 `getViewState()`。
+   *
+   * @param listener 视图回调
+   * @returns 幂等的取消订阅函数
+   * @throws {TypeError} listener 不是函数
+   * @example
+   * const stop = session.subscribeView((view) => {
+   *   console.log(view.tokenStatus);
+   * });
+   * stop();
+   */
+  subscribeView(listener: ViewListener): () => void {
+    if (typeof listener !== "function") {
+      throw new TypeError("[session] subscribeView listener 必须是函数");
+    }
+    if (this.disposed) return () => {};
+    this.viewListeners.add(listener);
+    return () => {
+      this.viewListeners.delete(listener);
+    };
+  }
+
   // ───────────────────────── 生命周期 ─────────────────────────
 
   /** 停止过期调度、注销存储订阅；在途刷新会被中止且不再写回存储 */
@@ -1406,6 +1494,9 @@ export class Session {
       }
     }
     this.listeners.clear();
+    this.viewListeners.clear();
+    this.viewNotifySeq++;
+    this.lastNotifiedView = null;
   }
 
   // ───────────────────────── 内部 ─────────────────────────
@@ -1450,6 +1541,46 @@ export class Session {
     if (type !== "change") {
       this.dispatch("change", { ...payload, type: "change" });
     }
+    if (
+      type === "hydrate" ||
+      type === "login" ||
+      type === "refresh" ||
+      type === "expire" ||
+      type === "clear"
+    ) {
+      this.notifyView();
+    }
+  }
+
+  private notifyView(): void {
+    const view = Object.freeze(this.getViewState());
+    const last = this.lastNotifiedView;
+    if (
+      last &&
+      last.tokenStatus === view.tokenStatus &&
+      last.authenticated === view.authenticated &&
+      last.refreshTokenStatus === view.refreshTokenStatus &&
+      last.expiresAt === view.expiresAt &&
+      last.refreshExpiresAt === view.refreshExpiresAt &&
+      last.version === view.version &&
+      last.sessionId === view.sessionId
+    ) {
+      return;
+    }
+    this.lastNotifiedView = view;
+    const seq = ++this.viewNotifySeq;
+    const listeners = [...this.viewListeners];
+    for (const listener of listeners) {
+      // 监听者在回调中同步写入状态时，嵌套通知已递增代次并投递新视图
+      if (seq !== this.viewNotifySeq) break;
+      // 回调期间被取消订阅的监听者不再收到旧视图
+      if (!this.viewListeners.has(listener)) continue;
+      try {
+        listener(view);
+      } catch {
+        /* 订阅者异常隔离 */
+      }
+    }
   }
 
   /** invalid 统一出口：error 脱敏，recoverable 由失败原因判定 */
@@ -1478,24 +1609,67 @@ export class Session {
     }
   }
 
-  /** 按 expiresAt 精确调度一次过期事件；token 变化时重排 */
+  /** 按下一个时间边界调度（accessToken / refreshToken 的 expiring 与 expired）；token 变化时重排 */
   private scheduleExpiration(): void {
     if (this.disposed) return;
     this.cancelExpiration();
-    const { accessToken, expiresAt } = this.state;
-    if (!accessToken || expiresAt === undefined) return;
+    const now = Date.now();
+    const { accessToken, expiresAt, refreshToken, refreshExpiresAt } =
+      this.state;
+    const threshold = this.expiringThresholdMs;
+    const candidates: number[] = [];
 
-    const delay = expiresAt * 1000 - Date.now();
+    if (accessToken && expiresAt !== undefined) {
+      const expiry = expiresAt * 1000;
+      // 已过期的 token 仍要在下一 tick 走 markExpired；已手动 markExpired 的只保留未来到期点
+      if (!this.expiredEmitted || expiry > now) candidates.push(expiry);
+      if (threshold > 0) {
+        const expiringAt = expiry - threshold;
+        if (expiringAt > now && expiringAt < expiry) {
+          candidates.push(expiringAt);
+        }
+      }
+    }
+    if (refreshToken && refreshExpiresAt !== undefined) {
+      const expiry = refreshExpiresAt * 1000;
+      // 已过去的 refresh 边界无需再触发：状态变化已由写入时的视图通知覆盖
+      if (expiry > now) candidates.push(expiry);
+      if (threshold > 0) {
+        const expiringAt = expiry - threshold;
+        if (expiringAt > now && expiringAt < expiry) {
+          candidates.push(expiringAt);
+        }
+      }
+    }
+    if (candidates.length === 0) return;
+
+    const nextBoundary = Math.min(...candidates);
+    const delay = Math.min(Math.max(nextBoundary - now, 0), MAX_TIMEOUT_MS);
     this.expirationTimer = setTimeout(() => {
       this.expirationTimer = null;
-      if (this.expiredEmitted) return;
+      if (this.disposed) return;
+      const firedAt = Date.now();
       // 超时被 MAX_TIMEOUT_MS 截断时，未到点则继续排下一次
-      if (Date.now() < expiresAt * 1000) {
+      if (firedAt < nextBoundary) {
         this.scheduleExpiration();
         return;
       }
-      this.markExpired("access token expired");
-    }, Math.min(Math.max(delay, 0), MAX_TIMEOUT_MS));
+      const accessExpiry =
+        this.state.accessToken && this.state.expiresAt !== undefined
+          ? this.state.expiresAt * 1000
+          : null;
+      if (
+        accessExpiry !== null &&
+        firedAt >= accessExpiry &&
+        !this.expiredEmitted
+      ) {
+        // markExpired 的 emit 已包含视图通知，不再额外 notifyView
+        this.markExpired("access token expired");
+      } else {
+        this.notifyView();
+      }
+      this.scheduleExpiration();
+    }, delay);
     (
       this.expirationTimer as unknown as { unref?: () => void }
     ).unref?.();

@@ -4,13 +4,15 @@
 
 本文件是接口参考（选项、签名、执行顺序、边界条件），用户用法与快速开始看 [README](./README.md)。
 
-依赖 `axios` 1.x；本包不依赖 Vue。包入口提供装配函数 `createHttp`、会话类 `Session`、`toErrorText` 与 `jsonTokenSerializer` 四个值导出。
+依赖 `axios` 1.x；本包不依赖 Vue。包入口提供装配函数 `createHttp`、会话类 `Session`、`toErrorText` 与 `jsonTokenSerializer` 四个值导出；只读会话视图类型 `SessionView` 仅作为类型导出，不增加运行时值导出。
 
 ## 版本约定
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
 本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供；`0.4.0` 起在 `jwt: false` 且未传 `apiKey` 时新增装配期开发警告，并在 README / API 中补全三种认证组合说明与仅 API-KEY 模式的会话状态。`0.5.0` 补齐公开入口入参校验；`0.6.1` 增加 `headers` 值类型、`storage.key` 非空、`storage.storage` 形状、`unwrap` 回调 / 字段的装配期校验，以及 `Session` 的事件类型、`tokenType`、负数有效期校验。
+
+`0.9.0` 是下一 minor 的**未发布**增量：本文档提前记录只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)` 并统一标注为 `0.9.0`，表示计划随该版本发布；正式发布前包的实际版本以 `package.json` 为准。
 
 ---
 
@@ -127,7 +129,9 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `toErrorText`         | 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"操作失败，请稍后重试"` | 0.3.0 |
 | `jsonTokenSerializer` | 默认 token 序列化器（`JSON.stringify` / `JSON.parse`）；`deserialize` 接收任意值，非字符串返回 `undefined`；`serialize` 始终返回字符串，无法序列化的值抛 `TypeError`（自 `0.6.1` 起） | 0.3.0 |
 
-类型导出包括 `CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventType`、`SessionEventPayload`、`RestoreResult`、`RestoreOptions`、`RestoreStatus`、`RestoreRefresh`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`JsonTokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope*`、`ApiKeyOptions`、`ApiKeyTransport` 与拦截器相关类型。
+类型导出包括 `CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventType`、`SessionEventPayload`、`SessionView`、`RestoreResult`、`RestoreOptions`、`RestoreStatus`、`RestoreRefresh`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`JsonTokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope*`、`ApiKeyOptions`、`ApiKeyTransport` 与拦截器相关类型。
+
+其中 `SessionView` 为 `0.9.0`（未发布）新增的纯类型导出；值导出仍只有上表四个。
 
 `createSessionStorage`、各 plugin 工厂函数、`resetDevWarnings` 属内部实现，不从入口导出。
 
@@ -149,7 +153,7 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | `refreshTimeoutMs`    | `number`                 | `10_000`         | 刷新超时；超时 abort `signal` 并以 `kind: "timeout"` 拒绝                                                                                                                                                                          | 0.3.0 |
 | `refreshCooldownMs`   | `number`                 | `10_000`         | `unauthorized` 失败冷却；`bootstrap` 失败不写入（`0.7.0` 起）                                                                                                                                                                       | 0.3.0 / 0.7.0 |
 | `proactiveCooldownMs` | `number`                 | `3_000`          | `proactive` 失败冷却                                                                                                                                                                                                               | 0.3.0 |
-| `expiringThresholdMs` | `number`                 | `60_000`         | `getStatus()` / `isExpiringSoon()` / `getRefreshTokenStatus()` 的默认阈值；`createHttp` 不暴露该选项                                                                                                                               | 0.3.0 |
+| `expiringThresholdMs` | `number`                 | `60_000`         | `getStatus()` / `isExpiringSoon()` / `getRefreshTokenStatus()` 的默认阈值，也用于调度只读视图的 `expiring` 时间边界（`0.9.0`，未发布）；`createHttp` 不暴露该选项                                                                 | 0.3.0 / 0.9.0 |
 | `isRecoverableError`  | `(error, reasons) => boolean` | 见 `recoverable` 说明 | `invalid` / `refresh-failed` 的 `recoverable` 判定；入参为失败错误与参与原因数组。默认 `reasons` 含 `unauthorized` → `false`，否则 network / timeout / HTTP >= 500 → `true`；只认严格 `true`，抛错按 `false` | 0.7.0 |
 | `refreshLockName`     | `string \| false`        | `"vueboot:http:refresh"` | 跨 tab 刷新互斥的 Web Locks 名称，`false` 关闭；`createHttp` 会按 storage key 派生为 `vueboot:http:refresh:<key>`。没有 `storage` 适配器时锁不会启用；无 `navigator.locks` 时自动跳过 | 0.7.0 |
 
@@ -242,6 +246,8 @@ const session = new Session({
 | `isAccessTokenValid(): boolean`                                                                             | 有 accessToken 且未过期                                                                                                                  | 0.3.0 |
 | `isExpiringSoon(thresholdMs?: number): boolean`                                                             | 有 `expiresAt` 且剩余时间 ≤ 阈值（已过期返回 `false`）                                                                                   | 0.3.0 |
 | `getSnapshot(): TokenSnapshot`                                                                              | 当前状态浅拷贝；字段都是原始值，没有嵌套对象                                                                                             | 0.3.0 |
+| `getViewState(): SessionView`                                                                               | 返回独立的会话视图副本（类型层字段为 `readonly`，运行时未冻结）；状态字段与对应 getter 一致，不含 `accessToken` / `refreshToken`，改写返回值不影响会话。详见「只读会话视图」 | 0.9.0 |
+| `subscribeView(listener: (view: SessionView) => void): () => void`                                          | 订阅只读会话视图，返回取消函数；不立即回调，`listener` 非函数抛 `TypeError`；通知对象浅冻结并由订阅者共享，订阅者异常隔离，`dispose()` 清空视图订阅。详见「只读会话视图」 | 0.9.0 |
 | `getAccessToken(): string \| undefined`                                                                     | 当前 accessToken                                                                                                                         | 0.3.0 |
 | `getRefreshToken(): string \| undefined`                                                                    | 当前 refreshToken（cookie 模式下通常为 `undefined`）                                                                                     | 0.3.0 |
 | `getTokenType(): string`                                                                                    | token 类型，默认 `"Bearer"`                                                                                                              | 0.3.0 |
@@ -254,18 +260,56 @@ const session = new Session({
 | `isHydrated(): boolean`                                                                                     | 是否已完成首次水合                                                                                                                       | 0.3.0 |
 | `on(type: SessionEventType, listener): () => void`                                                          | 订阅事件，返回取消函数；未知事件类型或 listener 非函数抛 `TypeError`（`0.6.1`）                                                           | 0.3.0 |
 | `off(type: SessionEventType, listener): void`                                                               | 取消订阅；未知事件类型或 listener 非函数静默忽略                                                                                         | 0.3.0 |
-| `dispose(): void`                                                                                           | 终态。停止过期调度、注销存储订阅、中止在途刷新（显式拒绝 inflight，避免调用方永久挂起）并清空监听；此后再调用 `restore()` 只返回当前状态 | 0.3.0 |
+| `dispose(): void`                                                                                           | 终态。停止过期调度、注销存储订阅、中止在途刷新（显式拒绝 inflight，避免调用方永久挂起）并清空事件与视图订阅；此后再调用 `restore()` 只返回当前状态 | 0.3.0 / 0.9.0 |
 | `readonly cookieMode: boolean`                                                                              | 构造时确定的 cookie 模式标记                                                                                                             | 0.3.0 |
 
-订阅者抛出的异常会被隔离，不影响其他订阅者。
+会话事件与视图订阅者抛出的异常都会被隔离，不影响其他订阅者。
 
 > `isAuthenticated()`：仅 API-KEY（`jwt: false` + `apiKey`）且不手动调用 `session.login` / `setTokens` 时返回 `false`，不能用作路由守卫，也不能作为登录失效的判定依据（`0.4.0`，限定条件自 `0.6.1` 起明确）。
 >
 > `restore()`：同上前提下，仅 API-KEY 模式只读到空快照（`status` 为 `"anonymous"`、`authenticated` 为 `false`），但仍会安装存储订阅与过期调度（`0.4.0`）。
 
+### 只读会话视图
+
+`SessionView`、`getViewState()` 与 `subscribeView(listener)` 自 `0.9.0` 起提供（下一 minor 的未发布增量）。它们组成独立的只读视图通道，不改变会话事件、`change` 或刷新语义。
+
+`getViewState()` 每次调用都返回一个新的 `SessionView` 独立副本（普通对象，运行时**未冻结**）。`SessionView` 字段在类型层声明为 `readonly`；即使通过类型断言改写返回值，也不会影响会话内部状态。字段均为原始值。视图**不包含 `accessToken` / `refreshToken`**（也不含 `tokenType`），只用于展示会话状态；需要读取 token 的底层场景继续使用各自 getter 或 `getSnapshot()`。
+
+| 字段                 | 类型                 | 说明                                                                                     |
+| -------------------- | -------------------- | ---------------------------------------------------------------------------------------- |
+| `tokenStatus`        | `TokenStatus`        | 当前 accessToken 状态，等价于 `getStatus()`（默认阈值、当前时间）                        |
+| `authenticated`      | `boolean`            | 等价于 `isAuthenticated()`；`valid` / `expiring` / `unknown` 为 `true`                   |
+| `refreshTokenStatus` | `RefreshTokenStatus` | refreshToken 自身状态，等价于 `getRefreshTokenStatus()`（默认阈值、当前时间）            |
+| `expiresAt?`         | `number`             | accessToken 过期时间，**秒**级 Unix 时间戳；未提供时为 `undefined`                      |
+| `refreshExpiresAt?`  | `number`             | refreshToken 过期时间，**秒**级 Unix 时间戳；未提供时为 `undefined`                     |
+| `version`            | `number`             | 状态版本号，等价于 `getVersion()`                                                        |
+| `sessionId?`         | `string`             | 当前登录会话标识，等价于 `getSessionId()`；未登录时为 `undefined`                       |
+
+视图内的 `tokenStatus` 与 `authenticated` 来自**同一次** token 状态采样：`getViewState()` 只调用一次 `getStatus()`，再由同一个 `tokenStatus` 派生 `authenticated`（与 `isAuthenticated()` 共用同一判定）。因此即使采样时刻跨过 `expiresAt` 边界，也不会出现 `expiring` + `authenticated: false` 的矛盾组合。`refreshTokenStatus` 仍独立调用 `getRefreshTokenStatus()`，使用独立的时间判断。
+
+`subscribeView(listener)` 的契约：
+
+- 注册时**不立即回调**。初始状态请先调用 `getViewState()`，再调用 `subscribeView(listener)` 接收后续变化。
+- `listener` 不是函数（含 `null` / `undefined`）时抛 `TypeError`，实例已 `dispose()` 也先校验入参。
+- 返回取消函数，调用后不再收到视图通知，可重复调用；同一 `listener` 重复注册只保留一份订阅。
+- 每次实际通知的 `view` 在发布前经 `Object.freeze` **浅冻结**；7 个字段均为原始值，不需要深冻结。全部订阅者收到同一个冻结对象，运行时无法改写它（严格模式下改写抛 `TypeError`），改写尝试不会影响其他订阅者或被去重缓存。`getViewState()` 对外返回的副本始终未冻结；`notifyView()` 只冻结本次内部生成的通知视图。
+- 订阅者抛出的异常逐个隔离，不影响其他订阅者。
+- 每次通知按订阅时的监听快照投递：回调中新增的订阅者不参与本次通知；回调中取消其他订阅后其不再收到本次通知。若回调中同步写入会话状态，会立即通知最新视图，尚未收到旧视图的订阅者不会再收到已过期的旧视图。
+- `dispose()` 是终态：清空全部视图订阅且不会为此补发回调；之后传入合法函数只返回一个空的取消函数，不会注册或收到通知。
+
+通知时机与顺序：
+
+- 状态写入完成后才通知，顺序固定为 **具体事件（`hydrate` / `login` / `refresh` / `expire` / `clear`）→ `change` → `subscribeView` 订阅者**。
+- `invalid` 与 `refresh-failed` **不通知视图订阅者**；`invalid` → `change` → `refresh-failed` 的原有派发顺序不变（`invalid` 之后仍有 `change`）。
+- 每次发布先生成并浅冻结新视图，再用**同一个冻结对象**与上一次实际通知的视图按 7 个字段逐一比较，完全相同则不重复回调；否则将它记录为上一次通知的视图，并把同一冻结对象传给全部订阅者。
+- 时间边界不新增事件类型，也不额外派发 `change`：accessToken 的 `expiring`、refreshToken 的 `expiring` / `expired` 到点只通知视图订阅者。accessToken 实际到达 `expiresAt` 时保留原有 `expire` 语义：同一 token 仅一次 `expire` → `change` → 视图通知。多个边界同时到点在同一次调度中处理，视图仍按 7 字段去重。
+- 视图时间边界使用唯一的过期定时器调度，阈值取构造时的内部 `expiringThresholdMs`（默认 `60_000` 毫秒，未新增公开 getter）；`createHttp` 不暴露该阈值。
+
+完整的最小化接入示例与 Vue 3 最佳实践示例（唯一订阅 + `provide` / `inject`、路由守卫、清理与字段分工）见 [README](./README.md) 的「只读会话视图」一节。
+
 ### 事件
 
-`SessionEventType` 共 8 个。回调参数为 `SessionEventPayload`：
+`SessionEventType` 仍共 8 个，`SessionEventPayload` 形状不变。回调参数为 `SessionEventPayload`：
 
 ```ts
 interface SessionEventPayload {
@@ -286,7 +330,7 @@ interface SessionEventPayload {
 }
 ```
 
-派发顺序固定为 `invalid` → `change`（`invalid` 的追加总汇事件）→ `refresh-failed`，`0.7.0` 未调整。
+派发顺序固定为 `invalid` → `change`（`invalid` 的追加总汇事件）→ `refresh-failed`，`0.7.0` 与 `0.9.0` 均未调整；视图订阅不参与该序列，`invalid` / `refresh-failed` 不通知视图订阅者（见上方「只读会话视图」）。`0.9.0` 新增的视图通知不是会话事件，时间边界不会为 `SessionEventType` 增加成员。
 
 `recoverable` 默认判定（`0.7.0`）：
 
@@ -307,7 +351,7 @@ interface SessionEventPayload {
 | `expire`         | accessToken 到期，按 `expiresAt` 精确调度，同一 token 只派发一次                                  | 0.3.0 |
 | `invalid`        | 被判定会话失效：服务端 401 刷新失败，或 `proactive` / `bootstrap` 刷新失败且 accessToken 已不可用；payload 带脱敏 `error` 与 `recoverable`（`0.7.0`） | 0.3.0 / 0.7.0 |
 | `clear`          | 手动登出（`reason` 默认 `"logout"`）或外部登出（`"external-sync"`）                               | 0.3.0 |
-| `change`         | 总汇事件：除 `refresh-failed` 外的每个事件之后追加派发一次                                        | 0.3.0 |
+| `change`         | 总汇事件：只对应现有会话状态事件，除 `refresh-failed` 外的每个事件之后追加派发一次；时间边界本身不触发 `change`，accessToken 到点仍通过原有 `expire` 事件（随后一次 `change`）体现，`0.9.0` 未改变该语义 | 0.3.0 |
 | `refresh-failed` | 任意刷新失败只派发一次（共享 inflight 内），`payload` 带 `error`、`recoverable` 与 `reason`；并发原因用 `+` 汇总（`recoverable` 自 0.7.0） | 0.3.0 / 0.7.0 |
 
 ### `restore()` 返回值

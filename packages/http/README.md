@@ -338,10 +338,170 @@ try {
 
 `kind` 取值：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`。
 
+### 只读会话视图（0.9.0 起）
+
+自 `0.9.0` 起（未发布），`session.getViewState()` 返回不含凭据的只读状态视图，`session.subscribeView(listener)` 在视图变化时推送最新视图。视图适合驱动界面登录态、路由状态与过期提示，不需要自己从 `session.on("change")` 手工镜像会话状态。
+
+#### 最小化示例
+
+不依赖 Vue，任何 JavaScript 运行时都可以这样接入：
+
+```ts
+import { createHttp } from "@vueboot/http";
+
+const { session, dispose } = createHttp({
+  baseURL: "/api",
+  storage: false, // 最小示例；真实项目用 { key: "app.auth" }
+});
+
+// 1. 订阅前先取一次初始视图（subscribeView 注册时不会立即回调）
+console.log(session.getViewState().tokenStatus); // "anonymous"
+
+// 2. 订阅后续变化；回调收到的对象已浅冻结，不含 accessToken / refreshToken
+const stop = session.subscribeView((view) => {
+  console.log(view.tokenStatus, view.authenticated);
+});
+
+// 3. 任意会写入会话状态的操作都会触发通知
+session.login({ accessToken: "token", expiresIn: 3_600 });
+// => "valid true"
+
+// 4. 不再需要时取消订阅并清理会话
+stop();
+dispose();
+```
+
+#### 最佳实践示例（Vue 3）
+
+推荐在应用根组件建立**唯一订阅**，通过 `provide` / `inject` 共享只读 ref；子组件只读不写，订阅随作用域销毁自动取消，避免每个组件各自 `subscribeView()`：
+
+```ts
+// src/composables/session-view.ts
+import {
+  inject,
+  onScopeDispose,
+  provide,
+  readonly,
+  shallowRef,
+  type InjectionKey,
+  type Ref,
+} from "vue";
+import type { SessionView } from "@vueboot/http";
+import { session } from "../api/http";
+
+const SESSION_VIEW_KEY: InjectionKey<Readonly<Ref<SessionView>>> =
+  Symbol("session-view");
+
+export function provideSessionView(): Readonly<Ref<SessionView>> {
+  // 先取初始值，再订阅后续变化
+  const view = shallowRef<SessionView>(session.getViewState());
+  const stop = session.subscribeView((next) => {
+    view.value = next; // 通知对象已浅冻结，直接替换引用即可
+  });
+  onScopeDispose(stop);
+
+  const publicView = readonly(view);
+  provide(SESSION_VIEW_KEY, publicView);
+  return publicView;
+}
+
+export function useSessionView(): Readonly<Ref<SessionView>> {
+  const view = inject(SESSION_VIEW_KEY);
+  if (!view) {
+    throw new Error("请在根组件先调用 provideSessionView()");
+  }
+  return view;
+}
+```
+
+```vue
+<!-- src/App.vue -->
+<script setup lang="ts">
+import { provideSessionView } from "./composables/session-view";
+
+provideSessionView();
+</script>
+
+<template>
+  <RouterView />
+</template>
+```
+
+```vue
+<!-- src/components/AccountStatus.vue -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { useRouter } from "vue-router";
+import { useSessionView } from "@/composables/session-view";
+
+const router = useRouter();
+const view = useSessionView();
+const expiring = computed(
+  () => view.value.authenticated && view.value.tokenStatus === "expiring",
+);
+const goLogin = () => router.push({ name: "login" });
+</script>
+
+<template>
+  <p v-if="expiring">登录状态即将过期</p>
+  <button v-if="!view.authenticated" @click="goLogin">登录</button>
+</template>
+```
+
+```ts
+// src/router/index.ts：导航时实时读取最新的会话状态
+import { session } from "@/api/http";
+
+router.beforeEach((to) => {
+  if (to.meta.public) return true;
+  return session.getViewState().authenticated ? true : { name: "login" };
+});
+```
+
+最佳实践要点：
+
+- **一个订阅源**：在根组件或模块级只订阅一次，再共享给组件；不要在渲染函数 / `computed` 中反复调用 `getViewState()`。
+- **按字段分工**：`authenticated` 用于路由守卫和受保护入口；`tokenStatus` 用于区分 `valid` / `expiring` / `expired` 的界面提示；`refreshTokenStatus` 用于提醒刷新凭据即将失效；`sessionId` 变化可用于识别账号切换。
+- **路由守卫实时读取**：守卫使用 `getViewState()` 或 `isAuthenticated()` 的当前值，不要依赖组件挂载时缓存的视图；两者语义一致。
+- **回调保持轻量**：`subscribeView` 回调中只更新本地状态，不要把结果写回 `session` 或做重计算；需要编排业务副作用时放到 action / `watch` 中。
+- **订阅与会话都要清理**：组件作用域销毁时 `stop()`；SSR、单测或应用销毁时调用 `createHttp` 返回的 `dispose()`。
+- **失败事件仍看会话事件**：`invalid` / `refresh-failed` 不通知视图；需要处理刷新失败、登出跳转或错误分级时，同时订阅 `session.on()`。
+
+契约与边界：
+
+- **视图副本独立且不含 token，通知对象已浅冻结**：`getViewState()` 每次返回独立的普通对象，类型层字段为 `readonly`、运行时未冻结；通过类型断言改写它也不会影响 `session`。`subscribeView` 每次实际通知时生成运行时浅冻结的 `next`（字段均为原始值，不需要深冻结），全部订阅者共享同一个冻结对象，改写尝试在严格模式下抛 `TypeError`，不会影响其他订阅者或被去重缓存。Vue 只负责浅层替换 `view.value` 的引用，视图状态仍由 `session` 维护，不要在业务侧改写；字段、单位与完整订阅契约见 [API.md 的「只读会话视图」](./API.md)。
+- **订阅与清理**：`listener` 不是函数会抛 `TypeError`；返回的 `stop` 可提前调用，`dispose()` 也会清空视图订阅且不再通知；回调中新增的订阅者不参与本次通知，回调中同步写入会话状态时不会再把旧视图交给剩余订阅者。
+- **时间边界不触发 `change`**：状态写入后按「具体事件 → `change` → 视图订阅」通知，`invalid` / `refresh-failed` 不通知视图。仅由时间推移跨过边界时（accessToken `expiring`、refreshToken `expiring` / `expired`）只通知 `subscribeView` 订阅者，不派发 `change`，也不新增事件类型；accessToken 实际到期仍保留原有的一次 `expire`（随后一次 `change`）并通知视图。`change` 仍只对应现有会话状态事件。详见 [API.md](./API.md)。
+
 ## FAQ
 
 **传错类型会怎样？**
 自 `0.5.0` 起，公开入口在装配期或调用期显式校验：配置字段类型不符抛带配置路径的 `TypeError`；`Session` 的 `null` options、非法 `restore` / `setTokens` / `updateTokens` 入参按默认值或明确 `TypeError` 处理；请求级开关只认严格 `boolean`。自 `0.6.1` 起，`headers` 的值必须是字符串、`storage.key` / `refreshKey` 必须非空、`storage.storage` 必须是 Web Storage 形状，`unwrap.isSuccess` / `fields` / `adapter` 在装配期校验；`Session.on` 的未知事件类型与 `updateTokens.tokenType` 非法抛 `TypeError`，负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError`。原本文档化的抛错（缺 `instance` / `baseURL`、token 缺失、刷新失败）不变。详见 [API.md](./API.md)。
+
+### Q：只读会话视图和 `session.on("change")` 怎么选？
+
+- 界面登录态、路由守卫状态、过期提示：用 `getViewState()` + `subscribeView()`。视图不含 token，按 7 个字段去重，并且覆盖 accessToken `expiring`、refreshToken `expiring` / `expired` 等纯时间边界变化。
+- 需要事件原因、脱敏错误、`recoverable` 分级、刷新失败分流或埋点：继续用 `session.on()`；它提供完整 `SessionEventPayload`。
+- `invalid` 与 `refresh-failed` **不会通知视图**，处理这类失败必须订阅会话事件（或使用 `afterSettled` 拦截器）。
+- 两者可以并存：视图用于展示，事件用于副作用编排；不要在视图回调里同步写会话，避免不必要的嵌套通知。
+
+```ts
+// 展示：订阅视图，只更新本地界面状态
+const stopView = session.subscribeView((view) => {
+  uiState.authenticated = view.authenticated;
+  uiState.expiring = view.tokenStatus === "expiring";
+});
+
+// 副作用：订阅会话事件，按 recoverable 决定提示还是跳转登录
+const offInvalid = session.on("invalid", (payload) => {
+  if (payload.recoverable) toast("网络波动，请稍后重试");
+  else router.replace({ name: "login" });
+});
+
+// 清理：组件卸载或应用销毁时取消
+stopView();
+offInvalid();
+```
 
 ### Q：如何自定义请求 / 响应拦截器？
 
@@ -491,7 +651,7 @@ session.on("invalid", (payload) => {
 | `expire`         | accessToken 到期，按 `expiresAt` 精确调度，只派发一次 |
 | `invalid`        | 会话被判定失效（如服务端 401 刷新失败）；payload 带 `error` 与 `recoverable`，可区分瞬态失败 |
 | `clear`          | 手动或外部登出                                        |
-| `change`         | 任意状态变更的总汇事件                                |
+| `change`         | 现有会话状态事件的总汇事件；时间边界本身不触发，accessToken 到点时仍由原有的 `expire` 事件照常追加一次 |
 | `refresh-failed` | 任意刷新失败，payload 带 `error`、`recoverable` 与 `reason` |
 
 完整语义与 `restore()` 返回值见 [API.md 的 Session 一节](./API.md)。

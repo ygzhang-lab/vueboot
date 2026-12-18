@@ -30,6 +30,7 @@ export type {
   SessionEventType,
   SessionOptions,
   SessionRefresh,
+  SessionView,
   RestoreOptions,
   RestoreRefresh,
   RestoreResult,

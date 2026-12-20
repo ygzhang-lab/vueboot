@@ -1,0 +1,66 @@
+name: Demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'example/vueboot-vant-skeleton/**'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: example/vueboot-vant-skeleton
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: example/vueboot-vant-skeleton/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      # 线上 demo 走静态托管，构建时启用浏览器端 mock 并设置 GitHub Pages 子路径
+      - name: 构建 demo
+        run: pnpm build
+        env:
+          VITE_ENABLE_MOCK: '1'
+          VITE_BASE_PATH: /vueboot/
+
+      # GitHub Pages 无服务端回退，把首页复制为 404 以支持 history 路由直接刷新
+      - run: cp dist/index.html dist/404.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: example/vueboot-vant-skeleton/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

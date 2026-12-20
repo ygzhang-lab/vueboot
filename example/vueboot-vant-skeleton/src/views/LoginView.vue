@@ -90,7 +90,8 @@ function goHome() {
 
       <p class="login-hint">
         演示账号 <code>demo</code>，密码 <code>vueboot</code>。接口由
-        <code>mocks/</code> 下的 vite-plugin-mock 路由模拟，仅在 <code>pnpm dev</code> 时生效。
+        <code>mocks/</code> 下的 vite-plugin-mock 路由模拟：<code>pnpm dev</code> 由 Vite 中间件拦截，
+        线上 demo 构建通过 <code>VITE_ENABLE_MOCK=1</code> 在浏览器端启用。
       </p>
     </div>
   </div>

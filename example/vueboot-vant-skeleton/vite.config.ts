@@ -6,6 +6,8 @@ import { defineConfig } from 'vite'
 import { viteMockServe } from 'vite-plugin-mock'
 
 export default defineConfig(({ command }) => ({
+  // 部署到 GitHub Pages 时通过 VITE_BASE_PATH=/vueboot/ 指定子路径
+  base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [
     vue(),
     // Vant 组件按需注册并自动引入对应样式

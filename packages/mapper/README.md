@@ -1,4 +1,18 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ygzhang-lab/vueboot/main/assets/logo.svg" width="88" height="88" alt="VueBoot" />
+</p>
+
 # @vueboot/mapper — 零依赖纯函数取值与实体映射
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@vueboot/mapper"><img src="https://img.shields.io/npm/v/@vueboot/mapper" alt="npm" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" />
+  <img src="https://img.shields.io/badge/tree--shaking-yes-42b883" alt="Tree-shaking" />
+  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies" />
+  <img src="https://img.shields.io/badge/SSR%20%2F%20Node-ready-339933" alt="SSR / Node ready" />
+</p>
 
 ← [VueBoot](../../README.md) · [Mapper 接口参考（API）](./docs/API.md) · [设计说明](./docs/design.md) · [链式取值](./docs/query.md) · [声明式实体映射](./docs/schema.md) · [类型转换与精度](./docs/conversions.md)
 

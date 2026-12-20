@@ -1,4 +1,18 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ygzhang-lab/vueboot/main/assets/logo.svg" width="88" height="88" alt="VueBoot" />
+</p>
+
 # @vueboot/composables — Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@vueboot/composables"><img src="https://img.shields.io/npm/v/@vueboot/composables" alt="npm" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" />
+  <img src="https://img.shields.io/badge/tree--shaking-yes-42b883" alt="Tree-shaking" />
+  <img src="https://img.shields.io/badge/peer-vue%20%5E3.5-42b883" alt="peer vue ^3.5" />
+  <img src="https://img.shields.io/badge/peer-axios%20optional-9ca3af" alt="optional peer axios" />
+</p>
 
 ← [VueBoot](../../README.md) · [接口参考（API）](./docs/API.md) · [设计说明](./docs/design.md) · [环境与主题](./docs/environment.md) · [User-Agent](./docs/user-agent.md) · [HTTP 请求](./docs/http.md) · [插件与工具函数](./docs/utilities.md)
 

@@ -1,7 +1,26 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ygzhang-lab/vueboot/main/assets/logo.svg" width="88" height="88" alt="VueBoot" />
+</p>
+
 # VueBoot Vant Skeleton
+
+<p align="center">
+  <a href="https://ygzhang-lab.github.io/vueboot/"><img src="https://img.shields.io/badge/demo-online-42b883" alt="Online Demo" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3" />
+  <img src="https://img.shields.io/badge/Vite-7-646cff" alt="Vite 7" />
+  <img src="https://img.shields.io/badge/Vant-4-ee0a24" alt="Vant 4" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/node-%3E%3D20.19-339933" alt="Node >=20.19" />
+</p>
+
+← [VueBoot](../../README.md)
 
 VueBoot 1.0.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vue Router + Pinia + Vant 4。
 五个 `@vueboot/*` 包均从 npm 安装（`^1.0.0`），不使用 monorepo 内的 workspace 软链。
+
+在线 Demo：<https://ygzhang-lab.github.io/vueboot/>（演示账号 `demo` / `vueboot`）。
 
 ## 快速开始
 
@@ -219,7 +238,9 @@ vueboot-vant-skeleton/
 
 ## Mock 说明
 
-- Mock 仅在 `pnpm dev` 时由 Vite 中间件生效；`pnpm build` 的产物会请求真实 `/api`，不包含 mock。
+- Mock 默认仅在 `pnpm dev` 时由 Vite 中间件生效；`pnpm build` 的产物请求真实 `/api`，不包含 mock。
+- 线上 demo（GitHub Pages）构建时设置 `VITE_ENABLE_MOCK=1`，`src/main.ts` 动态加载 `src/mock-prod.ts`，
+  通过 `createProdMockServer` 在浏览器端拦截 XHR；同时用 `VITE_BASE_PATH=/vueboot/` 指定子路径。
 - 实验台的「模拟刷新网络失败」不经过 mock：它由 `src/api/http.ts` 的 `setLabTransientFailure`
   在刷新回调发出请求前注入 network 错误，用于演示 0.7.0 的 `recoverable` 分级。
 - 路由分别位于 `mocks/auth.ts`、`mocks/user.ts`、`mocks/notices.ts`、`mocks/lab.ts`，修改后自动重载。
@@ -242,7 +263,8 @@ vueboot-vant-skeleton/
 
 1. 修改 `src/api/http.ts` 的 `baseURL`，或通过 Vite `server.proxy` 转发 `/api`。
 2. 按后端信封调整 `unwrap` 的 `isSuccess` / `fields`。
-3. 生产环境不再启用 mock；如需联调真实接口，直接 `pnpm build && pnpm preview` 并配置代理。
+3. 生产环境默认不启用 mock；如需联调真实接口，直接 `pnpm build && pnpm preview` 并配置代理。
+   仅在显式设置 `VITE_ENABLE_MOCK=1` 的 demo 构建中才启用浏览器端 mock。
 4. 登录响应字段若与 `src/api/schemas.ts` 不一致，补 `.keys()` 候选键即可，不需要改动视图。
 5. 若真实接口不带 `refresh_token`，`session.restore()` 仍按匿名启动，刷新失败只写日志不影响首屏。
 

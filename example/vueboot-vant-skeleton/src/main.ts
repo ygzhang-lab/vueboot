@@ -18,6 +18,12 @@ setupEnvironment({
 })
 
 async function bootstrap() {
+  // 线上 demo：静态托管没有后端，构建时注入 VITE_ENABLE_MOCK=1 以浏览器端 mock 拦截 /api
+  if (import.meta.env.VITE_ENABLE_MOCK === '1') {
+    const { setupProdMockServer } = await import('@/mock-prod')
+    await setupProdMockServer()
+  }
+
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)

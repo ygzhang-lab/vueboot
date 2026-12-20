@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f1b2e"/><stop offset="1" stop-color="#070d15"/></linearGradient>
+    <linearGradient id="gb" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="0.5" stop-color="#42b883"/><stop offset="1" stop-color="#0c7a5a"/></linearGradient>
+    <mask id="vm">
+      <rect width="256" height="256" fill="white"/>
+      <path d="M88 96 C 100 126 116 160 130 188 C 135 197 145 197 150 188 C 164 156 172 124 176 86" fill="none" stroke="black" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="58" fill="url(#bg)"/>
+  <rect x="4.8" y="4.8" width="246.4" height="246.4" rx="57.2" fill="none" stroke="#42b883" stroke-opacity="0.35" stroke-width="1.6"/>
+  <path mask="url(#vm)" fill="url(#gb)" d="M88 42 H130 C166 42 190 60 190 86 C190 106 176 120 160 126 C184 132 200 150 200 174 C200 200 174 214 138 214 H88 C70 214 60 204 60 186 V70 C60 52 70 42 88 42 Z"/>
+  <circle cx="200" cy="70" r="6" fill="#9ff0c9" fill-opacity="0.75"/>
+</svg>

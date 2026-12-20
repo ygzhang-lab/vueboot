@@ -1,4 +1,18 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ygzhang-lab/vueboot/main/assets/logo.svg" width="88" height="88" alt="VueBoot" />
+</p>
+
 # @vueboot/http — 状态化 HTTP 客户端
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@vueboot/http"><img src="https://img.shields.io/npm/v/@vueboot/http" alt="npm" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" />
+  <img src="https://img.shields.io/badge/node-%3E%3D18-339933" alt="Node 18+" />
+  <img src="https://img.shields.io/badge/tree--shaking-yes-42b883" alt="Tree-shaking" />
+  <img src="https://img.shields.io/badge/peer-axios%20%5E1.7-5a67d8" alt="peer axios ^1.7" />
+</p>
 
 ← [VueBoot](../../README.md) · [HTTP 接口参考（API）](./docs/API.md) · [设计说明](./docs/design.md)
 

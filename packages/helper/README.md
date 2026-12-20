@@ -1,4 +1,18 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ygzhang-lab/vueboot/main/assets/logo.svg" width="88" height="88" alt="VueBoot" />
+</p>
+
 # @vueboot/helper — 通用工具函数
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@vueboot/helper"><img src="https://img.shields.io/npm/v/@vueboot/helper" alt="npm" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ygzhang-lab/vueboot/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" />
+  <img src="https://img.shields.io/badge/tree--shaking-yes-42b883" alt="Tree-shaking" />
+  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies" />
+  <img src="https://img.shields.io/badge/SSR%20%2F%20Node-ready-339933" alt="SSR / Node ready" />
+</p>
 
 ← [VueBoot](../../README.md) · [Helper 接口参考（API）](./docs/API.md) · [设计说明](./docs/design.md) · [断言与验证](./docs/validation.md) · [字符串处理](./docs/string.md) · [数字与格式化](./docs/number-format.md) · [随机工具](./docs/random.md) · [对象、函数、转换与文件](./docs/object-function.md) · [颜色工具](./docs/color.md)
 

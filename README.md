@@ -1,4 +1,17 @@
-# VueBoot
+<p align="center">
+  <img src="assets/logo.svg" width="112" height="112" alt="VueBoot logo" />
+</p>
+
+<h1 align="center">VueBoot</h1>
+
+<p align="center">
+  <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/search?q=%40vueboot"><img src="https://img.shields.io/badge/npm-%40vueboot%2F*-1.0.0-cb3837" alt="npm" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" /></a>
+  <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3" /></a>
+  <a href="https://ygzhang-lab.github.io/vueboot/"><img src="https://img.shields.io/badge/demo-online-42b883" alt="Online Demo" /></a>
+</p>
 
 VueBoot 是面向 Vue 3 **项目搭建的基础能力层**：把每个业务项目都会重写一遍的 HTTP 会话、事件总线、环境状态、接口字段适配和通用工具函数，收敛成五个边界清晰、可按需安装的 ESM 包。
 
@@ -188,9 +201,10 @@ assertToInteger("42", { coerce: true }); // 42，断言失败按约定抛 TypeEr
 ## 示例项目
 
 - [Vant 移动端骨架](example/vueboot-vant-skeleton/README.md)：Vite 7 + Vue 3 + Vue Router + Pinia + Vant 4，
-  接入全部五个 `@vueboot/*` 包（`^0.8.0`）：会话恢复、`invalid.recoverable` 分级与降级登录态、
+  接入全部五个 `@vueboot/*` 包（`^1.0.0`）：会话恢复、`invalid.recoverable` 分级与降级登录态、
   JWT 刷新与跨 Tab 单飞、类型化事件、Mapper 适配、Helper 工具、`vite-plugin-mock` 路由，
   以及 Node 环境下的 HTTP 适配层单测。
+  **在线 Demo**：<https://ygzhang-lab.github.io/vueboot/>（演示账号 `demo` / `vueboot`，接口由浏览器端 mock 模拟）。
 
 ## 设计原则
 

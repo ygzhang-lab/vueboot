@@ -195,11 +195,11 @@ export function maskSensitive(value: string | number): string {
   }
 
   if (MASK_PLATE_RE.test(cleaned)) {
-    const keepSuffix = cleaned.length >= 7 ? 2 : 1;
+    // 车牌号为 7~8 位（省份简称 + 字母 + 5~6 位），统一保留前 2 后 2
     return (
       cleaned.slice(0, 2) +
-      "*".repeat(cleaned.length - 2 - keepSuffix) +
-      cleaned.slice(-keepSuffix)
+      "*".repeat(cleaned.length - 4) +
+      cleaned.slice(-2)
     );
   }
 

@@ -5,11 +5,26 @@
 const DEFAULT_TRUE_STRINGS = ["true", "1", "t", "on", "yes", "y"];
 const DEFAULT_FALSE_STRINGS = ["false", "0", "f", "off", "no", "n"];
 
+/** 异常安全的列表归一：非数组与读取抛错的数组代理回退默认列表。 */
+function toList(value: unknown, fallback: readonly string[]): readonly string[] {
+  try {
+    return Array.isArray(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** 列表项按 `trim` + 小写后与已归一化的字符串比较，忽略大小写与首尾空白。 */
 function matches(list: readonly string[], normalized: string): boolean {
-  return list.some(
-    (item) => typeof item === "string" && item.trim().toLowerCase() === normalized,
-  );
+  try {
+    return list.some(
+      (item) =>
+        typeof item === "string" && item.trim().toLowerCase() === normalized,
+    );
+  } catch {
+    // 数组代理的 get / some 抛错：按未命中处理，不向外抛原生错误
+    return false;
+  }
 }
 
 /**
@@ -32,13 +47,9 @@ export function toBool(
   trueStrings: readonly string[] = DEFAULT_TRUE_STRINGS,
   falseStrings: readonly string[] = DEFAULT_FALSE_STRINGS,
 ): boolean {
-  // 运行期可能收到非数组：回退默认列表，避免 `.includes` 抛 TypeError
-  const trueList: readonly string[] = Array.isArray(trueStrings)
-    ? trueStrings
-    : DEFAULT_TRUE_STRINGS;
-  const falseList: readonly string[] = Array.isArray(falseStrings)
-    ? falseStrings
-    : DEFAULT_FALSE_STRINGS;
+  // 运行期可能收到非数组或已撤销的 Proxy：回退默认列表，避免原生 TypeError
+  const trueList = toList(trueStrings, DEFAULT_TRUE_STRINGS);
+  const falseList = toList(falseStrings, DEFAULT_FALSE_STRINGS);
 
   if (typeof value === "boolean") return value;
   if (!value) return false;
@@ -69,7 +80,10 @@ export function toBool(
       } catch {
         return true;
       }
-      if (typeof primitive !== "object" && primitive !== value) {
+      if (
+        (primitive === null || typeof primitive !== "object") &&
+        primitive !== value
+      ) {
         return toBool(primitive, trueList, falseList);
       }
     }

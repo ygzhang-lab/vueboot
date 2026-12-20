@@ -170,7 +170,7 @@ camelCase("user_profile-name"); // "userProfileName"
 rangeClamp(120, 0, 100); // 100
 ```
 
-各包完整 API、选项和边界条件见对应子包的 API 文档（子包 `README.md` 中有链接，`@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` 位于 `packages/<name>/docs/API.md`）；
+各包完整 API、选项和边界条件见对应子包的 API 文档（子包 `README.md` 中有链接，`@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` / `@vueboot/helper` 位于 `packages/<name>/docs/API.md`）；
 用户用法与快速开始看各包 `README.md`。
 
 ## 子包介绍
@@ -181,7 +181,7 @@ rangeClamp(120, 0, 100); // 100
 | `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/docs/API.md)         |
 | `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
 | `@vueboot/mapper`      | 零依赖纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                               | [用法](packages/mapper/README.md) · [API](packages/mapper/docs/API.md)       |
-| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/API.md)           |
+| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/docs/API.md)     |
 
 ## 示例项目
 
@@ -226,9 +226,9 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 | [`@vueboot/composables`](packages/composables/README.md) | 98.39% | 98.20% | 99.09% | 98.82% |
 | [`@vueboot/mapper`](packages/mapper/README.md) | 99.52% | 98.66% | 99.12% | 99.73% |
 | [`@vueboot/event`](packages/event/README.md) | 100% | 100% | 100% | 100% |
-| [`@vueboot/helper`](packages/helper/README.md) | 98.34% | 97.06% | 100% | 99.45% |
-| [`@vueboot/http`](packages/http/README.md) | 98.46% | 95.10% | 98.98% | 99.40% |
-| **全部** | **98.61%** | **96.81%** | **99.29%** | **99.32%** |
+| [`@vueboot/helper`](packages/helper/README.md) | 99.36% | 99.28% | 100% | 100% |
+| [`@vueboot/http`](packages/http/README.md) | 98.26% | 95.37% | 98.72% | 99.29% |
+| **全部** | **98.85%** | **97.3%** | **99.31%** | **99.45%** |
 
 数字会随测试变化，以命令输出为准。
 

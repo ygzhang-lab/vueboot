@@ -10,7 +10,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 | `@vueboot/event`       | `packages/event`       | vue   | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md)             |
 | `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
 | `@vueboot/mapper`      | `packages/mapper`      | 无    | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md)            |
-| `@vueboot/helper`      | `packages/helper`      | 无    | [README](packages/helper/README.md) · [API](packages/helper/API.md) · [AGENTS](packages/helper/AGENTS.md)                |
+| `@vueboot/helper`      | `packages/helper`      | 无    | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md)            |
 
 每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
 
@@ -25,7 +25,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
   复杂技术特性的内部实现不写在这里：一句话说明 + 链接到 `API.md`。
 - `packages/<pkg>/API.md`：接口文档 —— 完整选项表、函数签名、返回值、事件、执行顺序、错误形状、
   边界条件, API 文档中全部接口标明版本号（哪一个版本新增或变更或弃用）。顶部回链 `../../README.md` 与 `./README.md`。必须随 npm 产物发布，
-  即该包 `package.json` 的 `files` 必须包含 `API.md`（已迁移的 `@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` 文档统一放在 `packages/<pkg>/docs/` 下，包含 `API.md` 与 `CHANGELOG.md`，由 `files` 中的 `docs` 发布）。
+  即该包 `package.json` 的 `files` 必须包含 `API.md`（已迁移的 `@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` / `@vueboot/helper` 文档统一放在 `packages/<pkg>/docs/` 下，包含 `API.md` 与 `CHANGELOG.md`，由 `files` 中的 `docs` 发布）。
 - `packages/<pkg>/AGENTS.md`：智能体 / 协作者文档 —— 不变量、装配与执行顺序、易错点、测试方式、
   发布检查；不复述用户教程。
 

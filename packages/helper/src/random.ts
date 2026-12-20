@@ -148,20 +148,20 @@ export function randomInteger(length: number): number {
  * @throws {RangeError} 边界不是安全整数、`min > max` 或区间过大
  *
  * @example
- * randomInt(1, 10); // 1~10
- * randomInt(-5, 5); // -5~5
+ * randomIntegerWith(1, 10); // 1~10
+ * randomIntegerWith(-5, 5); // -5~5
  */
-export function randomInt(min: number, max: number): number {
+export function randomIntegerWith(min: number, max: number): number {
   if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) {
-    throw new RangeError("[helper] randomInt: min 与 max 必须是安全整数");
+    throw new RangeError("[helper] randomIntegerWith: min 与 max 必须是安全整数");
   }
   if (min > max) {
-    throw new RangeError("[helper] randomInt: min 不能大于 max");
+    throw new RangeError("[helper] randomIntegerWith: min 不能大于 max");
   }
 
   const size = max - min + 1;
   if (!Number.isSafeInteger(size) || size < 1) {
-    throw new RangeError("[helper] randomInt: 随机区间过大");
+    throw new RangeError("[helper] randomIntegerWith: 随机区间过大");
   }
   return min + createRandomSource().index(size);
 }
@@ -180,22 +180,22 @@ export function randomInt(min: number, max: number): number {
  * @throws {TypeError} `precision` 不是数字
  *
  * @example
- * randomFloat(0, 1); // 例如 0.42
- * randomFloat(1.5, 2.5, 0); // 2
+ * randomFloatWith(0, 1); // 例如 0.42
+ * randomFloatWith(1.5, 2.5, 0); // 2
  */
-export function randomFloat(min: number, max: number, precision = 2): number {
+export function randomFloatWith(min: number, max: number, precision = 2): number {
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
-    throw new RangeError("[helper] randomFloat: min 与 max 必须是有限数字");
+    throw new RangeError("[helper] randomFloatWith: min 与 max 必须是有限数字");
   }
   if (min > max) {
-    throw new RangeError("[helper] randomFloat: min 不能大于 max");
+    throw new RangeError("[helper] randomFloatWith: min 不能大于 max");
   }
   assertPrecision(precision);
 
   if (min === max) return min;
   const span = max - min;
   if (!Number.isFinite(span)) {
-    throw new RangeError("[helper] randomFloat: 随机区间过大");
+    throw new RangeError("[helper] randomFloatWith: 随机区间过大");
   }
 
   const value = min + createRandomSource().fraction() * span;

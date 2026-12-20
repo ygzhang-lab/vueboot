@@ -121,8 +121,10 @@ function cloneArrayBufferView(
   const buffer = cloneValue(input.buffer, seen) as ArrayBuffer;
   try {
     let view: ArrayBufferView;
-    if (typeof DataView !== "undefined" && input instanceof DataView) {
-      view = new DataView(buffer, input.byteOffset, input.byteLength);
+    // 用标签判断 DataView 以覆盖跨 realm 实例；DataView 没有 length 属性，需传 byteLength
+    if (Object.prototype.toString.call(input) === "[object DataView]") {
+      const dataView = input as unknown as DataView;
+      view = new DataView(buffer, dataView.byteOffset, dataView.byteLength);
     } else {
       const Ctor = (
         input as unknown as {
@@ -222,10 +224,16 @@ function cloneValue(input: unknown, seen: WeakMap<object, unknown>): unknown {
   Reflect.ownKeys(input).forEach((key) => {
     if (isArray && key === "length") return;
     if (!Object.prototype.hasOwnProperty.call(input, key)) return;
-    (result as Record<PropertyKey, unknown>)[key] = cloneValue(
-      (input as Record<PropertyKey, unknown>)[key],
-      seen,
-    );
+    // 用 defineProperty 写入数据属性：键名为 "__proto__" 时不会触发原型 setter
+    Object.defineProperty(result, key, {
+      value: cloneValue(
+        (input as Record<PropertyKey, unknown>)[key],
+        seen,
+      ),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   });
 
   // 空稀疏数组（如 new Array(5)）没有可枚举索引，需显式恢复 length

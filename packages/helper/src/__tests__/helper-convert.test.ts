@@ -92,10 +92,39 @@ describe("toBool", () => {
     expect(toBool("0", Symbol("list") as unknown as string[])).toBe(false);
   });
 
+  it("列表为已撤销 Proxy 或读取抛错的数组代理时按未命中回退", () => {
+    const revoked = Proxy.revocable(["no"], {});
+    revoked.revoke();
+    expect(
+      toBool("no", undefined, revoked.proxy as unknown as string[]),
+    ).toBe(false);
+    expect(
+      toBool("yes", revoked.proxy as unknown as string[]),
+    ).toBe(true);
+
+    const throwingList = new Proxy(["yes"], {
+      get(target, key, receiver) {
+        if (key === "some") throw new Error("some boom");
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(toBool("ok", throwingList as unknown as string[])).toBe(true);
+  });
+
+  it("value 为已撤销 Proxy 时按普通对象返回 true，不抛错", () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(() => toBool(revoked.proxy)).not.toThrow();
+    expect(toBool(revoked.proxy)).toBe(true);
+  });
+
   it("valueOf 返回原始值时继续递归转换", () => {
     expect(toBool({ valueOf: () => 0 })).toBe(false);
     expect(toBool({ valueOf: () => "false" })).toBe(false);
     expect(toBool({ valueOf: () => "yes" })).toBe(true);
+    // null / undefined 是原始值，按 toBool 自身规则返回 false
+    expect(toBool({ valueOf: () => null })).toBe(false);
+    expect(toBool({ valueOf: () => undefined })).toBe(false);
     // 返回对象（或自身）时不递归，按普通对象处理
     const self = { valueOf: () => self };
     expect(toBool(self)).toBe(true);

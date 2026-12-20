@@ -188,6 +188,20 @@ describe("maskSensitive", () => {
     expect(maskSensitive("张三")).toBe("张*");
     expect(maskSensitive("王小明")).toBe("王*明");
     expect(maskSensitive("欧阳娜娜")).toBe("欧**娜");
+    // 5~6 字保留首字符与末 2 字
+    expect(maskSensitive("欧阳娜娜啊")).toBe("欧**娜啊");
+    expect(maskSensitive("欧阳娜娜啊啊")).toBe("欧***啊啊");
+    // 7~10 字保留前 2 后 2
+    expect(maskSensitive("abcdefg")).toBe("ab***fg");
+    expect(maskSensitive("abcdefghij")).toBe("ab******ij");
     expect(maskSensitive("一二三四五六七八九十甲")).toBe("一二三****八九十甲");
+  });
+
+  it("邮箱域名过短时不按邮箱脱敏，退回姓名规则", () => {
+    expect(maskSensitive("a@b")).toBe("a*b");
+  });
+
+  it("8 位车牌号保留前 2 后 2", () => {
+    expect(maskSensitive("京A123456")).toBe("京A****56");
   });
 });

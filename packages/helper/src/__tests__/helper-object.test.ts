@@ -127,6 +127,17 @@ describe("deepClone", () => {
     expect(mapClone.get(1)).toBe(2);
   });
 
+  it("跨 realm 的 DataView 保留 byteOffset / byteLength 并转为当前 realm 实例", () => {
+    const view = runInNewContext(
+      "new DataView(new ArrayBuffer(8), 2, 4)",
+    ) as DataView;
+    const clone = deepClone(view);
+    expect(clone).toBeInstanceOf(DataView);
+    expect(clone.byteOffset).toBe(2);
+    expect(clone.byteLength).toBe(4);
+    expect(clone.buffer).not.toBe(view.buffer);
+  });
+
   it("无法内省的极端值按引用返回，不抛错", () => {
     const { proxy, revoke } = Proxy.revocable({ a: 1 }, {});
     revoke();
@@ -149,6 +160,60 @@ describe("deepClone", () => {
     });
     expect(() => deepClone(source)).not.toThrow();
     expect(deepClone(source)).toBe(source);
+  });
+
+  it("多个视图共享的 SharedArrayBuffer 同样克隆", () => {
+    const buffer = new SharedArrayBuffer(4);
+    new Uint8Array(buffer)[0] = 9;
+    const clone = deepClone(buffer);
+    expect(clone).not.toBe(buffer);
+    expect(new Uint8Array(clone)[0]).toBe(9);
+  });
+
+  it("自定义 TypedArray 子类无法重建时按引用返回", () => {
+    const view = new Uint8Array([1, 2]);
+    Object.defineProperty(view, "constructor", {
+      value: class BrokenView {
+        constructor() {
+          throw new Error("cannot rebuild");
+        }
+      },
+    });
+    expect(() => deepClone(view)).not.toThrow();
+    expect(deepClone(view)).toBe(view);
+  });
+
+  it("伪造 ArrayBuffer 标签且缺少 slice 时按引用返回", () => {
+    const fake = { [Symbol.toStringTag]: "ArrayBuffer" };
+    expect(deepClone(fake)).toBe(fake);
+  });
+
+  it("跳过 ownKeys 列出但并非自有属性的键", () => {
+    const proxy = new Proxy(
+      {},
+      {
+        ownKeys: () => ["ghost"],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(deepClone(proxy)).toEqual({});
+  });
+
+  it("自有 __proto__ 键复制为数据属性，不改变拷贝后的原型链", () => {
+    const source = JSON.parse('{"__proto__":{"polluted":true},"a":1}') as Record<
+      string,
+      unknown
+    >;
+    const clone = deepClone(source);
+    expect(Object.getPrototypeOf(clone)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(clone, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(clone, "__proto__")).toMatchObject({
+      writable: true,
+      enumerable: true,
+      configurable: true,
+      value: { polluted: true },
+    });
+    expect("polluted" in clone).toBe(false);
   });
 });
 
@@ -232,6 +297,35 @@ describe("deepMerge", () => {
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect("polluted" in result).toBe(false);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("读取 getter 抛错时保留已合并的前序键，跳过后续键", () => {
+    const source: Record<string, unknown> = { a: 1 };
+    Object.defineProperty(source, "boom", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    Object.defineProperty(source, "after", {
+      enumerable: true,
+      value: 3,
+    });
+    expect(deepMerge<Record<string, unknown>>(source, { b: 2 })).toEqual({
+      a: 1,
+      b: 2,
+    });
+  });
+
+  it("跳过 ownKeys 列出但并非自有属性的键", () => {
+    const proxy = new Proxy(
+      {},
+      {
+        ownKeys: () => ["ghost"],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(deepMerge<Record<string, unknown>>(proxy, { b: 2 })).toEqual({ b: 2 });
   });
 });
 

@@ -77,6 +77,16 @@ describe("debounce", () => {
 });
 
 describe("throttle", () => {
+  it("首次调用在时间戳为 0 时也立即执行", () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const run = throttle(fn, 100);
+
+    run("first");
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenLastCalledWith("first");
+  });
+
   it("首次立即执行，周期内合并为最后一次", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);
@@ -164,6 +174,23 @@ describe("throttle", () => {
     expect(() => throttle(null as unknown as () => void)).toThrow(
       "[helper] throttle: fn 必须是函数",
     );
+  });
+
+  it("保留调用时的 this 与参数", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const context = { base: 60 };
+    let received = 0;
+    const run = throttle(function (this: typeof context, value: number) {
+      received = this.base + value;
+    }, 100);
+
+    run.call(context, 2);
+    expect(received).toBe(62);
+
+    run.call(context, 3);
+    vi.advanceTimersByTime(100);
+    expect(received).toBe(63);
   });
 
   it("默认延迟 500ms，负数按 0 处理", () => {

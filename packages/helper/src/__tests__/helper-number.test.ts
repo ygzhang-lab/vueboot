@@ -18,10 +18,16 @@ describe("rangeClamp", () => {
     expect(rangeClamp(11, 0, 1)).toBe(1);
     expect(rangeClamp(1, 1, 1)).toBe(1);
     expect(Number.isNaN(rangeClamp(Number.NaN, 0, 1))).toBe(true);
+    expect(rangeClamp(Number.POSITIVE_INFINITY, 0, 10)).toBe(10);
+    expect(rangeClamp(Number.NEGATIVE_INFINITY, 0, 10)).toBe(0);
   });
 
-  it("min 大于 max 抛 RangeError", () => {
+  it("min 大于 max 或边界非有限（NaN / ±Infinity）抛 RangeError", () => {
     expect(() => rangeClamp(1, 2, 1)).toThrow(RangeError);
+    expect(() => rangeClamp(1, 0, Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() =>
+      rangeClamp(1, Number.NEGATIVE_INFINITY, 10),
+    ).toThrow(RangeError);
   });
 });
 
@@ -103,6 +109,7 @@ describe("inRange", () => {
     expect(inRange(4, 1, 3)).toBe(false);
     expect(inRange(0, 1, 3)).toBe(false);
     expect(inRange(Number.NaN, 0, 1)).toBe(false);
+    expect(() => inRange(1, 0, Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
 
   it("min 大于 max 抛 RangeError", () => {
@@ -289,10 +296,11 @@ describe("parseInteger", () => {
     expect(parseInteger("1A", 8 as unknown as Radix)).toBe(0);
   });
 
-  it("number 入参按 trunc 取整，非法值返回 0", () => {
+  it("number 入参按 trunc 取整，radix 被忽略，非法值返回 0", () => {
     expect(parseInteger(42)).toBe(42);
     expect(parseInteger(1.9)).toBe(1);
     expect(parseInteger(-1.9)).toBe(-1);
+    expect(parseInteger(42, 16)).toBe(42);
     expect(parseInteger(Number.NaN)).toBe(0);
     expect(parseInteger(Number.POSITIVE_INFINITY)).toBe(0);
     expect(parseInteger(null)).toBe(0);

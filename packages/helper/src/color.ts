@@ -235,7 +235,13 @@ export function rgbToOklch(
   fallback: Oklch = { l: 0, c: 0, h: 0 },
 ): Oklch {
   if (!isRGB(rgb)) {
-    return isOklch(fallback) ? { ...fallback } : { l: 0, c: 0, h: 0 };
+    if (!isOklch(fallback)) return { l: 0, c: 0, h: 0 };
+    try {
+      return { l: fallback.l, c: fallback.c, h: fallback.h };
+    } catch {
+      // 两次读取之间抛错的 getter / 已撤销的 Proxy
+      return { l: 0, c: 0, h: 0 };
+    }
   }
   const lab = rgbToOklab(rgb);
   const c = Math.sqrt(lab.a * lab.a + lab.b * lab.b);

@@ -219,6 +219,8 @@ describe("isChinaUSCC", () => {
   it("接受校验码正确的 18 位统一社会信用代码", () => {
     expect(isChinaUSCC("91350100M000100Y43")).toBe(true);
     expect(isChinaUSCC("9144030071526726XG")).toBe(true);
+    // 加权求和 MOD 31 余数为 0 时校验码为 "0"
+    expect(isChinaUSCC("C1350100M000100Y40")).toBe(true);
   });
 
   it("拒绝校验码、字符集或长度非法的代码", () => {

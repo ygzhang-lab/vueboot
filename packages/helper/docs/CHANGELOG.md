@@ -1,5 +1,7 @@
 # @vueboot/helper
 
+← [VueBoot](../../../README.md) · [@vueboot/helper 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
+
 ## 0.9.0
 
 No changes in this release.

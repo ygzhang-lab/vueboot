@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { randomFloat, randomInt, randomInteger, randomString } from "../index";
+import * as helper from "../index";
+import { randomFloatWith, randomIntegerWith, randomInteger, randomString } from "../index";
 
 const DEFAULT_CHARS =
   "abacdefghjklmnopqrstuvwxyzABCDEFGHJKLMNOPQRSTUVWXYZ0123456789";
@@ -37,6 +38,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("随机函数导出", () => {
+  it("导出新名称并移除旧名称 randomInt / randomFloat", () => {
+    expect(typeof helper.randomIntegerWith).toBe("function");
+    expect(typeof helper.randomFloatWith).toBe("function");
+    expect("randomInt" in helper).toBe(false);
+    expect("randomFloat" in helper).toBe(false);
+  });
+});
+
 describe("非法入参兜底", () => {
   it("长度 / 边界为 Symbol 或对象时抛 RangeError，而不是转换 TypeError", () => {
     expect(() => randomString(Symbol("n") as unknown as number)).toThrow(
@@ -46,10 +56,10 @@ describe("非法入参兜底", () => {
       RangeError,
     );
     expect(() =>
-      randomInt(Symbol("min") as unknown as number, 1),
+      randomIntegerWith(Symbol("min") as unknown as number, 1),
     ).toThrow(RangeError);
     expect(() =>
-      randomFloat(0, null as unknown as number),
+      randomFloatWith(0, null as unknown as number),
     ).toThrow(RangeError);
   });
 
@@ -201,10 +211,10 @@ describe("randomInteger", () => {
   });
 });
 
-describe("randomInt", () => {
+describe("randomIntegerWith", () => {
   it("结果落在闭区间内且为整数", () => {
     for (let index = 0; index < 100; index += 1) {
-      const value = randomInt(1, 10);
+      const value = randomIntegerWith(1, 10);
       expect(Number.isInteger(value)).toBe(true);
       expect(value).toBeGreaterThanOrEqual(1);
       expect(value).toBeLessThanOrEqual(10);
@@ -213,70 +223,73 @@ describe("randomInt", () => {
 
   it("支持负数与单点区间", () => {
     for (let index = 0; index < 50; index += 1) {
-      const value = randomInt(-5, -1);
+      const value = randomIntegerWith(-5, -1);
       expect(value).toBeGreaterThanOrEqual(-5);
       expect(value).toBeLessThanOrEqual(-1);
     }
-    expect(randomInt(3, 3)).toBe(3);
+    expect(randomIntegerWith(3, 3)).toBe(3);
   });
 
   it("按 crypto 返回值生成确定结果", () => {
     stubZeroCrypto();
-    expect(randomInt(5, 10)).toBe(5);
-    expect(randomInt(-5, 5)).toBe(-5);
-    expect(randomInt(0, 4294967296)).toBe(0); // 超过 2^32 的区间
+    expect(randomIntegerWith(5, 10)).toBe(5);
+    expect(randomIntegerWith(-5, 5)).toBe(-5);
+    expect(randomIntegerWith(0, 4294967296)).toBe(0); // 超过 2^32 的区间
   });
 
   it("可命中闭区间两端点", () => {
     const random = stubMathRandom();
     random.mockReturnValue(0);
-    expect(randomInt(1, 10)).toBe(1);
-    expect(randomInt(-5, -1)).toBe(-5);
+    expect(randomIntegerWith(1, 10)).toBe(1);
+    expect(randomIntegerWith(-5, -1)).toBe(-5);
 
     random.mockReturnValue(0.999999);
-    expect(randomInt(1, 10)).toBe(10);
-    expect(randomInt(-5, -1)).toBe(-1);
+    expect(randomIntegerWith(1, 10)).toBe(10);
+    expect(randomIntegerWith(-5, -1)).toBe(-1);
   });
 
   it("2^32 边界与超过 2^32 的区间均能命中两端", () => {
     stubCryptoSequence([0]);
-    expect(randomInt(0, 4294967295)).toBe(0);
+    expect(randomIntegerWith(0, 4294967295)).toBe(0);
     stubCryptoSequence([4294967295]);
-    expect(randomInt(0, 4294967295)).toBe(4294967295);
+    expect(randomIntegerWith(0, 4294967295)).toBe(4294967295);
 
     stubCryptoSequence([0, 0]);
-    expect(randomInt(0, 4294967296)).toBe(0);
+    expect(randomIntegerWith(0, 4294967296)).toBe(0);
     stubCryptoSequence([1, 0]);
-    expect(randomInt(0, 4294967296)).toBe(4294967296);
+    expect(randomIntegerWith(0, 4294967296)).toBe(4294967296);
   });
 
   it("拒绝采样会丢弃越界值并重新取数", () => {
     // size = 3，limit = 4294967295；首个值恰好越界，应丢弃后取第二个值
     stubCryptoSequence([4294967295, 1]);
-    expect(randomInt(0, 2)).toBe(1);
+    expect(randomIntegerWith(0, 2)).toBe(1);
   });
 
   it("允许跨调用返回相同结果", () => {
     stubCryptoSequence([0]);
-    expect(randomInt(5, 10)).toBe(5);
-    expect(randomInt(5, 10)).toBe(5);
+    expect(randomIntegerWith(5, 10)).toBe(5);
+    expect(randomIntegerWith(5, 10)).toBe(5);
   });
 
   it("拒绝非法边界与过大区间", () => {
-    expect(() => randomInt(10, 1)).toThrow(RangeError);
-    expect(() => randomInt(1.5, 3)).toThrow(RangeError);
-    expect(() => randomInt(Number.NaN, 3)).toThrow(RangeError);
-    expect(() => randomInt(Number.POSITIVE_INFINITY, 3)).toThrow(RangeError);
+    expect(() => randomIntegerWith(10, 1)).toThrow(RangeError);
+    expect(() => randomIntegerWith(10, 1)).toThrow(
+      "[helper] randomIntegerWith: min 不能大于 max",
+    );
+    expect(() => randomIntegerWith(1.5, 3)).toThrow(RangeError);
+    expect(() => randomIntegerWith(Number.NaN, 3)).toThrow(RangeError);
+    expect(() => randomIntegerWith(Number.POSITIVE_INFINITY, 3)).toThrow(RangeError);
     expect(() =>
-      randomInt(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+      randomIntegerWith(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
     ).toThrow(RangeError);
   });
 });
 
-describe("randomFloat", () => {
+describe("randomFloatWith", () => {
   it("结果落在闭区间内", () => {
     for (let index = 0; index < 100; index += 1) {
-      const value = randomFloat(0, 5);
+      const value = randomFloatWith(0, 5);
       expect(value).toBeGreaterThanOrEqual(0);
       expect(value).toBeLessThanOrEqual(5);
     }
@@ -284,56 +297,59 @@ describe("randomFloat", () => {
 
   it("按 crypto 返回值与 precision 舍入", () => {
     stubZeroCrypto();
-    expect(randomFloat(1, 2, 2)).toBe(1);
-    expect(randomFloat(1, 2, 0)).toBe(1);
+    expect(randomFloatWith(1, 2, 2)).toBe(1);
+    expect(randomFloatWith(1, 2, 0)).toBe(1);
   });
 
   it("crypto 不可用时退回 Math.random", () => {
     vi.stubGlobal("crypto", undefined);
     vi.spyOn(Math, "random").mockReturnValue(0.5);
 
-    expect(randomFloat(0, 10, 2)).toBe(5);
-    expect(randomFloat(-2, -1, 2)).toBe(-1.5);
+    expect(randomFloatWith(0, 10, 2)).toBe(5);
+    expect(randomFloatWith(-2, -1, 2)).toBe(-1.5);
   });
 
   it("单点区间直接返回该值", () => {
-    expect(randomFloat(1.25, 1.25)).toBe(1.25);
+    expect(randomFloatWith(1.25, 1.25)).toBe(1.25);
   });
 
   it("可命中闭区间两端点（上界由舍入到达）", () => {
     const random = stubMathRandom();
     random.mockReturnValue(0);
-    expect(randomFloat(0, 10)).toBe(0);
-    expect(randomFloat(-2, -1)).toBe(-2);
+    expect(randomFloatWith(0, 10)).toBe(0);
+    expect(randomFloatWith(-2, -1)).toBe(-2);
 
     random.mockReturnValue(0.999999);
-    expect(randomFloat(0, 10)).toBe(10);
-    expect(randomFloat(-2, -1)).toBe(-1);
+    expect(randomFloatWith(0, 10)).toBe(10);
+    expect(randomFloatWith(-2, -1)).toBe(-1);
   });
 
   it("precision 边界 0 与 100 可用", () => {
     stubCryptoSequence([0]);
-    expect(randomFloat(0, 1, 0)).toBe(0);
-    expect(randomFloat(0, 1, 100)).toBe(0);
+    expect(randomFloatWith(0, 1, 0)).toBe(0);
+    expect(randomFloatWith(0, 1, 100)).toBe(0);
   });
 
   it("允许跨调用返回相同结果，极小区间不越界", () => {
     stubCryptoSequence([0]);
-    expect(randomFloat(1, 2)).toBe(1);
-    expect(randomFloat(1, 2)).toBe(1);
-    expect(randomFloat(1, 1 + Number.EPSILON, 2)).toBe(1);
+    expect(randomFloatWith(1, 2)).toBe(1);
+    expect(randomFloatWith(1, 2)).toBe(1);
+    expect(randomFloatWith(1, 1 + Number.EPSILON, 2)).toBe(1);
   });
 
   it("拒绝非法边界、过大区间与非法精度", () => {
-    expect(() => randomFloat(2, 1)).toThrow(RangeError);
-    expect(() => randomFloat(Number.NaN, 1)).toThrow(RangeError);
-    expect(() => randomFloat(0, Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() => randomFloatWith(2, 1)).toThrow(RangeError);
+    expect(() => randomFloatWith(2, 1)).toThrow(
+      "[helper] randomFloatWith: min 不能大于 max",
+    );
+    expect(() => randomFloatWith(Number.NaN, 1)).toThrow(RangeError);
+    expect(() => randomFloatWith(0, Number.POSITIVE_INFINITY)).toThrow(RangeError);
     expect(() =>
-      randomFloat(-Number.MAX_VALUE, Number.MAX_VALUE),
+      randomFloatWith(-Number.MAX_VALUE, Number.MAX_VALUE),
     ).toThrow(RangeError);
-    expect(() => randomFloat(0, 1, 1.5)).toThrow(RangeError);
-    expect(() => randomFloat(0, 1, 101)).toThrow(RangeError);
-    expect(() => randomFloat(0, 1, "2" as unknown as number)).toThrow(TypeError);
+    expect(() => randomFloatWith(0, 1, 1.5)).toThrow(RangeError);
+    expect(() => randomFloatWith(0, 1, 101)).toThrow(RangeError);
+    expect(() => randomFloatWith(0, 1, "2" as unknown as number)).toThrow(TypeError);
   });
 
   it("大数值区间不会被安全整数钳制固定到边界", () => {
@@ -341,7 +357,7 @@ describe("randomFloat", () => {
     const max = 1e15 + 1000;
     const results = new Set<number>();
     for (let index = 0; index < 100; index += 1) {
-      const value = randomFloat(min, max, 2);
+      const value = randomFloatWith(min, max, 2);
       expect(value).toBeGreaterThanOrEqual(min);
       expect(value).toBeLessThanOrEqual(max);
       results.add(value);

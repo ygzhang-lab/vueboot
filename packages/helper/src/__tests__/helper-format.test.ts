@@ -129,6 +129,10 @@ describe("formatBytes", () => {
     const result = formatBytes(1e300);
     expect(result).toContain(" PB");
     expect(result).not.toContain(String(Number.MAX_SAFE_INTEGER));
+    // precision 很大时乘法溢出为 Infinity，回退到未缩放的原始值
+    const overflow = formatBytes(1e300, 100);
+    expect(overflow).toContain(" PB");
+    expect(overflow).not.toContain("Infinity");
   });
 });
 
@@ -165,5 +169,9 @@ describe("formatKW", () => {
     const result = formatKW(1e300);
     expect(result.endsWith("W")).toBe(true);
     expect(result).not.toContain(String(Number.MAX_SAFE_INTEGER));
+    // precision 很大时乘法溢出为 Infinity，回退到未缩放的原始值
+    const overflow = formatKW(1e300, 100);
+    expect(overflow.endsWith("W")).toBe(true);
+    expect(overflow).not.toContain("Infinity");
   });
 });

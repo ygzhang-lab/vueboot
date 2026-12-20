@@ -277,6 +277,9 @@ describe("adjustSaturation", () => {
     expect(adjustSaturation("#808080", -100)).toBe("#808080");
     expect(adjustSaturation("#ffffff", 100)).toBe("#ffffff");
     expect(adjustSaturation("#000000", 100)).toBe("#000000");
+    // 纯白 / 纯黑在 L 两端，降饱和仍保持原色
+    expect(adjustSaturation("#ffffff", -50)).toBe("#ffffff");
+    expect(adjustSaturation("#000000", -50)).toBe("#000000");
   });
 
   it("amount 为 0 / NaN 时保持原色", () => {
@@ -513,6 +516,65 @@ describe("入参类型兜底与 fallback", () => {
     expect(getDeltaE("nope", "#ffffff", 0)).toBe(0);
     expect(getDeltaE("nope", "#ffffff", 12.5)).toBe(12.5);
     expect(getDeltaE("nope", "#ffffff", NaN)).toBeNull();
+  });
+
+  it("对象 fallback 非法或字段读取抛错时回退默认值", () => {
+    expect(colorToRgb("nope", {} as unknown as RGB)).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+    });
+    expect(colorToHex("nope", {} as unknown as RGB)).toBe("#000000");
+    expect(oklchToRgb(null as unknown as Oklch, {} as unknown as RGB)).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+    });
+    expect(rgbToHex(null as unknown as RGB, {} as unknown as RGB)).toBe(
+      "#000000",
+    );
+
+    // isRGB 首次读取通过、规范化时第二次读取抛错
+    let reads = 0;
+    const flaky = Object.defineProperties(
+      {},
+      {
+        r: {
+          get() {
+            reads += 1;
+            if (reads > 1) throw new Error("r boom");
+            return 1;
+          },
+        },
+        g: { value: 2 },
+        b: { value: 3 },
+      },
+    ) as unknown as RGB;
+    expect(() => colorToRgb("nope", flaky)).not.toThrow();
+    expect(colorToRgb("nope", flaky)).toEqual({ r: 0, g: 0, b: 0 });
+
+    // isOklch 首次读取通过、复制 fallback 时再次读取抛错
+    let lReads = 0;
+    const flakyOklch = Object.defineProperties(
+      {},
+      {
+        l: {
+          get() {
+            lReads += 1;
+            if (lReads > 1) throw new Error("l boom");
+            return 0.5;
+          },
+        },
+        c: { value: 0.1 },
+        h: { value: 120 },
+      },
+    ) as unknown as Oklch;
+    expect(() => rgbToOklch(null as unknown as RGB, flakyOklch)).not.toThrow();
+    expect(rgbToOklch(null as unknown as RGB, flakyOklch)).toEqual({
+      l: 0,
+      c: 0,
+      h: 0,
+    });
   });
 });
 

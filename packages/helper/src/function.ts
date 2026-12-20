@@ -48,7 +48,8 @@ export function throttle<T extends (...args: any[]) => any>(
     throw new TypeError("[helper] throttle: fn 必须是函数");
   }
   const wait = normalizeDelay(delay, 500);
-  let start = 0;
+  // -Infinity 保证首次调用无论当前时间戳（含假定时器的 0）都走立即执行分支
+  let start = Number.NEGATIVE_INFINITY;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   return function (this: unknown, ...args: Parameters<T>): void {

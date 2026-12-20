@@ -2,6 +2,32 @@
 
 ← [VueBoot](../../../README.md) · [@vueboot/helper 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
 
+## 1.0.0
+
+> 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。
+
+### Major Changes
+
+- **随机函数改名**：`randomInt` 改名为 `randomIntegerWith`，`randomFloat` 改名为 `randomFloatWith`；签名、校验逻辑与随机行为不变，错误消息前缀同步改为 `[helper] randomIntegerWith:` / `[helper] randomFloatWith:`，不保留旧名称导出，迁移时请按新名称导入。
+- **数值断言收紧为有限数字 / 有限整数**：`assertNumber` / `assertToNumber` 拒绝 `NaN` / `±Infinity`（抛 `RangeError`）；`assertInteger` / `assertToInteger` 还要求 `Number.isInteger` 为 `true`（非数字抛 `TypeError`，非有限或非整数抛 `RangeError`，不要求安全整数范围）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界与 `assertPrecision` / `assertToPrecision` 的精度同样要求有限数字（`rangeClamp` / `inRange` 复用区间校验）。默认严格模式（`coerce: false`）下字符串数值抛 `TypeError`，需要接受字符串时显式传入 `coerce: true`。
+- **运行时错误文案统一改为英文**：全部 `[helper] <from>:` 前缀断言错误、随机函数错误与防抖 / 节流错误 message 改为英文（如 `must be a finite number`、`must be an integer`、`value must be in scope`、`min must not be greater than max`、`random range is too large`）；文档引用与测试断言同步更新。
+
+### Minor Changes
+
+- 新增 9 个断言返回包装函数：`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray`。内部复用对应断言的校验逻辑，失败时错误类型、消息与选项处理完全一致；成功后返回目标类型值（非数值断言返回原值 / 原引用，数值包装在 `coerce: true` 时返回转换后的数字）。
+- 新增整数断言 `assertInteger` / `assertToInteger` 与成员范围断言 `assertScope` / `assertToScope`：`assertScope` 校验 `val` 属于 `scope` 允许值数组，`scope` 仅接受有限数字或字符串；严格模式按原始类型与值匹配，`coerce: true` 时符合严格 JSON 数字文法且转换后有限的字符串先归一化为数字再比较，不在 `scope` 中抛 `RangeError`（`value must be in scope`）。
+- 新增导出类型 `NumberAssertOptions`（`extends AssertOptions { coerce?: boolean }`）：`coerce` 仅布尔 `true` 生效，允许把严格 JSON 数字字面量字符串（如 `"18"`、`"3.14"`、`"-1e3"`、`"1e3"`）转为数字；拒绝 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串、前后空白与 `01` 等非 JSON 文法；转换结果仍须有限（`"1e999"` 抛 `RangeError`）；`assertRangeNumber` / `assertToRangeNumber` 的 `min` / `max` 与 `assertPrecision` / `assertToPrecision` 的 `precision` 类型签名放宽为 `number | string`。
+
+### Patch Changes
+
+- 文档与测试整理：
+  - 重构 README 为 Vue 3 项目工作流（1 介绍 → 2 安装 → 3 使用：断言与验证 / 字符串 / 数字与格式化 / 随机 / 对象、函数、转换与文件 / 颜色 → 4 QA → 5 API 链接），新增 `docs/` 专题文档（`design.md`、`validation.md`、`string.md`、`number-format.md`、`random.md`、`object-function.md`、`color.md`），`API.md` 与 `CHANGELOG.md` 迁入 `docs/`（`package.json` 的 `files` 改为发布 `dist`、`docs`、`README.md`）。
+  - `docs/API.md` 补全函数与类型导出清单、签名 / 默认值 / 版本标注、错误形状、入参兜底与当前边界表及已知源码边界；重写 `AGENTS.md` 文档地图、文件职责、执行顺序、不变量、易错点与测试清单。
+  - 补强入参兜底与边界测试；11 个测试文件 / 313 条用例，覆盖率语句 99.36% / 分支 99.28% / 函数 100% / 行 100%。
+- 入参兜底与异常安全加固（不改变合法输入的默认行为）：
+  - 断言 `options` 改为安全读取（已撤销 Proxy / 抛错 getter 按未传字段处理）；`allowEmpty` 仅布尔 `false` 生效；`assertArray` / `assertRecordArray` 增加异常安全 `Array.isArray`、`length` 与元素读取兜底，`assertRecord` 捕获 `Object.keys` 抛错。
+  - `toBool` 的字符串列表解析捕获 `Array.isArray` 与 `.some` 抛错，`valueOf()` 返回 `null` 时按原始值递归为 `false`；`deepClone` 改用 `Object.defineProperty` 复制自有属性，修复自有 `__proto__` 键改变原型链的问题，`DataView` 改用标签判定并保留 `byteOffset` / `byteLength`（修复跨 realm 克隆边界）；`throttle` 将 `start` 初始化为 `-Infinity`，修复系统时间戳小于延迟时首次调用未立即执行的问题；`rgbToOklch` 复制 `fallback` 字段时捕获二次读取异常并回退黑色。
+
 ## 0.9.0
 
 No changes in this release.

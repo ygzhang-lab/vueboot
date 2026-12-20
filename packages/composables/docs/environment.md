@@ -69,7 +69,7 @@ const themeLabel = computed(() =>
 - `lightClass` 与 `darkClass` 相同时只维护一个 class（亮色时移除、暗色时添加），不会互相覆盖。
 - `.light` / `.dark` 始终由 `useColorMode` 维护，不受这两个配置影响。
 - **配置只在首次初始化时读取一次，之后固定**：首次初始化之后调用带 `options` 的 `setupEnvironment()` 会被忽略；仅在 dev 构建（`import.meta.env?.DEV === true`）下 `console.warn` 提示，生产构建静默、不抛错。当前实现中，只要传入的 `options` 为 truthy（含非对象 / 数组等非法值）就会告警；`null` / `undefined` / `""` / `0` / `false` 不告警。
-- 选项形状容错（本次补丁加固）：`null` / 非对象 / 数组 / revoked Proxy 按缺省配置；单个字段 getter 抛错只丢弃该字段，其余字段继续生效。
+- 选项形状容错（`1.0.0` 加固）：`null` / 非对象 / 数组 / revoked Proxy 按缺省配置；单个字段 getter 抛错只丢弃该字段，其余字段继续生效。
 
 ### 2.2 EnvironmentState 字段
 
@@ -168,7 +168,7 @@ resolveOrientation({ screenType: "landscape-primary", width: 390, height: 844 })
 - `screen.orientation.type` 支持 `portrait-primary` / `portrait-secondary` / `portrait` 与 `landscape-primary` / `landscape-secondary` / `landscape`；其他值忽略。
 - `window.orientation` 只接受有限数字：`Math.abs(value) === 90 || 270` 为横屏，其余（含 `180`）为竖屏；非数字 / `NaN` / `Infinity` 忽略。
 - `width` / `height` 只接受有限正数；`0`、负数、非数字、`NaN` / `Infinity` 均视为 viewport 不可用。
-- 入参兜底（0.5.0 / 0.6.1 / 本次补丁）：`null` / 非对象 / 数组 / 单字段 getter 抛错按字段不可用处理，不抛原生 `TypeError`；签名允许省略尺寸并直接传 `null`。
+- 入参兜底（0.5.0 / 0.6.1 / `1.0.0`）：`null` / 非对象 / 数组 / 单字段 getter 抛错按字段不可用处理，不抛原生 `TypeError`；签名允许省略尺寸并直接传 `null`。
 
 ### 4.2 视口尺寸来源
 
@@ -176,7 +176,7 @@ resolveOrientation({ screenType: "landscape-primary", width: 390, height: 844 })
 - **不使用 `screen.width/height` 物理尺寸**：两者单位与语义不同，混用会把方向判错。
 - `0` 是合法状态（预渲染、隐藏容器、`display: none`、首帧、SSR），此时方向可回退 orientation API，不会臆造尺寸。
 - 首次初始化时会补读一次视口（`rt.refreshViewport()`），修正预渲染 / 隐藏容器 / 首帧读到的旧值，不需要等下一次 `resize`。
-- `document.documentElement` 或 `innerWidth` / `innerHeight` getter 抛错时按不可用处理（本次补丁），不中断初始化。
+- `document.documentElement` 或 `innerWidth` / `innerHeight` getter 抛错时按不可用处理（`1.0.0`），不中断初始化。
 
 ### 4.3 DOM 副作用
 

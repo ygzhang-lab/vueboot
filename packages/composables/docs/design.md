@@ -66,7 +66,7 @@
 - `useColorMode` 的 `document.querySelector("html")` 与随后的 `classList` 是**唯一故意向上抛错**的路径（受限 WebView 场景由 `useEnvironment` 捕获并回滚初始化），不得包 `try/catch`；storage、`getComputedStyle`、禁过渡 `<style>` 注入 / 摘除、合成 `StorageEvent` 的异常一律吞掉。
 - 禁用过渡的临时 `<style>` 必须用 `try/finally` 摘除，`getComputedStyle` 或 `classList` 抛错时也不能残留。
 - 视口尺寸读取、方向 API、`visualViewport`、`documentElement`、`requestAnimationFrame` 的读取异常均按不可用处理：抛错 / 非有限数字 / 非正数（视口）归一为 `0` 或跳过，`screen.orientation.angle` 非有限数按 `0`，不会中断初始化（rAF 在首次合帧时探测并缓存）。
-- `usePreferredDark` 无 `window` / `document` / `matchMedia` 缺失 / `matchMedia()` 调用抛错 / `window.matchMedia` 与 `mql.matches` / `addEventListener` / `addListener` 属性读取抛错 / 非法 query 时恒为 `false`（属性读取本次补丁用 `safeRead` 守卫）；老 Safari 只有 `addListener` 时同样按 scope 守卫注册与摘除。
+- `usePreferredDark` 无 `window` / `document` / `matchMedia` 缺失 / `matchMedia()` 调用抛错 / `window.matchMedia` 与 `mql.matches` / `addEventListener` / `addListener` 属性读取抛错 / 非法 query 时恒为 `false`（属性读取 `1.0.0` 用 `safeRead` 守卫）；老 Safari 只有 `addListener` 时同样按 scope 守卫注册与摘除。
 
 ### 主题持久化与 `<html>` 同步
 
@@ -186,6 +186,6 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
 
 ## 版本与发布说明
 
-- 五个 `@vueboot/*` 包通过 Changesets `fixed` 保持同一版本号；当前已发布版本为 `0.9.0`。
-- API 文档中每个接口 / 选项 / 行为变更都标注引入版本；本分支为 **patch 级别**文档与测试整理，附带非破坏性入参兜底加固，统一标注为「本次补丁」（见 `.changeset/composables-docs-tests-hardening.md`），不改变公开 API 签名与默认行为。
+- 五个 `@vueboot/*` 包通过 Changesets `fixed` 保持同一版本号；当前已发布版本为 `1.0.0`。
+- API 文档中每个接口 / 选项 / 行为变更都标注引入版本；`1.0.0` 为文档与测试整理、非破坏性入参兜底加固与运行时文案英文化，统一标注为 `1.0.0`，不改变公开 API 签名与默认行为。
 - 版本变更记录维护在 [docs/CHANGELOG.md](./CHANGELOG.md)。

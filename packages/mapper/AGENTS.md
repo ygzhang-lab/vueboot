@@ -21,8 +21,8 @@
 - 用户可见用法或示例变化 → 同步 `README.md`（必要时 `docs/*.md`）；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
 - 版本变更记录维护在 `docs/CHANGELOG.md`。Changesets 发布 PR 可能在包根重新生成标准 `CHANGELOG.md`，发布前需将其合并回 `docs/CHANGELOG.md` 并保持仅 `docs/` 一份。
-- 文档中提到的版本号必须与已发布状态一致：当前包版本 `0.9.0` 已发布，不得把 `0.9.0` 标成未发布；`int()` / `Mapper.int()` 原计划 `0.9.0` 移除但实际仍保留，文档必须如实说明。
-- 本次分支为 **patch 级别**文档与测试整理（见 `.changeset/mapper-docs-tests-hardening.md`），不改公开 API 签名与默认行为；新增的形状异常兜底在 `docs/API.md` 中统一标注为「本次补丁」。
+- 文档中提到的版本号必须与已发布状态一致：当前包版本 `1.0.0` 已发布，不得把 `1.0.0` 标成未发布；`int()` / `Mapper.int()` 原计划 `0.9.0` 移除但实际在 `1.0.0` 仍保留，文档必须如实说明。
+- `1.0.0` 为文档与测试整理、形状异常兜底加固与运行时文案英文化（`MapperError.issues[].kind` 改为 `field missing` / `type mismatch`，错误 message 改为英文），不改公开 API 签名；新增的形状异常兜底在 `docs/API.md` 中统一标注为 `1.0.0`。
 
 ## 文件职责
 
@@ -105,7 +105,7 @@
     基础类型注入 `normalize*Default`，`oneOf` 注入白名单断言，`raw` 不注入。
     `.map()` 改变输出域时必须清除归一化器。
   - `FieldCore` / `FieldConfig` / `createField` 的扩展只能是可选参数，保持既有调用兼容。
-  - **形状异常安全**（本次补丁新增；抛错 getter 的 options 归一自 `0.6.1`）：`isArrayValue` 用 `try/catch` 包住 `Array.isArray`（revoked Proxy 按非数组）；`isPlainRecord`
+  - **形状异常安全**（`1.0.0` 新增；抛错 getter 的 options 归一自 `0.6.1`）：`isArrayValue` 用 `try/catch` 包住 `Array.isArray`（revoked Proxy 按非数组）；`isPlainRecord`
     捕获 `Object.getPrototypeOf` 抛错（按非普通对象）；`resolvePath` 捕获 `hasOwnProperty` / 属性读取抛错（按不可达）；
     `assertFieldMap` 捕获 `Object.keys` / 字段读取抛错并抛文档化 `TypeError`；`isField` 捕获 `instanceof FieldImpl` 在 revoked Proxy / `getPrototypeOf` trap 抛错时的异常并按非字段描述符处理（调用方抛文档化 `TypeError`）；
     `MapperError` 对 issues 非数组 / 条目属性读取抛错归一为空列表 / 空串。
@@ -171,7 +171,7 @@
   统一取整。`roundMode` 同时作用于解析值与兜底值，`map` 在取整之后执行；字符串小数在
   `coerce` 开启后同样先转数字再取整。结果不做安全整数范围钳制，`-0` 归一为 `0`。
   `int()` / `Mapper.int()` 是**废弃别名**（行为完全一致）；原计划在 `0.9.0` 移除但为避免
-  破坏性变更仍保留在 `0.9.0`，文档统一表述为“后续版本移除”；修改 `integer` 契约时必须同步别名与测试，
+  破坏性变更仍保留在 `1.0.0`，文档统一表述为“后续版本移除”；修改 `integer` 契约时必须同步别名与测试，
   且不得再新增对 `int` 的依赖。
 - 浮点精度：`precision` / `roundMode` 只作用于 `.float()` 与 `Mapper.float()`，
   由 `internal.ts` 的 `resolveFloatRounding` 统一校验、`roundToPrecision` 统一舍入；

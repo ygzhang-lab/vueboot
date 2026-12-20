@@ -344,7 +344,7 @@ export function assertNumber(
 }
 
 /**
- * 断言值是有限整数（`Number.isInteger` 为 `true`，自 `0.10.0` 新增）。
+ * 断言值是有限整数（`Number.isInteger` 为 `true`，自 `1.0.0` 新增）。
  *
  * 默认严格模式：非 `number` 抛 `TypeError`（`must be an integer`），`NaN` / `±Infinity`
  * 抛 `RangeError`（`must be a finite number`），带小数的数字抛 `RangeError`（`must be an integer`）。
@@ -407,7 +407,7 @@ export function assertPrecision(
 }
 
 /**
- * 断言 `val` 属于 `scope` 允许值数组（自 `0.10.0` 新增）。
+ * 断言 `val` 属于 `scope` 允许值数组（自 `1.0.0` 新增）。
  *
  * 严格模式（默认 `coerce: false`）：`val` 与 `scope` 成员必须是有限数字或字符串，
  * 按原始类型与值比较（`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`）。
@@ -517,7 +517,7 @@ export function assertRecordArray<T = Record<string, unknown>>(
 }
 
 /**
- * 断言值必须是字符串并返回该字符串（自 `0.10.0` 新增）。
+ * 断言值必须是字符串并返回该字符串（自 `1.0.0` 新增）。
  *
  * 等价于调用 `assertString(val, options)` 后返回 `val`；断言失败按
  * `assertString` 的约定抛出 `TypeError` / `RangeError`。
@@ -541,7 +541,7 @@ export function assertToString(
 }
 
 /**
- * 断言值是有限 `number`（或 `coerce: true` 时的严格 JSON 数字字符串）并返回数字（自 `0.10.0` 新增）。
+ * 断言值是有限 `number`（或 `coerce: true` 时的严格 JSON 数字字符串）并返回数字（自 `1.0.0` 新增）。
  *
  * 严格模式拒绝非 `number` 与 `NaN` / `±Infinity`；`coerce: true` 时把 JSON 数字
  * 字符串转为数字后返回，转换结果同样必须是有限数字。需要使用原值时请直接用
@@ -567,7 +567,7 @@ export function assertToNumber(
 }
 
 /**
- * 断言值是有限整数并返回该整数（自 `0.10.0` 新增）。
+ * 断言值是有限整数并返回该整数（自 `1.0.0` 新增）。
  *
  * 校验规则与错误消息同 `assertInteger`：非数字 / 非法 JSON 数字字符串抛 `TypeError`
  * （`must be an integer`），非有限值抛 `RangeError`（`must be a finite number`），非整数抛 `RangeError`
@@ -592,7 +592,7 @@ export function assertToInteger(
 }
 
 /**
- * 断言 `value` 是有限数字且落在 `[min, max]` 闭区间内，并返回该数字（自 `0.10.0` 新增）。
+ * 断言 `value` 是有限数字且落在 `[min, max]` 闭区间内，并返回该数字（自 `1.0.0` 新增）。
  *
  * 依次校验：`min` / `max` 必须是有限数字（或 `coerce: true` 时的严格 JSON 数字字符串）、
  * `min <= max`；`value` 必须是有限数字（或 `coerce: true` 时的严格 JSON 数字字符串）；
@@ -631,7 +631,7 @@ export function assertToRangeNumber(
 }
 
 /**
- * 断言精度是 `0..100` 的整数并返回该精度（自 `0.10.0` 新增）。
+ * 断言精度是 `0..100` 的整数并返回该精度（自 `1.0.0` 新增）。
  *
  * 类型 / 格式不符抛 `TypeError`；不是整数、超出范围或非有限值抛 `RangeError`。
  * `coerce: true` 时接受严格 JSON 数字字符串并返回转换后的数字。
@@ -655,7 +655,7 @@ export function assertToPrecision(
 }
 
 /**
- * 断言 `val` 属于 `scope` 允许值数组并返回该值（自 `0.10.0` 新增）。
+ * 断言 `val` 属于 `scope` 允许值数组并返回该值（自 `1.0.0` 新增）。
  *
  * 校验规则与错误消息同 `assertScope`：严格模式返回原值（数字或字符串），
  * `coerce: true` 时返回归一化后的值（有限 JSON 数字字符串转为 `number`）。
@@ -691,7 +691,7 @@ export function assertToScope(
 }
 
 /**
- * 断言值是数组并返回该数组（自 `0.10.0` 新增）。
+ * 断言值是数组并返回该数组（自 `1.0.0` 新增）。
  *
  * 等价于调用 `assertArray(val, options)` 后返回 `val`。
  *
@@ -714,7 +714,7 @@ export function assertToArray(
 }
 
 /**
- * 断言值是普通对象并返回该对象（自 `0.10.0` 新增）。
+ * 断言值是普通对象并返回该对象（自 `1.0.0` 新增）。
  *
  * 等价于调用 `assertRecord<T>(val, options)` 后返回 `val`；泛型 `T` 只影响
  * 返回值的类型，运行时不校验 `T` 的具体字段。
@@ -738,7 +738,7 @@ export function assertToRecord<T = Record<string, unknown>>(
 }
 
 /**
- * 断言值是普通对象数组并返回该数组（自 `0.10.0` 新增）。
+ * 断言值是普通对象数组并返回该数组（自 `1.0.0` 新增）。
  *
  * 等价于调用 `assertRecordArray<T>(val, options)` 后返回 `val`；`allowEmpty`
  * 只约束数组本身，元素错误用 `from[index]` 定位。

@@ -73,7 +73,7 @@
 
 - 非法输入要么回退文档化兜底值，要么抛文档化 `TypeError` / `RangeError` / `Error` / `MapperError`；
 - `null` / 原始值 options 按省略处理；**数组不是 options**，`optionObject` 抛 `TypeError`；选项浅拷贝到无原型副本并跳过危险键；
-- 形状异常（Proxy / 抛错 getter / revoked Proxy）在选项读取、字段表校验、路径取值、字段描述符判定（`isField`）与 `MapperError` issues 归一化时均做了异常安全处理：按非法值 / 不可达 / 空串字段处理，不把原生异常透给调用方（其中 revoked Proxy 的异常安全兜底为本次补丁新增；抛错 getter options 自 `0.6.1` 起）；
+- 形状异常（Proxy / 抛错 getter / revoked Proxy）在选项读取、字段表校验、路径取值、字段描述符判定（`isField`）与 `MapperError` issues 归一化时均做了异常安全处理：按非法值 / 不可达 / 空串字段处理，不把原生异常透给调用方（其中 revoked Proxy 的异常安全兜底为 `1.0.0` 新增；抛错 getter options 自 `0.6.1` 起）；
 - 类型签名暂未放宽到 `null` options、非负整数路径段与 `MapperError` 脏入参（运行时支持），属于已文档化的当前边界，留待后续 minor 统一处理。
 
 ## 约束

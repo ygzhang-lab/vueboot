@@ -4,36 +4,66 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 结构
 
-| 包                     | 目录                   | 依赖  | 文档                                                                                                                     |
-| ---------------------- | ---------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
-| `@vueboot/http`        | `packages/http`        | axios | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
-| `@vueboot/event`       | `packages/event`       | vue   | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md)             |
-| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
-| `@vueboot/mapper`      | `packages/mapper`      | 无    | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md)            |
-| `@vueboot/helper`      | `packages/helper`      | 无    | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md)            |
+当前五个包均为 `1.0.0`（Changesets `fixed` 锁步版本），本次发布说明见根 [CHANGELOG.md](./CHANGELOG.md)。
 
-每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`。
+| 包                     | 目录                   | peer 依赖  | 子路径入口 | 测试（文件 / 用例） | 文档 |
+| ---------------------- | ---------------------- | ---------- | ---------- | ------------------- | ---- |
+| `@vueboot/http`        | `packages/http`        | axios      | 无         | 9 / 415             | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md) |
+| `@vueboot/event`       | `packages/event`       | vue        | `./core`   | 4 / 139             | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | `./user-agent`、`./orientation`、`./environment`、`./use-user-agent`、`./use-http` | 34 / 440 | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper`      | `packages/mapper`      | 无         | 无         | 7 / 208             | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
+| `@vueboot/helper`      | `packages/helper`      | 无         | 无         | 11 / 313            | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md) |
+
+合计 65 个测试文件 / 1515 条用例。每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`；
+包根只保留 `README.md` 与 `AGENTS.md`，其余文档统一在 `packages/<name>/docs/`（均随 npm 产物发布）：
+
+- `packages/http/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`client.md`、`session.md`、`events.md`、`cross-tab.md`
+- `packages/event/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`events.md`、`lifecycle.md`、`isolation.md`
+- `packages/composables/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`environment.md`、`user-agent.md`、`http.md`、`utilities.md`
+- `packages/mapper/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`query.md`、`schema.md`、`conversions.md`
+- `packages/helper/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`validation.md`、`string.md`、`number-format.md`、`random.md`、`object-function.md`、`color.md`
+
+## 当前版本与发布状态
+
+- 五个包 `package.json` 版本已统一为 `1.0.0`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.0.0` 条目已整理完成；
+  `.changeset/` 中的待消费 changeset 已合并并清理（仅保留 `config.json` 与 `README.md`）。
+- 推送 `main` 后 Release workflow 在无 changeset 时会直接按 `package.json` 当前版本执行 `scripts/publish.mjs` 发布并创建 tag / GitHub Release；
+  推送前务必确认测试、类型检查、构建与文档校验全部通过。
+- `1.x` 为维护版本：公开接口与函数签名已冻结，仅做维护和迭代优化（向后兼容的 `patch` / `minor`）；
+  禁止在 `1.x` 内删除 / 改名公共导出、新增公开接口或改变函数签名、收紧已接受入参或改变默认行为，破坏性变更必须留待 `2.0.0` 并同步根 `CHANGELOG.md`。
+- `1.0.0` 的破坏性变更：五包运行时错误与开发期告警文案英文、`mapper` 的 `MapperError.issues[].kind` 英文（`field missing` / `type mismatch`）、
+  `helper` 数值断言收紧（有限数字 / `coerce` 默认关闭）与 `randomInt` / `randomFloat` 改名（不保留旧名）。
 
 ## 文档分层
 
 每个包三份文档，职责不同，不要互相搬运内容：
 
 - 写文档或修改文档必须同步 `src` 源代码，表述用词统一准确无歧义，反之亦然。
-- 根 `README.md`：项目总览 —— 包一览、安装、快速上手、子包介绍、设计原则；不写单个包的接口细节。
-- `packages/<pkg>/README.md`：用户文档（给人看）—— 这个包解决什么问题、安装、快速开始示例、使用场景
-  FAQ、边界提醒。顶部必须回链 `[VueBoot](../../README.md)`，并链到同包 `[API](./API.md)`。
-  复杂技术特性的内部实现不写在这里：一句话说明 + 链接到 `API.md`。
-- `packages/<pkg>/API.md`：接口文档 —— 完整选项表、函数签名、返回值、事件、执行顺序、错误形状、
-  边界条件, API 文档中全部接口标明版本号（哪一个版本新增或变更或弃用）。顶部回链 `../../README.md` 与 `./README.md`。必须随 npm 产物发布，
-  即该包 `package.json` 的 `files` 必须包含 `API.md`（已迁移的 `@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` / `@vueboot/helper` 文档统一放在 `packages/<pkg>/docs/` 下，包含 `API.md` 与 `CHANGELOG.md`，由 `files` 中的 `docs` 发布）。
-- `packages/<pkg>/AGENTS.md`：智能体 / 协作者文档 —— 不变量、装配与执行顺序、易错点、测试方式、
-  发布检查；不复述用户教程。
+- 根 `README.md`：项目总览 —— 包一览、安装、快速上手、子包介绍、示例项目、设计原则、覆盖率汇总、版本与发布；
+  不写单个包的接口细节。
+- 根 `CHANGELOG.md`：面向使用者的版本发布说明与统一迁移指引（总览、破坏性变更、各包亮点、兼容性与验证）；
+  单个包的详细逐条记录仍在各包 `docs/CHANGELOG.md`，不要把包内细节全部搬进根文件。
+- `packages/<pkg>/README.md`：用户文档（给人看）—— 这个包解决什么问题、安装、按 Vue 3 项目工作流组织的
+  使用示例、FAQ、边界提醒与覆盖率。顶部必须回链 `[VueBoot](../../README.md)`，并链到同包
+  `[API](./docs/API.md)` 与各专题文档。复杂技术特性的内部实现不写在这里：一句话说明 + 链接到 `docs/API.md`。
+- `packages/<pkg>/docs/API.md`：接口文档 —— 入口元数据、完整导出、选项表、函数签名、返回值、事件、
+  执行顺序、错误形状、入参兜底与边界条件，全部接口标明版本号（哪一个版本新增 / 变更 / 弃用）。
+  顶部回链 `../../../README.md` 与 `../README.md`。必须随 npm 产物发布，即该包 `package.json` 的
+  `files` 包含 `dist`、`docs`、`README.md`，`docs/` 内同时包含 `API.md`、`CHANGELOG.md`、`design.md`
+  与各主题专题文档。
+- `packages/<pkg>/AGENTS.md`：智能体 / 协作者文档 —— 文档地图、不变量、装配与执行顺序、易错点、
+  测试方式、改动检查清单；不复述用户教程。
+- `packages/<pkg>/docs/*.md`：专题文档（设计说明与各功能域），面向使用者 / 协作者，顶部回链
+  `../../../README.md` 与 `../README.md`，专题之间用 `./<name>.md` 互链。
 
 同步规则：
 
-- 新增 / 修改公共导出、选项、事件、拦截器顺序 → 更新同包 `API.md`；
-- 用户可见用法变化（新增常用场景、行为变化）→ 同时更新 `README.md` 的快速开始 / FAQ；
-- 仅内部实现变化 → 只更新 `AGENTS.md`。
+- 新增 / 修改公共导出、选项、事件、拦截器顺序、运行时错误 / 告警文案 → 更新同包 `docs/API.md`；
+- 用户可见用法变化（新增常用场景、行为变化）→ 更新同包 `README.md` 的快速开始 / FAQ（必要时同步对应专题文档）；
+- 仅内部实现变化 → 只更新同包 `AGENTS.md`；
+- 版本变更记录维护在 `docs/CHANGELOG.md`；Changesets 版本 PR 若在包根生成 `CHANGELOG.md`，发布前需合并回
+  `docs/CHANGELOG.md` 并保持仅 `docs/` 一份；
+- 包根不得出现 `API.md` / `CHANGELOG.md` 或新增专题文档。
 
 FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦截器」「刷新实例可以自定义吗」）
 写成 README 的 FAQ 条目，附可运行示例，细节指向 `API.md`。
@@ -60,6 +90,21 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
    禁止因未校验而出现读取 `null` 属性、`Number(Symbol)` 之类的意外 `TypeError`，
    也不得让 `NaN` / `undefined` 等污染值静默流出。新增导出函数必须同时提供兜底路径的测试。
 
+## 文案语言约定
+
+- 代码注释、测试 `describe` / `it` 标题、文档正文与 README 使用简体中文。
+- **运行时文本统一英文**：抛出的 `Error` / `TypeError` / `RangeError` / `MapperError` 的 `message`、
+  `MapperError.issues` 的固定 `kind` 取值（`field missing` / `type mismatch` 等）与原因说明、
+  开发期告警（`console.warn` / `warnDev` / `Console.warn` 覆盖逻辑）一律使用英文，
+  不随文档语言变化；文档中引用这些原文时保留英文（例如 `` `Cross-origin absolute URL did not receive auth headers` ``）。
+- 错误 `message` 保持各包既有前缀格式：`[createHttp]` / `[session]` / `[response-unwrap]` / `[http]`（http）、
+  `[EventManager]` / `[@vueboot/event]`（event）、`[@vueboot/composables]`（composables）、
+  `[mapper]`（mapper）、`[helper] <from>:`（helper）；同一条错误消息只在一处定义，不在调用点重复拼接。
+- 中文只用于文档说明、代码注释、测试描述与业务夹具数据（如模拟后端返回的中文业务文案）；
+  测试中断言运行时错误 / 告警文本必须匹配英文原文。
+- 改动运行时文案时，必须同步 `__tests__` 断言、`docs/API.md`、`docs/*.md`、`README.md`、`AGENTS.md`
+  中引用的原文，并检查文档中不再残留旧中文提示文本。
+
 ## 入参兜底与契约约定
 
 本节是多次加固沉淀的通用规则，新增 / 修改公共导出时逐条对照：
@@ -70,7 +115,8 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 2. **错误契约**：非法输入要么回落到文档化的兜底值，要么抛包内既定的业务错误
    （`TypeError` / `RangeError` / `MapperError`）。不得把原生属性读取异常、`Object.assign`
    空值异常等透给调用方。每个包的错误策略以该包 `AGENTS.md` 为准
-   （例如 `@vueboot/event` 约定静默兜底，不得改为抛错）。
+   （例如 `@vueboot/event` 约定静默兜底，不得改为抛错）。错误 `message` 与开发期告警
+   按「文案语言约定」使用英文，测试断言与文档引用同步原文。
 3. **类型签名与运行时一致**：新增 / 本次加固的入口，以及文档明确声明接受 `null` 的入口，
    类型签名必须同步放宽（`input?: T | null`、`Partial<T>`），不得要求调用方 `as` 强转。
    尚未对齐的既有入口应在对应 API 中如实标注当前签名，留待后续 minor 统一处理。
@@ -106,6 +152,21 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
   这些单例没有公共 reset 入口，`--no-isolate` **不是受支持的验收模式**；CI 与本地验收
   一律使用默认的逐文件隔离。测试仍应在 `finally` / `afterAll` 尽量还原主题、DOM stub
   与可写的全局状态，减少同文件内的污染。
+- 异常断言规范：期望拒绝用 `await expect(promise).rejects...` 或各包 `rejectionOf` 辅助；
+  断言抛错用 `expect(() => ...).toThrow(...)`；禁止空 `catch` / 忽略 `.catch` / 用 `try/catch`
+  吞测试异常（`try/finally` 仅用于还原 stub / 作用域）；断言运行时错误文本使用英文原文。
+- 当前基线（`pnpm test:coverage` 实测，65 个测试文件 / 1515 条用例）：
+
+| 包 | 语句 | 分支 | 函数 | 行 | 阈值要求 |
+| --- | --- | --- | --- | --- | --- |
+| `@vueboot/composables` | 98.39% | 98.20% | 99.09% | 98.82% | 全局阈值 |
+| `@vueboot/mapper` | 99.52% | 98.66% | 99.12% | 99.73% | 全局阈值 |
+| `@vueboot/event` | 100% | 100% | 100% | 100% | 全局阈值 |
+| `@vueboot/helper` | 99.36% | 99.28% | 100% | 100% | 全局阈值 |
+| `@vueboot/http` | 98.26% | 95.37% | 98.72% | 99.29% | 全局阈值 |
+| **全部** | **98.85%** | **97.3%** | **99.31%** | **99.45%** | 语句 94 / 分支 90 / 函数 93 / 行 95 |
+
+覆盖率变化后按「版本 / 发布」清单同步本表、根 `README.md` 与各包 `README.md`。
 
 ```bash
 pnpm typecheck
@@ -119,9 +180,10 @@ pnpm build
 - Changesets `fixed`：五包共用版本号，任一条 changeset 会把五包一起升到同一版本。
 - 每次发布前按下述三份清单执行：
   - **A 版本与文档**：确认本次更新是 `minor` 还是 `patch` 并更新 `.changeset`；
-    同步五个包的版本号（`pnpm version-packages`）；对照代码变更整理根 `README.md`
-    与各包 `README.md` / `API.md` / `AGENTS.md`；运行 `pnpm test:coverage`，
-    用最新输出更新根 `README.md` 的覆盖率汇总数据，和全部子包 `README.md` 的覆盖率数据。
+    同步五个包的版本号（`pnpm version-packages`）；对照代码变更整理根 `README.md`、根 `AGENTS.md`、根 `CHANGELOG.md`
+    与各包 `README.md` / `docs/API.md` / `AGENTS.md` / 专题文档；把 Changesets 生成的
+    `CHANGELOG.md` 合并回各包 `docs/CHANGELOG.md` 并清理包根；运行 `pnpm test:coverage`，
+    用最新输出更新根 `README.md` 与根 `AGENTS.md` 的覆盖率汇总数据，和全部子包 `README.md` 的覆盖率数据。
   - **B 提交与推送**：检查文件结构与 `git status`，确保临时交接文档、临时测试文件
     不在提交清单；用本次发布版本号作为提交标签（如 `v0.4.1`）；推送到远程仓库（含标签）。
   - **C 分支合并**：若当前工作分支或推送分支不是主分支（`main`），完成后必须主动告知

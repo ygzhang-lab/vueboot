@@ -249,7 +249,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
 `parseUserAgent(input?)` 不读运行时环境，同一份输入永远得到同一份结果：
 
 - 输入字段（白名单，逐字段拷贝）：`userAgent`、`maxTouchPoints`、`touch`、`hasIOSStandalone`、`screenShortSide`、`hasWeixinBridge`、`clientHints`。
-- 入参兜底（0.5.0 / 0.6.1 / 本次补丁）：
+- 入参兜底（0.5.0 / 0.6.1 / `1.0.0`）：
   - `null` / `undefined` / 省略 / 非对象 / 数组返回空快照；
   - `userAgent` 非字符串按空 UA；
   - `maxTouchPoints` / `screenShortSide` 非有限数字按不可用；

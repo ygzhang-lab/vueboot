@@ -34,7 +34,7 @@ rgbToHex({ r: 0.5, g: 0.5, b: 0.5 }); // "#808080"
 - 越界通道被钳制（`rgb(300, -20, 0)` → 红）；
 - `rgbToHex` 输入须为有限数值的 `{ r, g, b }`，通道钳制到 `[0, 1]` 后四舍五入；输出 6 位小写 HEX；
 - `colorToRgb` / `colorToHex` 的 `fallback` 可为颜色字符串或 0-255 RGB 对象；自身非法时回退默认值；
-- `isRGB` / `isOklch` 对已撤销 Proxy 与抛错 getter 做 `try/catch`；`rgbToOklch` 的 `fallback` 在字段二次读取抛错时回退黑色（本次补丁）。
+- `isRGB` / `isOklch` 对已撤销 Proxy 与抛错 getter 做 `try/catch`；`rgbToOklch` 的 `fallback` 在字段二次读取抛错时回退黑色（`1.0.0`）。
 
 ## 色彩空间转换
 

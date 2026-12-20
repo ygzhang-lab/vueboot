@@ -2,9 +2,25 @@
 
 ← [VueBoot](../../../README.md) · [@vueboot/composables 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
 
-当前已发布版本为 `0.9.0`（`0.9.0` 已发布，不是未发布版本）。待发布的下一个 patch 为文档 / 测试整理与非破坏性入参兜底加固，
-见仓库 `.changeset/composables-docs-tests-hardening.md`；发布时由 Changesets 生成新版本条目并合并回本文件
-（Changesets 发布 PR 可能在包根重新生成 `CHANGELOG.md`，发布前需合并到 `docs/CHANGELOG.md` 并删除包根副本）。
+## 1.0.0
+
+> 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。
+
+### Major Changes
+
+- **运行时错误与开发期告警文案统一改为英文**：`setupHttp` / `useHttp` / `useEnvironment` 抛出的 `TypeError` / `Error` message 以及 `ComposablesPlugin` / `useColorMode` / `setupEnvironment` 的 `console.warn` 开发期告警全部改为英文。开发期告警的触发条件（`import.meta.env?.DEV === true`、同文案去重）与兜底行为不变，文档与测试断言已同步。
+
+### Patch Changes
+
+- 文档与测试整理：
+  - 重构 README 为 Vue 3 项目工作流（入口初始化、主题、方向视口、User-Agent、HTTP 请求、插件工具、窄入口、落地建议 + QA + API 速查）。
+  - 新增 `docs/` 专题文档（`design.md`、`environment.md`、`user-agent.md`、`http.md`、`utilities.md`），并将 `API.md` 与 `CHANGELOG.md` 迁入 `docs/`（`package.json` 的 `files` 改为发布 `dist`、`docs`、`README.md`）；重写 `AGENTS.md` 文档地图、不变量、测试清单与改动检查清单。
+  - 补强测试并规范中文描述 / 清理吞异常辅助代码；34 个测试文件 / 440 条用例，覆盖率语句 98.39% / 分支 98.20% / 函数 99.09% / 行 98.82%。
+  - 修正入口清单与类型导出、`setupEnvironment` 初始化后 truthy options 告警边界、`useColorMode` 默认 key 与组件作用域告警范围、HTTP 取消状态与 `cancelKey` 登记时机、UA 解析 / 能力探查 / UA-CH 平台规则、`useEventListener` / `usePreferredDark` 降级边界等文档描述，并补充 `docs/API.md` 的「边界条件与当前边界」及已知源码边界。
+- 入参兜底与异常安全加固（不改变合法输入的默认行为）：
+  - `parseUserAgent` / `resolveOrientation` 的输入与 `useColorMode` / `setupEnvironment` / `useHttp` / `useSyncHttp` 的 `options` 改为逐字段安全读取：单个字段 getter 抛错只丢弃该字段，数组冒充对象与 revoked Proxy 输入按空快照 / 全部读数不可用处理。
+  - `isAxiosInstanceLike`、`isStorageLike` 与 `ComposablesPlugin` 的 options 形状守卫把 `Array.isArray` 移入 `try/catch`，revoked Proxy 不再透出原生 `TypeError`；`ComposablesPlugin.install` 只安全读取一次 `app.config.globalProperties` 后写入 `$env`。
+  - `useEnvironment` 视口数值归一为有限正数、`screen.orientation.angle` 非有限数按 `0`；`document.documentElement` / `window.visualViewport` / `window.requestAnimationFrame` / `window.matchMedia` 读取抛错按不可用降级；`useMediaQuery` 对 `window.matchMedia` / `mql.matches` / `mql.addEventListener` / `mql.addListener` 属性读取统一安全读取。
 
 ## 0.9.0
 

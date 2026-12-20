@@ -21,8 +21,8 @@
 
 - 公共 API / 选项 / 错误形状 / 执行顺序变化 → 同步 `docs/API.md` 与本文件；用户可见用法变化 → 同步 `README.md` 对应章节与 `docs/*.md`；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
-- 文档中提到的版本号必须与已发布状态一致：当前包版本 `0.9.0` 已发布，不得把 `0.9.0` 标成未发布；
-- 本次分支包含两部分变更：新增 9 个 `assertTo*` 断言返回包装函数、整数断言 `assertInteger`、成员范围断言 `assertScope` 与数值断言收紧 / `NumberAssertOptions.coerce`（公开 API 新增，minor 级别，目标版本 `0.10.0`，见 `.changeset/helper-assert-to-wrappers.md`、`.changeset/helper-assert-number-finite-coerce.md` 与 `.changeset/helper-assert-scope.md`，在 `docs/API.md` 中标注为 `0.10.0` / 本次新增）；以及 patch 级别的文档与测试整理（见 `.changeset/helper-docs-tests-hardening.md`，不改既有非数值断言签名与合法输入的默认行为，新增的形状异常兜底在 `docs/API.md` 中统一标注为「本次补丁」）；
+- 文档中提到的版本号必须与已发布状态一致：当前包版本 `1.0.0` 已发布，不得把 `1.0.0` 标成未发布；
+- `1.0.0` 包含：新增 9 个 `assertTo*` 断言返回包装函数、整数断言 `assertInteger`、成员范围断言 `assertScope` 与数值断言收紧 / `NumberAssertOptions.coerce`（在 `docs/API.md` 中标注为 `1.0.0`）；`randomInt` / `randomFloat` 改名为 `randomIntegerWith` / `randomFloatWith`（不保留旧名）；运行时错误与告警文案统一英文；文档与测试整理及形状异常兜底加固（不改既有非数值断言签名与合法输入的默认行为，新增兜底在 `docs/API.md` 中统一标注为 `1.0.0`）；
 - 文档必须与 `src` 的 JSDoc 和实际行为一致；描述「一句话规则 + 指向 `docs/API.md`」，不要在 README 堆实现细节表格。
 
 ## 文件职责
@@ -135,16 +135,16 @@ adjustLightness / adjustSaturation:
 
 - **零依赖**：不得 import Vue、axios、其它 `@vueboot/*` 包、业务代码或 `@/` 别名，也不得 import Node 内置模块。不访问 `window` / `document` / `navigator` / `localStorage` 等平台 API。
 - **入参兜底**：公开导出函数在实现前校验入参类型与关键取值，不得因 `null` / `undefined` / 错误类型 / `Symbol` / 已撤销 Proxy / 抛错 getter 等输入抛原生 `TypeError`。非法输入按各函数小节返回空串、`NaN`、`false`、`""` 或文档化 `TypeError` / `RangeError`；新增导出函数必须同时提供兜底路径测试。
-- **形状异常处理（本次补丁新增或加固）**：
+- **形状异常处理（`1.0.0` 新增或加固）**：
   - `assert.ts` 的 `readOption` 用 `try/catch` 读取选项，`isArraySafe` 用 `try/catch` 包住 `Array.isArray`；`assertRecord` 捕获 `Object.keys` 抛错；`assertRecordArray` 捕获 `length` 与元素读取抛错，统一转抛文档化 `TypeError`；
-  - `toBool` 的 `toList` 捕获 `Array.isArray` 抛错（已撤销 Proxy 回退默认列表）、`matches` 捕获 list `.some` 抛错（按未命中处理）；`valueOf()` 返回 `null` 时按原始值递归为 `false`（本次补丁修复 `typeof null === "object"` 导致的返回 `true`）；
-  - `object.ts` 的 `deepClone` 用 `Object.defineProperty` 写入自有属性（避免 `__proto__` 触发原型 setter，对齐「复制为数据属性」契约）；`DataView` 用 `Object.prototype.toString` 标签判定并按 `byteOffset` / `byteLength` 重建，覆盖跨 realm（本次补丁修复）；`deepMerge` 的异常边界为「保留已合并前序键」，不得在没有测试和文档的前提下改成其它语义（既有边界，本次补丁补测试固化）；
-  - `color.ts` 的 `rgbToOklch` 复制 `fallback` 字段时捕获二次读取异常并回退黑色（本次补丁）；`normalizeRGB` 同样捕获二次读取异常（既有行为，本次补丁补测试固化）；
-  - `function.ts` 的 `throttle` 将 `start` 初始化为 `-Infinity`，保证首次调用在任意系统时间戳（含假定时器默认 `0`）都立即执行（本次补丁）。
+  - `toBool` 的 `toList` 捕获 `Array.isArray` 抛错（已撤销 Proxy 回退默认列表）、`matches` 捕获 list `.some` 抛错（按未命中处理）；`valueOf()` 返回 `null` 时按原始值递归为 `false`（`1.0.0` 修复 `typeof null === "object"` 导致的返回 `true`）；
+  - `object.ts` 的 `deepClone` 用 `Object.defineProperty` 写入自有属性（避免 `__proto__` 触发原型 setter，对齐「复制为数据属性」契约）；`DataView` 用 `Object.prototype.toString` 标签判定并按 `byteOffset` / `byteLength` 重建，覆盖跨 realm（`1.0.0` 修复）；`deepMerge` 的异常边界为「保留已合并前序键」，不得在没有测试和文档的前提下改成其它语义（既有边界，`1.0.0` 补测试固化）；
+  - `color.ts` 的 `rgbToOklch` 复制 `fallback` 字段时捕获二次读取异常并回退黑色（`1.0.0`）；`normalizeRGB` 同样捕获二次读取异常（既有行为，`1.0.0` 补测试固化）；
+  - `function.ts` 的 `throttle` 将 `start` 初始化为 `-Infinity`，保证首次调用在任意系统时间戳（含假定时器默认 `0`）都立即执行（`1.0.0`）。
 - **无模块级可变状态、无求值副作用**：只允许正则、权重数组、字符集与 MIME 映射等不可变常量；不得有全局注册、缓存、`console` 输出、求值即执行的平台访问 —— 否则 `sideEffects: false` 的 tree-shaking 承诺不成立。
 - **纯函数例外**：`debounce` / `throttle` 返回的闭包内部持有计时器状态，随机函数的同一输入不保证同一输出；这是有意设计。模块本身仍无求值副作用，不新增其它有状态 / 非确定性函数。
 - **错误**：断言类型不符抛 `TypeError`，长度 / 范围 / 精度 / 非有限数值不符抛 `RangeError`；`assertRangeNumber` 的 `min` / `max` 非数字、`assertPrecision` 的 `precision` 非数字抛 `TypeError`；`allowEmpty: false` 时空字符串 / 空数组 / 空对象抛 `RangeError`；`NaN` 与 `min > max` 使用不同消息；消息前缀固定 `[helper]`，不定义业务错误类型、不做本地化。`allowEmpty` 只有布尔 `false` 才拒绝空值；`coerce` 只有布尔 `true` 才启用。
-- **数值断言收紧与 `coerce`（`0.10.0`）**：
+- **数值断言收紧与 `coerce`（`1.0.0`）**：
   - `assertNumber` / `assertToNumber` 只接受有限 `number`：非数字抛 `TypeError`（`must be a number`），`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；不得再把 `NaN` / `±Infinity` 视为通过。
   - `assertInteger` / `assertToInteger`：有限且满足 `Number.isInteger`（不要求安全整数范围，`1e20` 按 JS 语义通过）；非数字 / 非法 JSON 数字字符串抛 `TypeError`（`must be an integer`），`NaN` / `±Infinity` / 溢出字符串抛 `RangeError`（`must be a finite number`），有限非整数抛 `RangeError`（`must be an integer`）；`coerce: true` 时按转换后数值判断（`"3.0"` 通过、`"3.5"` 抛 `RangeError`）。
   - `assertRangeNumber` / `assertToRangeNumber` 的区间边界必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，沿用消息 `min and max must be finite numbers`）；`assertPrecision` 的非有限值归入 `RangeError`（`precision must be an integer between 0 and 100`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
@@ -153,8 +153,8 @@ adjustLightness / adjustSaturation:
   - `assertNumber` / `assertInteger` 重载：默认严格模式 `asserts val is number`；明确传 `{ coerce: true }` 时返回 `void` 不收窄变量类型（运行时未修改原字符串变量）；其他 `NumberAssertOptions` 变量走 `void` 重载。需要转换后的数字必须使用 `assertToNumber` / `assertToInteger` / `assertToRangeNumber` / `assertToPrecision`。
 - **断言签名**：统一为 `(val, options?: AssertOptions)`（字符串 / 数组 / 对象断言使用 `AllowEmptyOptions`；数值断言使用 `NumberAssertOptions`；`assertRangeNumber` 为 `(min, max, options?)`；`assertPrecision` 为 `(precision, options?)`），不得退回多位置参数；`options` 非对象或 `from` / `message` 不是字符串时忽略该字段，`allowEmpty` 非布尔值按 `true` 处理，`coerce` 非布尔值按 `false` 处理，不得抛原生错误。
 - **断言类型收窄**：`assertString` / `assertNumber`（严格模式）/ `assertInteger`（严格模式）/ `assertScope` / `assertArray` / `assertRecord` / `assertRecordArray` 返回 `asserts val is T`，不得退化为 `void`；`assertScope` 收窄为 `number | string`（`coerce` 只影响内部比较与 `assertToScope` 返回值，不改变原变量类型，收窄仍安全）；泛型 `T` 只影响类型层，运行时只校验文档描述的结构，不得声称校验了 `T` 的字段。
-- **成员范围断言 `assertScope` / `assertToScope`（`0.10.0` 新增）**：`val` 与 `scope` 成员只接受有限数字或字符串；严格模式按原始类型与值比较（`1` 不匹配 `"1"`），`coerce: true` 时有限 JSON 数字字符串归一化为数字再比较，非 JSON 字符串保持字符串，溢出字符串抛 `RangeError`；`scope` 全量校验先于 `val`；`assertToScope` 严格模式返回原值（泛型 `T`），`coerce: true` 时返回归一化值；不在 `scope` 中抛 `RangeError("[helper] value must be in scope")`。不得把 `scope` 改成 `Set`/对象或跳过元素校验。
-- **断言返回包装（`0.10.0` 新增）**：`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 必须内部复用对应断言的校验逻辑（内部辅助函数或源断言，不得另写一套规则），失败时错误类型、消息与选项处理与源断言完全一致；非数值包装返回原值 / 原引用且不做类型转换，数值包装在严格模式返回原有限数字、在 `coerce: true` 且入参为 JSON 数字字符串时返回转换后的 `number`（`assertToScope` 按上述成员归一化规则返回）。`assertToRangeNumber(value, min, max, options?)` 语义为校验有限数字值在闭区间内并返回：先校验区间边界（有限数字、`min <= max`，`coerce` 时转换字符串），再校验 `value` 为有限数字（`coerce` 时转换），最后校验 `min <= value <= max`；非有限 `value` 抛 `RangeError("[helper] must be a finite number")`，越界抛 `RangeError("[helper] value must be between min and max")`（带 `from` / `message` 按统一规则拼接 / 覆盖）。
+- **成员范围断言 `assertScope` / `assertToScope`（`1.0.0` 新增）**：`val` 与 `scope` 成员只接受有限数字或字符串；严格模式按原始类型与值比较（`1` 不匹配 `"1"`），`coerce: true` 时有限 JSON 数字字符串归一化为数字再比较，非 JSON 字符串保持字符串，溢出字符串抛 `RangeError`；`scope` 全量校验先于 `val`；`assertToScope` 严格模式返回原值（泛型 `T`），`coerce: true` 时返回归一化值；不在 `scope` 中抛 `RangeError("[helper] value must be in scope")`。不得把 `scope` 改成 `Set`/对象或跳过元素校验。
+- **断言返回包装（`1.0.0` 新增）**：`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 必须内部复用对应断言的校验逻辑（内部辅助函数或源断言，不得另写一套规则），失败时错误类型、消息与选项处理与源断言完全一致；非数值包装返回原值 / 原引用且不做类型转换，数值包装在严格模式返回原有限数字、在 `coerce: true` 且入参为 JSON 数字字符串时返回转换后的 `number`（`assertToScope` 按上述成员归一化规则返回）。`assertToRangeNumber(value, min, max, options?)` 语义为校验有限数字值在闭区间内并返回：先校验区间边界（有限数字、`min <= max`，`coerce` 时转换字符串），再校验 `value` 为有限数字（`coerce` 时转换），最后校验 `min <= value <= max`；非有限 `value` 抛 `RangeError("[helper] must be a finite number")`，越界抛 `RangeError("[helper] value must be between min and max")`（带 `from` / `message` 按统一规则拼接 / 覆盖）。
 - **`assertRecordArray` 的 `allowEmpty` 只约束数组本身**：不得把 options 原样下传到元素断言；传 `from` 时元素错误消息用 `from[index]` 定位，`message` 同时作用于数组级与元素级错误。
 - **`isEmpty` 的空值定义**：`null` / `undefined`、空字符串（长度 0，不 trim）、空数组、空 `Map` / `Set`（含跨 realm，按标签识别）、普通对象（复用 `isPlainObject`，含跨 realm 与 `Object.create(null)`）无自有可枚举字符串键为空；空白字符串、`0`、`NaN`、`false`、`Date`、函数、class 实例、`arguments`、非普通对象都不为空。不得为了「顺手」加上 trim 或真假值判断。
 - **`isNumeric`**：只接受有限 `number` 与十进制数字字符串（先 trim，可带符号、小数、科学计数法）；`0x` / `0b` / `0o` 前缀、布尔、数组、`null`、`BigInt` 一律 `false`。十六进制请用 `isHex` / `parseInteger`。
@@ -185,11 +185,11 @@ adjustLightness / adjustSaturation:
 - **`toBool`**：`falseStrings` 优先于 `trueStrings`；仅空白字符串返回 `true`；列表项按 `trim` + 小写比较；有 `valueOf` 的对象（含 `Date`）按返回值递归，返回值是原始值（含 `null` / `undefined`）且不等于自身时继续递归，返回非 `null` 对象直接 `true`（不得无限递归）；列表非数组或已撤销 Proxy（`Array.isArray` 抛错）回退默认列表，读取 / `.some` 抛错的数组代理按未命中处理；`value` 为已撤销 Proxy 返回 `true`。
 - **`randomString`**：`length` 默认 16、必须是正整数（否则 `RangeError`）；`chars` 至少 2 个码点（否则 `RangeError`），非字符串抛 `TypeError`；字符集必须按 `Array.from` 码点切分，不得用 `String#length` / 下标抽样，避免产生半个代理对。首字符跳过 ASCII 数字，字符集全为数字时例外。
 - **`randomInteger`**：`length` 必须是 `1..15` 的整数（否则 `RangeError`）；首位 `1`~`9`、其余 `0`~`9`；上限 15 是为保证结果为安全整数，不得放宽到可能丢失精度的长度。
-- **`randomIntegerWith`**（`0.10.0` 由 `randomInt` 改名，不保留旧名导出）：`min` / `max` 必须是安全整数，`min > max` 抛错（不得静默交换），`max - min + 1` 也必须是安全整数；错误消息前缀 `[helper] randomIntegerWith:`。
-- **`randomFloatWith`**（`0.10.0` 由 `randomFloat` 改名，不保留旧名导出）：边界必须是有限数字，`min > max` 抛错，`max - min` 不得溢出；`precision` 非数字抛 `TypeError`、越界抛 `RangeError`；按 `precision` 四舍五入后必须 clamp 回 `[min, max]`，保证不越界；不得复用 `toRound`（安全整数钳制会把大范围结果固定到边界），在模块内自行按精度舍入；错误消息前缀 `[helper] randomFloatWith:`。
+- **`randomIntegerWith`**（`1.0.0` 由 `randomInt` 改名，不保留旧名导出）：`min` / `max` 必须是安全整数，`min > max` 抛错（不得静默交换），`max - min + 1` 也必须是安全整数；错误消息前缀 `[helper] randomIntegerWith:`。
+- **`randomFloatWith`**（`1.0.0` 由 `randomFloat` 改名，不保留旧名导出）：边界必须是有限数字，`min > max` 抛错，`max - min` 不得溢出；`precision` 非数字抛 `TypeError`、越界抛 `RangeError`；按 `precision` 四舍五入后必须 clamp 回 `[min, max]`，保证不越界；不得复用 `toRound`（安全整数钳制会把大范围结果固定到边界），在模块内自行按精度舍入；错误消息前缀 `[helper] randomFloatWith:`。
 - **随机源**：统一走 `createRandomSource`：优先 `globalThis.crypto.getRandomValues` + 拒绝采样（区间 > 2^32 时组合两个 uint32 得 53 位随机值），不可用时退回 `Math.random`（非密码学安全）。不得改成可复现的伪随机或去掉拒绝采样。
 - **`fileExtToMime`**：扩展名 trim、小写、去掉一个前导点；只查映射表自有键（`hasOwnProperty`，避免 `constructor` / `__proto__` 等原型属性被误返回）；未收录返回空串；不读取文件内容。
-- **颜色工具（`color.ts`）**：纯函数、零依赖；所有导出函数对非法入参做运行时兜底，不抛错（字符串入口用 `fallback`，对象转换用同类型 `fallback`，评估函数用 `fallback` 或 `null`）。`isRGB` / `isOklch` 的解构必须 `try/catch`，已撤销 Proxy 与抛错 getter 不得抛原生错误；`rgbToOklch` 复制 `fallback` 字段时同样 `try/catch`（本次补丁）；`normalizeRGB` 的二次读取 `try/catch` 为既有行为。输入只支持 HEX 与 `rgb()` / `rgba()`；alpha 一律忽略；调整与格式化到 HEX 的函数输出 6 位小写 HEX，`parseColor` / `oklchToRgb` 返回 `RGB` 对象。调整后超出 sRGB 时必须按 CSS Color 4 local MINDE（ΔEOK ≤ 0.02）保持 L/H 收缩 C，不得退回逐通道硬钳制；`getLightness` 返回 OKLab L，不是 WCAG 相对亮度。已知源码边界：`oklchToRgb` 合法输入返回 0-1 通道 RGB，而非法输入 fallback 返回 0-255 RGB，量纲不一致，详见 `docs/API.md`「已知源码边界」。
+- **颜色工具（`color.ts`）**：纯函数、零依赖；所有导出函数对非法入参做运行时兜底，不抛错（字符串入口用 `fallback`，对象转换用同类型 `fallback`，评估函数用 `fallback` 或 `null`）。`isRGB` / `isOklch` 的解构必须 `try/catch`，已撤销 Proxy 与抛错 getter 不得抛原生错误；`rgbToOklch` 复制 `fallback` 字段时同样 `try/catch`（`1.0.0`）；`normalizeRGB` 的二次读取 `try/catch` 为既有行为。输入只支持 HEX 与 `rgb()` / `rgba()`；alpha 一律忽略；调整与格式化到 HEX 的函数输出 6 位小写 HEX，`parseColor` / `oklchToRgb` 返回 `RGB` 对象。调整后超出 sRGB 时必须按 CSS Color 4 local MINDE（ΔEOK ≤ 0.02）保持 L/H 收缩 C，不得退回逐通道硬钳制；`getLightness` 返回 OKLab L，不是 WCAG 相对亮度。已知源码边界：`oklchToRgb` 合法输入返回 0-1 通道 RGB，而非法输入 fallback 返回 0-255 RGB，量纲不一致，详见 `docs/API.md`「已知源码边界」。
 
 以上语义已在 `docs/API.md` 与测试中固化，改动即破坏契约，必须同步 `docs/API.md`、`README.md`、本文件与必要的 `docs/*.md`。
 
@@ -197,7 +197,7 @@ adjustLightness / adjustSaturation:
 
 - **不要为了「顺手」改动既有兜底值**：例如 `toFixed("abc")` 必须返回 `"abc"`、`formatKW("abc")` 返回 `"-"`、`rangeClamp("5", 0, 10)` 必须返回 `NaN` 而不是 `5`；这些是文档化的既有契约。
 - **不可达分支**：`color.ts:103`（通道 map 内空 token 检查，上游已过滤）、`color.ts:339`（`clampOklchToSrgb` 的 `L >= 1`，白/黑在调用方已短路或 L 未严格到 1）、`format.ts:96`（`formatMoneyUpper` 的 `digits.length > RMB_UNITS.length`，上游 `>= 1e12` 拦截后最多 14 位）、`number.ts:20`（`clampToSafeRange` 的 `NaN` 分支，调用方均已过 `isNumeric`）、`validation.ts:176`（`isChinaUSCC` 的 `charIndex === -1` 防御检查，正则已保证字符集）。当前覆盖率语句 99.36% / 分支 99.28% / 函数 100% / 行 100%，未覆盖的正是上述 5 个分支；这些是防御性代码，不要为了覆盖率删掉校验或制造非法内部调用。
-- **已知源码边界（本次分支不改源码，详见 `docs/API.md`「已知源码边界」）**：`oklchToRgb` 合法输入返回 0-1 通道 RGB、非法输入 fallback 返回 0-255 RGB。不要在没有同步文档与测试的情况下改变该行为；跨 realm `DataView`、`toBool` 的 `valueOf()` 返回 `null` 与 `throttle` 首次调用已在本次分支修复并补测试。
+- **已知源码边界（`1.0.0` 不改源码，详见 `docs/API.md`「已知源码边界」）**：`oklchToRgb` 合法输入返回 0-1 通道 RGB、非法输入 fallback 返回 0-255 RGB。不要在没有同步文档与测试的情况下改变该行为；跨 realm `DataView`、`toBool` 的 `valueOf()` 返回 `null` 与 `throttle` 首次调用已在 `1.0.0` 修复并补测试。
 - **导入方向**：`validation.ts` 与 `assert.ts` 复用 `object.ts` 的 `isPlainObject`；`number.ts` 复用 `validation.ts` 的 `isHex` / `isNumeric` 与 `assert.ts` 的断言；`format.ts` 复用 `validation.ts` 的 `isNumeric` 与 `assert.ts` 的 `assertPrecision`；`random.ts` 复用 `assert.ts` 的 `assertPrecision`；保持单向依赖，不得形成循环。
 - **测试辅助函数**：`helper-random.test.ts` 的 `stubCryptoSequence` 只能写入 `Uint32Array`（第 0 个元素），`getRandomValues` 必须返回 buffer；涉及全局 stub / 假定时器的测试文件在 `afterEach` 还原（`vi.unstubAllGlobals` / `vi.restoreAllMocks` / `vi.useRealTimers`），不得依赖 `--no-isolate`。
 - **新增 `maskSensitive` 规则时**：先确认识别顺序没有被后续规则抢占（例如邮箱域名过短会继续走后续规则），并为长度边界（1/2/3/4/5/6/7~10/>10）补测试。
@@ -205,7 +205,7 @@ adjustLightness / adjustSaturation:
 ## 扩展指引
 
 - 新函数放进对应模块（断言 / 验证 / 字符串 / 数字 / 格式化 / 随机 / 对象 / 函数 / 转换 / 文件 / 颜色），在 `index.ts` 保持 `export *` 即可自动导出；不新增子路径入口。
-- 同步文档：`docs/API.md` 概览表与逐函数小节（签名、参数、返回值、边界、示例，并标注引入版本 —— 新增接口标**本次发布的目标版本**，如本次 `assertTo*` / `assertInteger` / `assertToInteger` / `assertScope` / `assertToScope` 标 `0.10.0`），`README.md` 的分类列表 / 快速开始 / FAQ 示例，必要时更新本文件与对应 `docs/*.md` 专题。
+- 同步文档：`docs/API.md` 概览表与逐函数小节（签名、参数、返回值、边界、示例，并标注引入版本 —— 新增接口标**本次发布的目标版本**，如本次 `assertTo*` / `assertInteger` / `assertToInteger` / `assertScope` / `assertToScope` 标 `1.0.0`），`README.md` 的分类列表 / 快速开始 / FAQ 示例，必要时更新本文件与对应 `docs/*.md` 专题。
 - 文档必须与 `src` 的 JSDoc 和实际行为一致；描述「一句话规则 + 指向 `docs/API.md`」，不要在 README 堆实现细节表格。
 - 不得为了「方便」新增第三方依赖、跨包 import 或平台判断；新增可选参数要能说清边界并补测试。
 - 不做本地化文案、表单框架集成、请求封装，也不导出 Vue 组件 / composable。
@@ -246,7 +246,7 @@ pnpm build
 
 - `package.json` 的 `files` 为 `dist` / `docs` / `README.md`（`docs` 包含 `docs/API.md` / `docs/CHANGELOG.md` 与专题文档，随 npm 产物发布）；`sideEffects: false`、ESM only、无 `dependencies` / `peerDependencies` / `devDependencies`（构建与测试工具位于仓库根 `devDependencies`）。
 - 版本走 Changesets `fixed`：五个包同步版本号，任一条 changeset 会把五包一起升到同一版本。
-- 发布前确认 `README.md` / `docs/API.md` 与 `src` 行为、版本号一致；`docs/API.md` 中新增接口标注的版本必须等于本次发布版本（本次新增 `assertTo*` 标注目标版本 `0.10.0`，发布时以 Changesets 生成结果为准）。
+- 发布前确认 `README.md` / `docs/API.md` 与 `src` 行为、版本号一致；`docs/API.md` 中新增接口标注的版本必须等于本次发布版本（`1.0.0` 新增的 `assertTo*` / `assertInteger` / `assertScope` 已标注为 `1.0.0`）。
 - `docs/CHANGELOG.md` 维护版本变更记录。Changesets 发布 PR 可能在包根重新生成标准 `CHANGELOG.md`，发布前需将其合并回 `docs/CHANGELOG.md`，并保持包根仅 `README.md` / `AGENTS.md` 两份文档。
 - 检查全仓 Markdown 相对链接：`node scripts/check-docs-links.mjs`（退出码 0 为通过）。
 - 发布前检查清单：

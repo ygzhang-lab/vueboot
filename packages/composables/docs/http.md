@@ -27,7 +27,7 @@ setupHttp(http);
 - `setupHttp(null)` 清空默认实例；重复调用 `setupHttp` 覆盖，后者生效；非法入参（含 `undefined`、数组、缺少方法、revoked Proxy / 抛错 getter）同步抛 `TypeError`，不污染原默认实例。
 - 默认实例在每次 `useHttp()` / `useSyncHttp()` 调用时**快照**；之后 `setupHttp` 变化不影响已创建实例。多实例项目可用 `useHttp({ instance: otherAxios })` / `useSyncHttp({ instance: otherAxios })` 单次覆盖。
 - `options.instance` 非 `undefined` / `null` 时必须合法，否则同步抛 `TypeError`（即使已有默认实例也不静默回退）；未传且没有默认实例时同样抛 `TypeError`。
-- `options` 形状兜底（本次补丁加固）：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；单个字段 getter 抛错只丢弃该字段；`autoCancel` / `immediate` 只认严格 boolean，其余回退默认 `true`。
+- `options` 形状兜底（`1.0.0` 加固）：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；单个字段 getter 抛错只丢弃该字段；`autoCancel` / `immediate` 只认严格 boolean，其余回退默认 `true`。
 
 ## 2 两种风格怎么选
 

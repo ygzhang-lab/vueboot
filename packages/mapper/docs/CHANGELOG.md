@@ -2,6 +2,25 @@
 
 ← [VueBoot](../../../README.md) · [Mapper 使用指南（README）](../README.md) · [Mapper 接口参考（API）](./API.md)
 
+## 1.0.0
+
+> 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。
+
+### Major Changes
+
+- **错误文案与 `issues.kind` 统一改为英文**：`MapperError.issues[].kind` 取值由 `字段缺失` / `类型不符` 改为 `field missing` / `type mismatch`，issue 的 `message` 与 `[mapper]` 前缀错误 message 同步改为英文（如 `keys() candidates must be a string or an array of strings`、`field "x" of fields must be created by a Mapper field builder`、`field missing (tried ...)`）。若业务按 `kind` 或错误文本做分支判断，请同步更新；公开 API 签名不变。`int()` / `Mapper.int()` 原计划在 `0.9.0` 移除但 `1.0.0` 仍作为废弃别名保留，后续版本再移除。
+
+### Patch Changes
+
+- 文档与测试整理：
+  - 重构 README 为 Vue 3 项目工作流（链式 `MapperQuery` 与声明式 `Mapper.define` 两套入口），新增 `docs/` 专题文档（`design.md`、`query.md`、`schema.md`、`conversions.md`），`API.md` 与 `CHANGELOG.md` 迁入 `docs/`（`package.json` 的 `files` 改为发布 `dist`、`docs`、`README.md`）。
+  - `docs/API.md` 补全入口元数据、值导出 / 类型导出清单、执行顺序、入参校验与错误契约、无事件 / 无拦截器 / 无存储 / 无生命周期说明与本次版本标注。
+  - 补强入参兜底与边界测试（源对象 getter 抛错、revoked Proxy 作为 options / 字段表 / 候选 / 白名单 / issues、字段表 getter 与 `ownKeys` 抛错、指数溢出数字字符串拒绝、`valueOf` 返回 `null` / `undefined`、自定义布尔集合大小写与真假集合优先级、数组元素 `.map()`、字段默认值立即求值与兜底引用共享等）；7 个测试文件 / 208 条用例，覆盖率语句 99.52% / 分支 98.66% / 函数 99.12% / 行 99.73%。
+  - 修正 `int()` / `Mapper.int()` 的过时版本描述，补充字符串默认值不 trim、自定义布尔集合元素不归一化与空串按 false、`Schema` 持有字段表引用、数组元素忽略 `.keys()`、数字下标链式 issue path 以点号连接、空字符串 `api`、`MapperError` 只做结构归一不做脱敏等边界说明。
+- 入参兜底与异常安全加固（不改变合法输入的默认行为）：
+  - `isPlainRecord`、`resolvePath`、`assertFieldMap`、`isField` 与 `MapperError` 对 Proxy / 抛错 getter / revoked Proxy 按非法值、不可达或空串归一，不再透出原生属性读取或 `instanceof` 异常；`isArrayValue` 统一异常安全的数组判断。
+  - 字段表对象为 revoked Proxy / `getPrototypeOf` trap 抛错 / `Object.keys` 或字段属性读取抛错时统一抛文档化 `TypeError`；`MapperError` 的 `issues` 为 revoked Proxy 时按 `[]` 处理，条目属性读取抛错按空串归一。
+
 ## 0.9.0
 
 No changes in this release.

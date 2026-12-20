@@ -1,5 +1,21 @@
 # @vueboot/event
 
+## 1.0.0
+
+> 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。
+
+### Major Changes
+
+- **开发期告警文案统一改为英文**：`warnDev` 输出的 12 条开发期提示（非法 manager / EventManager provide 残缺 / 未 provide 回退全局实例 / 在 EffectScope 外调用 `useEvent` / `useEventOnce` / 非法 app 参数 / 非法 manager 选项 / manager 缺少 `setLogger` / 非浏览器环境未隔离 / mount 后安装插件等）全部改为英文；`console.error` 日志前缀保持英文。开发期提示的触发条件与静默兜底策略不变，文档与测试断言已同步。
+
+### Patch Changes
+
+- 文档与测试整理：
+  - `API.md` 与 `CHANGELOG.md` 迁入 `docs/`（`package.json` 的 `files` 改为发布 `dist`、`docs`、`README.md`），新增 `design.md`、`events.md`、`lifecycle.md`、`isolation.md` 专题文档，并重构 README 与 AGENTS。
+  - 补强入参兜底与边界测试（Proxy / 抛错 getter、数组冒充对象、活跃指针污染重建、空字符串事件名、`NaN` / `Infinity` 特殊 payload、`once` 与 `clear` 竞态、`console.warn` 缺失、`setLogger` 抛错等），4 个测试文件 / 139 个用例，覆盖率 100%。
+  - 修正 `EventPluginOptions` JSDoc 对 `null` manager、`isolate` 未传 manager 时活跃指针懒初始化与 `logger` 非法值处理的描述，补充入口元数据、开发期警告条件、错误对象不脱敏、`off(undefined)` / `clear(undefined)` 的 `undefined` 哨兵边界与带可选参数元组事件的既有类型限制说明。
+  - 运行时行为与公开 API 签名不变。
+
 ## 0.9.0
 
 No changes in this release.

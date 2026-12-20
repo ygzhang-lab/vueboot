@@ -32,12 +32,12 @@ deepClone(circular).self; // 指向拷贝后的对象本身
 
 - 原始值与函数按引用原样返回（不克隆函数体）；
 - 支持普通对象、数组、`Date`、`RegExp`（含 `lastIndex`）、`Map`、`Set`、包装对象、`Object.create(null)`；
-- 支持 `TypedArray`、`ArrayBuffer` / `SharedArrayBuffer`、`DataView`：克隆底层 buffer，共享同一 buffer 的多个视图在拷贝后仍共享；`DataView` 按标签识别，跨 realm 实例也会保留 `byteOffset` / `byteLength` 重建为当前 realm 实例（本次补丁）；
+- 支持 `TypedArray`、`ArrayBuffer` / `SharedArrayBuffer`、`DataView`：克隆底层 buffer，共享同一 buffer 的多个视图在拷贝后仍共享；`DataView` 按标签识别，跨 realm 实例也会保留 `byteOffset` / `byteLength` 重建为当前 realm 实例（`1.0.0`）；
 - 用 `WeakMap` 记录已拷贝引用，支持循环引用；跨 realm 的 `Date` / `RegExp` / `Map` / `Set` 按 `Object.prototype.toString` 标签识别并克隆；
 - 保留原型链（`Object.create(getPrototypeOf(value))`），class 实例拷贝后仍 `instanceof` 原类；只复制自有属性，不复制私有字段与内部槽；
 - `WeakMap` / `WeakSet` / `WeakRef` / `Promise` / `FinalizationRegistry` 按引用返回，不生成不可用的伪实例；
 - 稀疏数组保留原 `length`（如 `new Array(5)`）；
-- 遍历自有键（含 Symbol 键），数组跳过 `length`；属性通过 `Object.defineProperty` 统一复制为可写、可枚举、可配置的数据属性，不保留原描述符与访问器；自有 `__proto__` 键复制为数据属性，**不改写**拷贝后的原型链（本次补丁修复）；
+- 遍历自有键（含 Symbol 键），数组跳过 `length`；属性通过 `Object.defineProperty` 统一复制为可写、可枚举、可配置的数据属性，不保留原描述符与访问器；自有 `__proto__` 键复制为数据属性，**不改写**拷贝后的原型链（`1.0.0` 修复）；
 - 已撤销 Proxy、抛错 getter 等无法内省的极端值按引用返回，不抛错；
 - 自定义 TypedArray 子类无法按标准签名重建时按引用返回；缺少 `slice` 的伪造 buffer 同样按引用返回。
 
@@ -109,8 +109,8 @@ toBool("1", ["1"], ["1"]); // false —— falseStrings 优先于 trueStrings
 - 字符串先 `trim` 再转小写：命中 `falseStrings` → `false`，命中 `trueStrings` → `true`；都未命中（包括仅空白字符串）→ `true`；
 - `falseStrings` 优先于 `trueStrings`；自定义列表项同样按 `trim` + 小写比较（`["NO"]` 与 `"no"` 等价）；
 - 有 `valueOf` 的对象（含 `Date`）按返回值递归转换（`new Date(0)` → `false`）；`valueOf` 访问或调用抛错时按普通对象返回 `true`；普通对象、数组 → `true`；
-- `valueOf` 返回 `null` / `undefined` 等原始值时继续递归（`null` → `false`，本次补丁修复此前返回 `true` 的边界）；返回非 `null` 对象或自身时不递归，直接 `true`；
-- `trueStrings` / `falseStrings` 非数组或为已撤销 Proxy 时回退默认列表；数组代理在读取 / 调用 `some` 时抛错会按未命中处理（本次补丁补充数组代理安全）；`value` 为已撤销 Proxy 时返回 `true`，不抛错。
+- `valueOf` 返回 `null` / `undefined` 等原始值时继续递归（`null` → `false`，`1.0.0` 修复此前返回 `true` 的边界）；返回非 `null` 对象或自身时不递归，直接 `true`；
+- `trueStrings` / `falseStrings` 非数组或为已撤销 Proxy 时回退默认列表；数组代理在读取 / 调用 `some` 时抛错会按未命中处理（`1.0.0` 补充数组代理安全）；`value` 为已撤销 Proxy 时返回 `true`，不抛错。
 
 ## `fileExtToMime`
 

@@ -348,7 +348,7 @@ onMounted(() => {
 转换速查（完整规则表见 [API.md](./docs/API.md#类型转换规则) 与 [docs/conversions.md](./docs/conversions.md)）：
 
 - `string()` 默认 `trim()`；加 `{ emptyAsInvalid: true }` 后空串视为无效，继续回退；`trim: false` 保留原文。
-- `integer()` 接受任意有限数字，浮点按 `{ roundMode }` 取整（默认 `trunc`）；`int()` 是废弃别名（`0.9.0` 仍保留，见下文边界）。
+- `integer()` 接受任意有限数字，浮点按 `{ roundMode }` 取整（默认 `trunc`）；`int()` 是废弃别名（`1.0.0` 仍保留，见下文边界）。
 - `integer()` / `float()` / `number()` 默认严格只认 JS 数字；后端给字符串时加 `{ coerce: true }`（或数字构造器第二参数传 `true`）。
 - `float()` 可用 `{ precision, roundMode }` 按小数位舍入；`number()` 不支持，保留全部小数；`abs()` 只取绝对值。
 - `bool()` 宽松：`0/1`、`"1"/"0"`、`"true"/"false"`、`"yes"/"no"`、`"on"/"off"`、`true`/`false`、`bigint` 都能转，非空且不在假集合里的字符串按 `true`。
@@ -373,7 +373,7 @@ MapperQuery(api).keys("age").integer(); // 1.9 → 1，-1.9 → -1
 Mapper.integer(0, { roundMode: "round" }); // 1.5 → 2
 ```
 
-取整同样作用于兜底值，`map` 在取整之后执行；`NaN` / `Infinity` 仍视为不匹配；`-0` 归一为 `0`；不做安全整数范围钳制。`int()` / `Mapper.int()` 是它的废弃别名，行为一致，自 `0.8.0` 起标记废弃；**原计划在 `0.9.0` 移除，当前 `0.9.0` 仍保留，后续版本再移除**——新代码请用 `integer()`。未知 `roundMode` 在终结调用 / 构造字段时立即抛 `TypeError`。细节见 [API.md](./docs/API.md#整数取整roundmode)。
+取整同样作用于兜底值，`map` 在取整之后执行；`NaN` / `Infinity` 仍视为不匹配；`-0` 归一为 `0`；不做安全整数范围钳制。`int()` / `Mapper.int()` 是它的废弃别名，行为一致，自 `0.8.0` 起标记废弃；**原计划在 `0.9.0` 移除，当前 `1.0.0` 仍保留，后续版本再移除**——新代码请用 `integer()`。未知 `roundMode` 在终结调用 / 构造字段时立即抛 `TypeError`。细节见 [API.md](./docs/API.md#整数取整roundmode)。
 
 #### 3.3.3 浮点数保留小数位：`precision` / `roundMode`
 
@@ -415,7 +415,7 @@ MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
 **边界提醒**
 
 - **`raw(defaultVal)` 的 `null`**：`defaultVal` 显式传 `null` 时，字段缺失会原样返回 `null`（当前已知限制，要表达“无默认值”请省略参数）。
-- **`int()` / `Mapper.int()` 仍存在**：自 `0.8.0` 起废弃，原计划 `0.9.0` 移除；当前已发布版本 `0.9.0` 仍保留别名，移除留待后续版本，新代码用 `integer()`。
+- **`int()` / `Mapper.int()` 仍存在**：自 `0.8.0` 起废弃，原计划 `0.9.0` 移除；当前已发布版本 `1.0.0` 仍保留别名，移除留待后续版本，新代码用 `integer()`。
 - **引用不是副本**：链式 `array()` / `record()` 返回源数组 / 源对象本身；声明式 `Mapper.array()` / `Mapper.record()` 不传元素字段 / 字段表时同样直接返回原值；`array()` / `record()` 缺失兜底 `[]` / `{}` 是构造时原值，多次解析返回同一引用。修改返回值可能写回源数据或污染后续解析，需要隔离时自行拷贝；包内不做深拷贝也不冻结。
 - **`Field.map` 立即对默认值求值**：`.map(fn)` 追加转换时会立即对当时的默认值执行一次，因此转换函数不应有副作用；`.default(v)` 之后传入的是当前输出域的值，不再过 transforms。
 - **`oneOf().optional().default(undefined)`**：类型层允许，但 `oneOf` 归一化器仍要求默认值在白名单内，运行时会抛 `TypeError`；`oneOf` 字段不要用 `undefined` 作为 `optional()` 之后的默认值。
@@ -443,7 +443,7 @@ MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
 
 **`int()` 还能用吗？会移除吗？**
 
-能用，`int()` / `Mapper.int()` 与 `integer()` / `Mapper.integer()` 行为完全一致。自 `0.8.0` 起已标记废弃，原计划在 `0.9.0` 移除，但当前已发布的 `0.9.0` 仍保留该别名；移除会作为后续版本的破坏性变更处理，新代码请直接使用 `integer()`。
+能用，`int()` / `Mapper.int()` 与 `integer()` / `Mapper.integer()` 行为完全一致。自 `0.8.0` 起已标记废弃，原计划在 `0.9.0` 移除，但当前已发布的 `1.0.0` 仍保留该别名；移除会作为后续版本的破坏性变更处理，新代码请直接使用 `integer()`。
 
 **两套入口怎么选？**
 

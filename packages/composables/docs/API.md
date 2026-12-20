@@ -37,7 +37,7 @@
 
 `0.9.0` 起：新增子路径入口 `@vueboot/composables/use-http`，提供响应式风格 `useHttp`、Promise 风格 `useSyncHttp` 与模块级默认实例初始化 `setupHttp`。`axios` 声明为可选 peer 依赖（`peerDependenciesMeta.axios.optional`），源码只做 `import type`，运行时零依赖；`useHttp` / `useSyncHttp` 不从主入口导出。
 
-当前已发布版本为 `0.9.0`。本次分支为 **patch 级别**的文档与测试整理（发布时由 Changesets 生成变更记录并合并回 `docs/CHANGELOG.md`；见仓库 `.changeset/composables-docs-tests-hardening.md`），不改变公开 API 签名与默认行为；非破坏性入参兜底与异常安全加固统一标注为「**本次补丁**」：
+当前已发布版本为 `1.0.0`。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
 
 - 入口白名单字段逐字段安全读取：`parseUserAgent` 的输入、`resolveOrientation` 的输入以及 `useColorMode` / `setupEnvironment` / `useHttp` / `useSyncHttp` 的 `options` 在单个字段 getter 抛错时只丢弃该字段，其余字段继续生效（此前整个输入 / 选项对象按空配置处理）；
 - 形状守卫内安全调用 `Array.isArray`：`setupHttp` / `options.instance` 的实例判定（`isAxiosInstanceLike`）、`useColorMode` 的 `storage` 判定（`isStorageLike`）、`ComposablesPlugin` 的 `options` 判定，以及 `parseUserAgent` / `resolveOrientation` 的输入判定把 `Array.isArray` 放入 `try/catch`（`useHttp` 的 `options` / `config` 形状判定维持在 `try/catch` 内）；数组冒充对象按空快照 / 全部读数不可用处理，revoked Proxy 不再透出原生 `TypeError`（按非法实例 / 不可用 / 空配置 / 缺省 / 空输入处理）；
@@ -141,7 +141,7 @@ function useEnvironment(): EnvironmentState;
 `null` / `undefined` / `""` / `0` / `false` 不告警。
 
 入参兜底：`options` 为 `null` / 非对象 / 数组 / revoked Proxy 时按缺省配置处理；入口按白名单逐字段
-安全读取，单个字段 getter 抛错只丢弃该字段（本次补丁）。
+安全读取，单个字段 getter 抛错只丢弃该字段（`1.0.0`）。
 
 ### EnvironmentOptions
 
@@ -190,7 +190,7 @@ function useEnvironment(): EnvironmentState;
 `0`；**不会**用 `screen` 的物理尺寸代替视口。`0` 是合法状态。读取数值经有限数归一：
 抛错 / 非有限数字（`NaN` / `Infinity`）/ 字符串按不可用处理并继续回退；`document.documentElement`
 读取抛错时 `clientWidth` / `clientHeight` 回退不可用（若 `innerWidth` / `innerHeight` 也不可用则视口为
-`0`）且跳过 `<html>` 属性写入（本次补丁）。
+`0`）且跳过 `<html>` 属性写入（`1.0.0`）。
 
 首次初始化会补读一次视口（`rt.refreshViewport()`），并创建 detached `effectScope(true)` 中的
 `useColorMode` / watcher / 状态。初始化失败时回滚 `environmentScope`、`colorMode`、`isDark`、`state`、
@@ -215,8 +215,8 @@ interface ComposablesPlugin {
 `setupEnvironment(options)`，随后把 `useEnvironment()` 的返回值挂到
 `app.config.globalProperties.$env`：
 
-- `options` 与 `EnvironmentOptions` 相同；不传 / `null` / 非对象 / 数组 / revoked Proxy 时交给 `useEnvironment()` 的懒初始化（未初始化时按默认配置，不触发 `setupEnvironment` 调用；数组与 revoked Proxy 的守卫异常在本次补丁捕获）；`options` 为合法对象时，单个字段 getter 抛错只丢弃该字段（本次补丁）。
-- `app` 不是对象、缺少 `config.globalProperties`（含抛错 getter 的 Proxy / revoked Proxy）时跳过安装并输出 dev 告警，不抛原生 `TypeError`（形状校验自 `0.6.1` 起）；`app.config.globalProperties` 只安全读取一次并写入 `$env`，后续不再触碰原 `app` 对象（本次补丁）。
+- `options` 与 `EnvironmentOptions` 相同；不传 / `null` / 非对象 / 数组 / revoked Proxy 时交给 `useEnvironment()` 的懒初始化（未初始化时按默认配置，不触发 `setupEnvironment` 调用；数组与 revoked Proxy 的守卫异常在 `1.0.0` 捕获）；`options` 为合法对象时，单个字段 getter 抛错只丢弃该字段（`1.0.0`）。
+- `app` 不是对象、缺少 `config.globalProperties`（含抛错 getter 的 Proxy / revoked Proxy）时跳过安装并输出 dev 告警，不抛原生 `TypeError`（形状校验自 `0.6.1` 起）；`app.config.globalProperties` 只安全读取一次并写入 `$env`，后续不再触碰原 `app` 对象（`1.0.0`）。
 - **安装即初始化**：`options` 只能在 `app.use()` 时给；初始化之后再调用带 `options` 的
   `setupEnvironment()` 不会生效；**dev 构建**下会 `console.warn` 提示，生产构建静默。
 - 非法 `app` 只在 dev 构建（`import.meta.env?.DEV === true`）下输出一条 `console.warn`（每次非法安装都会输出，不是一次性告警），生产构建静默且不抛错。
@@ -259,7 +259,7 @@ function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp;
 - 允许重复调用覆盖，后者生效；
 - 实例形状校验：`request` / `get` / `delete` / `head` / `options` / `post` / `put` / `patch` /
   `postForm` / `putForm` / `patchForm` / `getUri` 必须为函数；读取属性使用 `try/catch`，
-  Proxy / 抛错 getter / revoked Proxy 按非法处理；`Array.isArray` 也在 `try/catch` 内（本次补丁）；
+  Proxy / 抛错 getter / revoked Proxy 按非法处理；`Array.isArray` 也在 `try/catch` 内（`1.0.0`）；
   实例可以是普通对象或可调用函数对象（`axios.create()` 返回带方法的函数）；不修改传入实例；
 - 非法入参（`undefined`、`null` 以外的非对象、数组、缺少方法、revoked Proxy）抛 `TypeError`，且不污染原默认实例；`null` 清空默认实例。
 
@@ -276,7 +276,7 @@ function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp;
 - `options` 省略 / `undefined` / `null` / 非对象 / 数组 / revoked Proxy / 形状读取抛错 → 按默认配置处理，
   后续不再触碰原对象；
 - 入口按白名单逐字段读取 `instance` / `autoCancel` / `immediate`，单个字段 getter 抛错只丢弃该字段，
-  其余选项继续生效（本次补丁）；
+  其余选项继续生效（`1.0.0`）；
 - 显式传入非法 `options.instance` → 抛 `TypeError`（即使存在默认实例也不静默回退）；
 - 未传 `instance` 且没有默认实例 → 抛 `TypeError`（提示先 `setupHttp` 或传 `instance`）；
 - `autoCancel`（以及 `useHttp` 的 `immediate`）非严格 `boolean` 回退默认。
@@ -452,11 +452,11 @@ interface HttpRequestHandle<T = any> {
 
 | 场景 | 结果 |
 | --- | --- |
-| `setupHttp` 非法实例（含 `undefined`、非对象、数组、缺少方法、Proxy / 抛错 getter / revoked Proxy） | 同步抛 `TypeError`（`Array.isArray` 异常在守卫内捕获：本次补丁），默认实例保持不变 |
+| `setupHttp` 非法实例（含 `undefined`、非对象、数组、缺少方法、Proxy / 抛错 getter / revoked Proxy） | 同步抛 `TypeError`（`Array.isArray` 异常在守卫内捕获：`1.0.0`），默认实例保持不变 |
 | `useHttp` / `useSyncHttp` 显式 `options.instance` 非法（非 `null` / `undefined` 且不是合法实例） | 同步抛 `TypeError` |
 | `useHttp` / `useSyncHttp` 无可用实例（未传合法 `instance` 且默认实例为空） | 同步抛 `TypeError` |
 | `options` 省略 / `undefined` / `null` / 非对象 / 数组 / revoked Proxy / 读取抛错 | 按默认配置处理，不因 `options` 本身抛错；仍受「无可用实例」约束 |
-| `options` 单个字段 getter 抛错 | 只丢弃该字段，其余选项继续生效（本次补丁） |
+| `options` 单个字段 getter 抛错 | 只丢弃该字段，其余选项继续生效（`1.0.0`） |
 | `options.autoCancel` / `useHttp` 的 `options.immediate` 非法 | 仅严格 `boolean` 生效，其余回退默认 `true`，不抛错 |
 | 请求 `config` 省略 / `undefined` / `null` / 非对象 / 数组 / 函数 / 不可遍历 / revoked Proxy | 按空配置处理，不抛错 |
 | 请求 `config` 单个字段 getter 抛错 | 只丢弃该字段，其余字段继续保留，不抛错 |
@@ -497,7 +497,7 @@ function useColorMode(
 | `storageKey`             | `string`    | `"vueuse-color-scheme"` | 持久化 key；非字符串 / 空串回落默认 key（0.6.1）                       | 0.3.3 |
 | `initialValue`           | `ColorMode` | `"auto"`                | storage 中不存在值时使用的主题；非三值回落 `"auto"`                    | 0.3.3 |
 | `emitAuto`               | `boolean`   | `false`                 | 读到的值是否保留 `"auto"`；`false` 时读到系统解析后的 `light` / `dark`；仅严格 boolean | 0.3.3 |
-| `storage`                | `Storage`   | `window.localStorage`   | 自定义 storage 后端；需具备 `getItem` / `setItem` / `removeItem` 方法（0.6.1），数组按不可用处理（本次补丁） | 0.3.3 |
+| `storage`                | `Storage`   | `window.localStorage`   | 自定义 storage 后端；需具备 `getItem` / `setItem` / `removeItem` 方法（0.6.1），数组按不可用处理（`1.0.0`） | 0.3.3 |
 | `listenToStorageChanges` | `boolean`   | `true`                  | 是否监听跨标签页的 `storage` 事件；仅严格 boolean                      | 0.3.3 |
 | `disableTransition`      | `boolean`   | `true`                  | 切换主题时是否临时禁用 CSS 过渡；仅严格 boolean                        | 0.3.3 |
 
@@ -515,11 +515,11 @@ function useColorMode(
   回落到 `"auto"`，不会把非法值写进 storage。`storageKey` 非字符串或为空时回落到默认 key；
   `storage` 不是 Web Storage 形状（缺少 `getItem` / `setItem` / `removeItem` 任一函数，或为数组 /
   revoked Proxy / 抛错 getter）时按不可用处理（形状校验自 `0.6.1` 起；数组判定与守卫内
-  `Array.isArray` 本次补丁），自定义 storage 不可用或未传且无 DOM 时退化为纯内存。
+  `Array.isArray` `1.0.0`），自定义 storage 不可用或未传且无 DOM 时退化为纯内存。
   显式传 `storage: null` 按不可用处理（纯内存），不会回退 `window.localStorage`。
   布尔选项 `emitAuto` / `listenToStorageChanges` / `disableTransition` 只认严格 `boolean`，
-  其它值回退默认。`options` 为 `null` / 非对象 / 数组 / revoked Proxy 时按空配置处理（`0.6.1` / revoked Proxy 本次补丁）；
-  入口逐字段安全读取，单个字段 getter 抛错只丢弃该字段，其余选项继续生效（本次补丁）。
+  其它值回退默认。`options` 为 `null` / 非对象 / 数组 / revoked Proxy 时按空配置处理（`0.6.1` / revoked Proxy `1.0.0`）；
+  入口逐字段安全读取，单个字段 getter 抛错只丢弃该字段，其余选项继续生效（`1.0.0`）。
 - **read-time writeDefaults**：读取阶段若 key 不存在，会**同步**把 `initialValue` 写回 storage，
   在函数返回前完成；`useEnvironment` 的初始化回滚依赖这个时机。
 - **DOM 副作用**：只维护 `<html>` 上的 `.light` / `.dark`，不改 `data-*` 属性；
@@ -560,7 +560,7 @@ function usePreferredDark(): ComputedRef<boolean>;
 属性读取抛错、`matchMedia()` 调用抛错或 query 非法时恒为 `false`，不抛错。
 有 `addEventListener` 时注册 `change` 监听并随 scope 清理；老 Safari 只有 `addListener` /
 `removeListener` 时同样按 `getCurrentScope()` 守卫注册与摘除，`addListener` 抛错保持初始值，
-`removeListener` 抛错忽略（属性读取异常由安全读取兜底，本次补丁加固）。
+`removeListener` 抛错忽略（属性读取异常由安全读取兜底，`1.0.0` 加固）。
 
 ## useEventListener
 
@@ -619,11 +619,11 @@ function useEventListener<E extends Event = Event>(
   上，调用方组件卸载不会移除它们。
 - **`resize` 合帧**：用 `requestAnimationFrame` 合帧，每帧最多读取一次布局；无 rAF 或
   `window.requestAnimationFrame` 读取抛错的环境降级为 `setTimeout(…, 16)`（首次真正需要合帧时探测并缓存，
-  本次补丁）。`visualViewport.resize` 同样合帧。
+  `1.0.0`）。`visualViewport.resize` 同样合帧。
 - **视口读取**：`window.innerWidth` / `innerHeight` 读取抛错 / 非有限数字 / 非正数（含负数）按不可用
   处理并回退 `clientWidth` / `clientHeight`；`document.documentElement` 读取抛错时 `clientWidth` /
   `clientHeight` 回退不可用并跳过 `<html>` 属性写入；`screen.orientation.angle` 非有限数按 `0`
-  （本次补丁）。
+  （`1.0.0`）。
 - **`orientationchange` / `pageshow`**：立即读取一次，再延迟 **120ms** 补读一次
   （iOS 的 `orientationchange` 可能早于尺寸更新）。120ms 补读不挂在 `resize` 上。
 - **首次初始化补读**：先调用一次刷新视口的逻辑，runtime 创建时读到的旧值（预渲染、隐藏
@@ -653,7 +653,7 @@ function useEventListener<E extends Event = Event>(
 `height` 非有限数或非数字时视为 viewport 不可用，继续回退 orientation API 或 `fallback`，不会把
 `landscape` 误判成 `portrait`。自 `0.6.1` 起签名放宽为
 `resolveOrientation(input?: Partial<OrientationInput> | null)`，调用方可以省略尺寸，
-只传 `screenType` / `legacyWindowOrientation`。本次补丁起入口逐字段安全读取，Proxy / 单个字段
+只传 `screenType` / `legacyWindowOrientation`。自 `1.0.0` 起入口逐字段安全读取，Proxy / 单个字段
 getter 抛错只丢弃该字段，其余读数继续参与判定；数组冒充对象（含带自有属性的数组）与 revoked Proxy
 输入按全部读数不可用处理。
 
@@ -738,7 +738,7 @@ function useUserAgent(): UserAgentState;
   `maxTouchPoints` / `screenShortSide` 非有限数按不可用处理；`clientHints` 非对象、platform
   非字符串或非 Android、platformVersion 非字符串时视为拿不到版本（`platform` 缺省时仍按 Android 解析）。
   自 `0.6.1` 起签名放宽为 `parseUserAgent(input?: UserAgentInput | null)`，可以省略参数。
-  本次补丁起入口逐字段安全读取，Proxy / 单个字段 getter 抛错只丢弃该字段，其余字段继续解析；
+  自 `1.0.0` 起入口逐字段安全读取，Proxy / 单个字段 getter 抛错只丢弃该字段，其余字段继续解析；
   数组冒充对象（含带自有属性的数组）与 revoked Proxy 输入按空快照处理；后续不再读取原输入对象的其它字段
   （嵌套 `clientHints` 在解析系统版本时按其自身字段安全读取）。
 
@@ -791,7 +791,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
 - **视口为 0**：合法状态，不以 `screen` 物理尺寸兜底；方向可回退 orientation API 或 `fallback`。
 - **数值归一范围**：`readViewportNumber` 拒绝抛错、错误类型、非有限数字与非正数（`<= 0` 按 `0` 并回退
   `clientWidth` / `clientHeight`）；`readLegacyOrientation` 与 `toFiniteNumber` 只接受有限数字；
-  `screen.orientation.angle` 非有限数按 `0`（本次补丁）。
+  `screen.orientation.angle` 非有限数按 `0`（`1.0.0`）。
 - **UA 形态标记与平台名解耦**：`isTablet` 的 `/Tablet/i` 与 `isMobile` 的 `/Windows Phone|IEMobile/i`
   判断不依赖 `osName`，因此仅含这些标记的裁剪 UA 可能出现 `osName = null` 但 `isTablet` 或 `isMobile`
   为 `true`；「平台未知时三形态全 false」只对不含这些标记的 UA 成立。
@@ -805,7 +805,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
   SSR 下始终不挂 `storage` 监听、不执行 `<html>` class 写入。
 - **`usePreferredDark` / 内部 `useMediaQuery` 的降级范围**：`window.matchMedia`、`mql.matches`、
   `mql.addEventListener`、`mql.addListener` 的属性读取与 `matchMedia()` / `addListener()` 调用都已用
-  `safeRead` / `try/catch` 守卫（属性读取本次补丁），抛错按缺失 / `false` / 不走对应分支处理，不再同步上抛；
+  `safeRead` / `try/catch` 守卫（属性读取 `1.0.0`），抛错按缺失 / `false` / 不走对应分支处理，不再同步上抛；
   `useEnvironment` 创建 runtime 时调用 `usePreferredDark` 也受此保护。`mql.removeListener` 调用抛错同样忽略。
 - **HTTP 实例级状态**：只有 `loading` / `pendingCount` 与 `cancel` / `cancelAll`，无实例级 `data` /
   `error` / `clearError`；请求结果与错误只在各自句柄 / Promise。

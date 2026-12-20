@@ -26,27 +26,27 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 
 | 常见痛点                                                                       | VueBoot 的做法                                                        |
 | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| 每个项目重写 JWT 适配 token 状态管理：并发重复刷新、刷新失败递归 401、登出竞态 | `@vueboot/http` 内置单飞刷新、版本守卫、冷却与重放上限                |
+| 每个项目重写 JWT 适配 token 状态管理：并发重复刷新、刷新失败递归 401、登出竞态、循环依赖 | `@vueboot/http` 内置单飞刷新、版本守卫、冷却与重放上限                |
 | 事件管理分散、卸载忘记 `off`，监听器泄漏、重复触发                             | `@vueboot/event` 基于 `EffectScope` 自动清理，并支持多 App / SSR 隔离 |
 | 主题、横竖屏、UA 判断散落在各页面，SSR 下访问 `window` 报错                    | `@vueboot/composables` 提供模块级单例和 DOM 安全降级                  |
 | 后端字段名不稳定，到处写 `a ?? b ?? c` 和类型判断                              | `@vueboot/mapper` 用候选键 + 类型回退 + 错误聚合统一适配              |
-| 到处手写 `isEmpty` / 格式校验 / 命名转换 / 深拷贝合并 / 区间判断               | `@vueboot/helper` 提供零依赖纯函数，具名导入可 tree-shake             |
+| 到处手写 `isEmpty` / 格式校验 / 断言 / 命名转换 / 深拷贝合并 / 区间判断 / 颜色计算 | `@vueboot/helper` 提供零依赖纯函数，具名导入可 tree-shake             |
 
 ## 包一览
 
 | 包                                                       | 能力                                                                  | 必需 peer | 说明                  | Tree-shaking |
 | -------------------------------------------------------- | --------------------------------------------------------------------- | --------- | --------------------- | ------------ |
-| [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端，负责事件、会话状态、持久化与刷新管理 | `axios`   | 不依赖 Vue            | 支持         |
-| [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理                    | `vue`     | 核心零第三方依赖      | 支持         |
+| [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端：JWT / API-KEY 认证、会话事件、持久化、跨 Tab 与刷新管理 | `axios`   | 不依赖 Vue            | 支持         |
+| [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理 + 多 App / SSR 隔离 | `vue`     | 核心零第三方依赖      | 支持         |
 | `@vueboot/event/core`                                    | 纯事件管理器（无 Vue 依赖）                                           | 无        | 从子路径导入          | 支持         |
-| [`@vueboot/composables`](packages/composables/README.md) | Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装                     | `vue`     | 模块级单例            | 支持         |
+| [`@vueboot/composables`](packages/composables/README.md) | Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装                     | `vue`     | 模块级只读单例        | 支持         |
 | `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue 依赖，DOM 访问有守卫）                   | 无        | 从子路径导入          | 支持         |
 | `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无        | 从子路径导入          | 支持         |
 | `@vueboot/composables/environment`                       | 主题 / 横竖屏 / 视口状态的窄入口                                      | `vue`     | 从子路径导入          | 支持         |
 | `@vueboot/composables/use-user-agent`                    | UA 响应式状态的窄入口                                                 | `vue`     | 从子路径导入          | 支持         |
 | `@vueboot/composables/use-http`                          | Axios 请求封装（`useHttp` / `useSyncHttp`）                           | `vue`、可选 `axios` | 从子路径导入 | 支持    |
 | [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无        | 可独立用于 Node / SSR | 支持         |
-| [`@vueboot/helper`](packages/helper/README.md)           | 零依赖验证 / 字符串 / 数字 / 对象 / 颜色等工具函数                    | 无        | 可独立用于 Node / SSR | 支持         |
+| [`@vueboot/helper`](packages/helper/README.md)           | 零依赖断言 / 验证 / 字符串 / 数字与格式化 / 随机 / 对象 / 函数 / 颜色工具 | 无        | 可独立用于 Node / SSR | 支持         |
 
 五个包互不 import，可单独安装、单独 tree-shake。版本号通过 Changesets `fixed` 保持同步，不提供聚合包（原因见[设计原则](#设计原则)）。
 
@@ -162,26 +162,28 @@ const card = Mapper.define({
 
 ```ts
 // 通用工具函数
-import { isEmpty, isEmail, camelCase, rangeClamp } from "@vueboot/helper";
+import { isEmpty, isEmail, camelCase, rangeClamp, assertToInteger } from "@vueboot/helper";
 
 isEmpty("  "); // false —— 空白字符串不算空
 isEmail("dev@example.com"); // true
 camelCase("user_profile-name"); // "userProfileName"
 rangeClamp(120, 0, 100); // 100
+assertToInteger("42", { coerce: true }); // 42，断言失败按约定抛 TypeError / RangeError
 ```
 
-各包完整 API、选项和边界条件见对应子包的 API 文档（子包 `README.md` 中有链接，`@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` / `@vueboot/helper` 位于 `packages/<name>/docs/API.md`）；
-用户用法与快速开始看各包 `README.md`。
+各包完整 API、选项和边界条件见对应子包的接口文档（五个包统一位于
+`packages/<name>/docs/API.md`，并附带 `docs/design.md` 与各主题专题文档、`docs/CHANGELOG.md`，
+随 npm 产物发布）；用户用法与快速开始看各包 `README.md`。
 
 ## 子包介绍
 
 | 包                     | 一句话介绍                                                                                                                                                                                                         | 文档                                                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化与只读会话视图；`refresh` 可省略，未配置时仅做注入与持久化。                                                               | [用法](packages/http/README.md) · [API](packages/http/docs/API.md)               |
-| `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/docs/API.md)         |
-| `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
+| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT / JWT + API-KEY / API-KEY 三种认证组合、单飞刷新与重放安全、三种持久化策略、跨 Tab 同步与 Web Locks 刷新单飞、响应解包、错误归一化、只读会话视图（`0.9.0`）；`refresh` 可省略，未配置时仅做注入与持久化。 | [用法](packages/http/README.md) · [API](packages/http/docs/API.md)               |
+| `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` / `useEventOnce` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离，`@vueboot/event/core` 可在非 Vue 环境使用。 | [用法](packages/event/README.md) · [API](packages/event/docs/API.md)         |
+| `@vueboot/composables` | 模块级只读响应式环境状态：`useEnvironment` 管理主题（含跨标签页同步）与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
 | `@vueboot/mapper`      | 零依赖纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                               | [用法](packages/mapper/README.md) · [API](packages/mapper/docs/API.md)       |
-| `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/docs/API.md)     |
+| `@vueboot/helper`      | 零依赖工具函数：断言（带类型收窄与 `assertTo*` 返回包装，支持严格 JSON 数字 `coerce`）、空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机字符串 / 随机整数与浮点（`randomIntegerWith` / `randomFloatWith`）、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/docs/API.md)     |
 
 ## 示例项目
 
@@ -203,6 +205,7 @@ rangeClamp(120, 0, 100); // 100
 - **SSR / DOM 安全**：访问 `window` / `document` / `navigator` / `localStorage` 前必须守卫。
 - **不含应用层代码**：不依赖业务项目、API 层、配置、日志实现、视图或 store。
 - **行为可预期**：刷新、派发、映射等核心路径都有明确的不变量与测试覆盖。
+- **中文文档 + 英文运行时文案**：文档、注释与测试描述使用简体中文；运行时抛出的错误 `message`、`MapperError.issues` 文案与开发期告警统一使用英文，便于跨语言日志聚合与检索。
 
 ## 开发
 
@@ -219,7 +222,7 @@ pnpm build         # 所有包（tsup → dist）
 pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.config.ts）会失败
 ```
 
-最近一次全量结果：
+最近一次全量结果（65 个测试文件 / 1515 条用例）：
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
@@ -235,10 +238,11 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 ## 版本与发布
 
 - 五个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
+- 自 `1.0.0` 起公开接口与函数签名冻结，进入 `1.x` 维护状态：仅做维护和迭代优化（向后兼容的修复、文档与测试完善及非破坏性优化）；详见 [CHANGELOG.md](./CHANGELOG.md)。
 - 自动发布（Changesets PR 模式）：
   1. 改动后执行 `pnpm changeset`，提交并 push `main`；
   2. [Release workflow](.github/workflows/release.yml) 创建 / 更新「Version Packages」PR；
-  3. review 版本与 CHANGELOG 后合并；
+  3. review 版本与 CHANGELOG 后合并（发布说明同步更新到根 [CHANGELOG.md](./CHANGELOG.md) 与各包 `docs/CHANGELOG.md`）；
   4. workflow 自动发布五个包并打版本 tag。
 - 认证使用 npm Trusted Publishing（OIDC），五个包分别在 npm 包设置中绑定
   `ygzhang-lab/vueboot` 与 `release.yml`；CI 不需要 `NPM_TOKEN`。
@@ -253,5 +257,6 @@ pnpm release       # pnpm -r publish --access public
 ```
 
 - 发布目标固定为 npmjs（`publishConfig.registry`）。
+- 发布说明见 [CHANGELOG.md](./CHANGELOG.md)。
 - 消费者需 Node 18+ / 现代浏览器 / Vite 等 ESM 构建环境。
 - 许可证为 [MIT](LICENSE)。

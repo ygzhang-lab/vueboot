@@ -19,14 +19,13 @@
 
 ## 版本约定
 
-除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前已发布版本为 `0.9.0`。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前已发布版本为 `1.0.0`。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
-本次分支包含两部分变更：
+`1.0.0` 的变更：
 
-- **新增公开 API 与数值断言收紧（minor 级别，标注为 `0.10.0`）**：新增 9 个 `assertTo*` 断言返回包装函数（`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray`）以及整数断言 `assertInteger`、范围成员断言 `assertScope`，见[断言返回包装函数](#断言返回包装函数0100-新增)；数值断言（`assertNumber` / `assertInteger` / `assertScope` / `assertRangeNumber` / `assertPrecision` 及对应包装）收紧为有限数字 / 有限整数（拒绝 `NaN` / `±Infinity`），并新增 `NumberAssertOptions.coerce` 支持严格 JSON 数字字符串（默认 `false` 严格模式），见[断言函数](#断言函数)。同时 `0.10.0` 将 `randomInt` / `randomFloat` 改名为 `randomIntegerWith` / `randomFloatWith`（不保留旧名称导出，错误消息前缀同步更新），见[随机函数](#随机函数)。对应 changeset `.changeset/helper-assert-to-wrappers.md`、`.changeset/helper-assert-number-finite-coerce.md`、`.changeset/helper-assert-scope.md` 与 `.changeset/helper-random-rename.md`；
-- **文档与测试整理（patch 级别）**：见 `.changeset/helper-docs-tests-hardening.md`，不改变既有非数值断言签名与合法输入的默认行为；新增的非破坏性兜底统一标注为「**本次补丁**」，汇总见[入参兜底与当前边界](#入参兜底与当前边界)。
-
-Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次新增接口的目标版本，实际发布版本以 Changesets 生成结果为准。
+- **新增公开 API 与数值断言收紧**：新增 9 个 `assertTo*` 断言返回包装函数（`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray`）以及整数断言 `assertInteger`、范围成员断言 `assertScope`，见[断言返回包装函数](#断言返回包装函数100-新增)；数值断言（`assertNumber` / `assertInteger` / `assertScope` / `assertRangeNumber` / `assertPrecision` 及对应包装）收紧为有限数字 / 有限整数（拒绝 `NaN` / `±Infinity`），并新增 `NumberAssertOptions.coerce` 支持严格 JSON 数字字符串（默认 `false` 严格模式），见[断言函数](#断言函数)。同时将 `randomInt` / `randomFloat` 改名为 `randomIntegerWith` / `randomFloatWith`（不保留旧名称导出，错误消息前缀同步更新），见[随机函数](#随机函数)；
+- **破坏性变更：运行时文案统一英文**：断言错误 `message`、随机函数错误前缀与其余运行时错误 / 告警文本统一使用英文，文档中的消息引用与测试断言同步更新；
+- **文档与测试整理与入参兜底加固**：不改变既有非数值断言签名与合法输入的默认行为；新增的形状异常兜底统一标注为 `1.0.0`，汇总见[入参兜底与当前边界](#入参兜底与当前边界)。
 
 表格的「版本」列即接口引入版本。
 
@@ -35,23 +34,23 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 | 函数                | 签名                                                     | 返回                    | 说明                       | 版本  |
 | ------------------- | -------------------------------------------------------- | ----------------------- | -------------------------- | ----- |
 | `assertString`      | `assertString(val, options?): asserts val is string`     | `asserts val is string` | 断言值是字符串             | 0.4.0 |
-| `assertNumber`      | `assertNumber(val, options?): asserts val is number`（`coerce: true` 重载返回 `void`） | `asserts val is number` | 断言值是有限数字；`NumberAssertOptions`（含 `coerce`） | 0.4.0（有限数值与 `coerce`：0.10.0） |
-| `assertInteger`     | `assertInteger(val, options?): asserts val is number`（`coerce: true` 重载返回 `void`） | `asserts val is number` | 断言值是有限整数（`Number.isInteger`）；支持 `coerce` | 0.10.0（本次新增） |
-| `assertScope`       | `assertScope(val: unknown, scope: readonly (number \| string)[], options?: NumberAssertOptions): asserts val is number \| string` | `asserts val is number \| string` | 断言 `val` 属于 `scope` 允许值数组；支持 `coerce` | 0.10.0（本次新增） |
-| `assertRangeNumber` | `assertRangeNumber(min: number \| string, max: number \| string, options?: NumberAssertOptions): void` | `void` | 断言区间合法（有限边界）；`coerce` 支持 JSON 数字字符串 | 0.4.0（有限边界与 `coerce`：0.10.0） |
-| `assertPrecision`   | `assertPrecision(precision: number \| string, options?: NumberAssertOptions): void` | `void` | 断言精度是 `0..100` 的整数；`coerce` 支持 JSON 数字字符串 | 0.4.0（`coerce`：0.10.0） |
+| `assertNumber`      | `assertNumber(val, options?): asserts val is number`（`coerce: true` 重载返回 `void`） | `asserts val is number` | 断言值是有限数字；`NumberAssertOptions`（含 `coerce`） | 0.4.0（有限数值与 `coerce`：1.0.0） |
+| `assertInteger`     | `assertInteger(val, options?): asserts val is number`（`coerce: true` 重载返回 `void`） | `asserts val is number` | 断言值是有限整数（`Number.isInteger`）；支持 `coerce` | 1.0.0（本次新增） |
+| `assertScope`       | `assertScope(val: unknown, scope: readonly (number \| string)[], options?: NumberAssertOptions): asserts val is number \| string` | `asserts val is number \| string` | 断言 `val` 属于 `scope` 允许值数组；支持 `coerce` | 1.0.0（本次新增） |
+| `assertRangeNumber` | `assertRangeNumber(min: number \| string, max: number \| string, options?: NumberAssertOptions): void` | `void` | 断言区间合法（有限边界）；`coerce` 支持 JSON 数字字符串 | 0.4.0（有限边界与 `coerce`：1.0.0） |
+| `assertPrecision`   | `assertPrecision(precision: number \| string, options?: NumberAssertOptions): void` | `void` | 断言精度是 `0..100` 的整数；`coerce` 支持 JSON 数字字符串 | 0.4.0（`coerce`：1.0.0） |
 | `assertArray`       | `assertArray(val, options?): asserts val is unknown[]`   | `asserts val is unknown[]` | 断言值是数组            | 0.4.0 |
 | `assertRecord`      | `assertRecord<T>(val, options?): asserts val is T`       | `asserts val is T`      | 断言值是普通对象           | 0.6.0 |
 | `assertRecordArray` | `assertRecordArray<T>(val, options?): asserts val is T[]` | `asserts val is T[]`   | 断言值是普通对象数组       | 0.6.0 |
-| `assertToString`    | `assertToString(val: unknown, options?: AllowEmptyOptions): string` | `string` | 断言字符串并返回原值 | 0.10.0（本次新增） |
-| `assertToNumber`    | `assertToNumber(val: unknown, options?: NumberAssertOptions): number` | `number` | 断言有限数字并返回数字（`coerce` 时返回转换结果） | 0.10.0（本次新增） |
-| `assertToInteger`   | `assertToInteger(val: unknown, options?: NumberAssertOptions): number` | `number` | 断言有限整数并返回数字（`coerce` 时返回转换结果） | 0.10.0（本次新增） |
-| `assertToScope`     | `assertToScope<T extends number \| string>(val: T, scope: readonly (number \| string)[], options?: NumberAssertOptions): T \| number \| string` | `number \| string` | 断言 `val` 属于 `scope` 并返回（`coerce` 时返回归一化值） | 0.10.0（本次新增） |
-| `assertToRangeNumber` | `assertToRangeNumber(value: unknown, min: number \| string, max: number \| string, options?: NumberAssertOptions): number` | `number` | 断言值在闭区间内并返回数字（`coerce` 时返回转换结果） | 0.10.0（本次新增） |
-| `assertToPrecision` | `assertToPrecision(precision: number \| string, options?: NumberAssertOptions): number` | `number` | 断言精度合法并返回数字（`coerce` 时返回转换结果） | 0.10.0（本次新增） |
-| `assertToArray`     | `assertToArray(val: unknown, options?: AllowEmptyOptions): unknown[]` | `unknown[]` | 断言数组并返回原值 | 0.10.0（本次新增） |
-| `assertToRecord`    | `assertToRecord<T>(val: unknown, options?: AllowEmptyOptions): T` | `T` | 断言普通对象并返回原值 | 0.10.0（本次新增） |
-| `assertToRecordArray` | `assertToRecordArray<T>(val: unknown, options?: AllowEmptyOptions): T[]` | `T[]` | 断言普通对象数组并返回原值 | 0.10.0（本次新增） |
+| `assertToString`    | `assertToString(val: unknown, options?: AllowEmptyOptions): string` | `string` | 断言字符串并返回原值 | 1.0.0（本次新增） |
+| `assertToNumber`    | `assertToNumber(val: unknown, options?: NumberAssertOptions): number` | `number` | 断言有限数字并返回数字（`coerce` 时返回转换结果） | 1.0.0（本次新增） |
+| `assertToInteger`   | `assertToInteger(val: unknown, options?: NumberAssertOptions): number` | `number` | 断言有限整数并返回数字（`coerce` 时返回转换结果） | 1.0.0（本次新增） |
+| `assertToScope`     | `assertToScope<T extends number \| string>(val: T, scope: readonly (number \| string)[], options?: NumberAssertOptions): T \| number \| string` | `number \| string` | 断言 `val` 属于 `scope` 并返回（`coerce` 时返回归一化值） | 1.0.0（本次新增） |
+| `assertToRangeNumber` | `assertToRangeNumber(value: unknown, min: number \| string, max: number \| string, options?: NumberAssertOptions): number` | `number` | 断言值在闭区间内并返回数字（`coerce` 时返回转换结果） | 1.0.0（本次新增） |
+| `assertToPrecision` | `assertToPrecision(precision: number \| string, options?: NumberAssertOptions): number` | `number` | 断言精度合法并返回数字（`coerce` 时返回转换结果） | 1.0.0（本次新增） |
+| `assertToArray`     | `assertToArray(val: unknown, options?: AllowEmptyOptions): unknown[]` | `unknown[]` | 断言数组并返回原值 | 1.0.0（本次新增） |
+| `assertToRecord`    | `assertToRecord<T>(val: unknown, options?: AllowEmptyOptions): T` | `T` | 断言普通对象并返回原值 | 1.0.0（本次新增） |
+| `assertToRecordArray` | `assertToRecordArray<T>(val: unknown, options?: AllowEmptyOptions): T[]` | `T[]` | 断言普通对象数组并返回原值 | 1.0.0（本次新增） |
 | `isEmpty`           | `isEmpty(value: unknown): boolean`                             | `boolean`  | 判断值是否为空                       | 0.4.0 |
 | `isNumeric`         | `isNumeric(value: unknown): boolean`                           | `boolean`  | 判断是否为数字或数字字符串           | 0.4.0 |
 | `isHex`             | `isHex(value: unknown): boolean`                               | `boolean`  | 判断是否为十六进制数字字符串         | 0.6.0 |
@@ -84,8 +83,8 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 | `formatKW`          | `formatKW(value: number \| string, precision?): string`        | `string`   | 千（K）/ 万（W）展示                 | 0.4.0 |
 | `randomString`      | `randomString(length?, chars?): string`                        | `string`   | 生成随机字符串                       | 0.4.0 |
 | `randomInteger`     | `randomInteger(length): number`                                | `number`   | 生成指定长度的随机整数（首位非 0）   | 0.4.0 |
-| `randomIntegerWith`         | `randomIntegerWith(min: number, max: number): number`                  | `number`   | 生成 `[min, max]` 内的随机整数       | 0.4.0（0.10.0 由 `randomInt` 改名） |
-| `randomFloatWith`       | `randomFloatWith(min, max, precision?): number`                    | `number`   | 生成 `[min, max]` 内的随机浮点数     | 0.4.0（0.10.0 由 `randomFloat` 改名） |
+| `randomIntegerWith`         | `randomIntegerWith(min: number, max: number): number`                  | `number`   | 生成 `[min, max]` 内的随机整数       | 0.4.0（1.0.0 由 `randomInt` 改名） |
+| `randomFloatWith`       | `randomFloatWith(min, max, precision?): number`                    | `number`   | 生成 `[min, max]` 内的随机浮点数     | 0.4.0（1.0.0 由 `randomFloat` 改名） |
 | `deepClone`         | `deepClone<T>(value: T): T`                                    | `T`        | 深拷贝                               | 0.4.0 |
 | `deepMerge`         | `deepMerge<T extends Record<PropertyKey, unknown>>(...sources: Array<Partial<T>>): T` | `T` | 深合并普通对象 | 0.4.0 |
 | `debounce`          | `debounce(fn, delay?): (...args) => void`                      | `function` | 防抖                                 | 0.4.0 |
@@ -102,7 +101,7 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 | --- | --- | --- | --- |
 | `AssertOptions` | `interface AssertOptions { from?: string; message?: string }` | `assert.ts` | 断言诊断选项 |
 | `AllowEmptyOptions` | `interface AllowEmptyOptions extends AssertOptions { allowEmpty?: boolean }` | `assert.ts` | 字符串 / 数组 / 对象断言的空值选项 |
-| `NumberAssertOptions` | `interface NumberAssertOptions extends AssertOptions { coerce?: boolean }` | `assert.ts` | 数值断言的字符串数字转换选项（`0.10.0` 新增） |
+| `NumberAssertOptions` | `interface NumberAssertOptions extends AssertOptions { coerce?: boolean }` | `assert.ts` | 数值断言的字符串数字转换选项（`1.0.0` 新增） |
 | `Radix` | `type Radix = 10 \| 16` | `number.ts` | `parseInteger` 支持的进制 |
 | `RoundMode` | `type RoundMode = "trunc" \| "floor" \| "ceil" \| "round"` | `number.ts` | `toInteger` 的取整模式 |
 | `RGB` | `interface RGB { r: number; g: number; b: number }` | `color.ts` | 颜色 RGB 对象（量纲按接口区分，见[颜色函数](#颜色函数050-新增)） |
@@ -116,7 +115,7 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 `src/assert.ts`：参数类型与范围的防御性检查。失败时抛 `TypeError`（类型不符）或 `RangeError`（长度 / 范围 / 非有限数值不符）。
 `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`、`assertScope` 及 `assertNumber` / `assertInteger`（严格模式，`coerce` 未开启）声明为 `asserts val is T`，通过后 TypeScript 会收窄参数类型；
 `assertRangeNumber` / `assertPrecision` 与 `assertNumber(..., { coerce: true })` / `assertInteger(..., { coerce: true })` 返回 `void`。
-`assertTo*` 包装函数不声明为 `asserts`，而是在断言成功后直接返回目标类型值（见[断言返回包装函数](#断言返回包装函数0100-新增)）。
+`assertTo*` 包装函数不声明为 `asserts`，而是在断言成功后直接返回目标类型值（见[断言返回包装函数](#断言返回包装函数100-新增)）。
 
 所有断言接收可选的 `AssertOptions`；字符串 / 数组 / 对象断言额外接受 `AllowEmptyOptions`；数值断言（`assertNumber` / `assertInteger` / `assertScope` / `assertRangeNumber` / `assertPrecision` 及对应 `assertTo*`）接受 `NumberAssertOptions`：
 
@@ -125,9 +124,9 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 | `from`       | `string`  | `""`   | 调用来源（如 `"createUser.payload"`），非空时拼进错误消息  |
 | `message`    | `string`  | —      | 消息正文覆盖，默认使用内置文案                             |
 | `allowEmpty` | `boolean` | `true` | 是否允许空字符串 / 空数组 / 空对象；`false` 时空值抛 `RangeError` |
-| `coerce`     | `boolean` | `false` | 数值断言专用：是否允许把字符串形式的 JSON 数字字面量转为数字；仅布尔 `true` 生效（`0.10.0` 新增） |
+| `coerce`     | `boolean` | `false` | 数值断言专用：是否允许把字符串形式的 JSON 数字字面量转为数字；仅布尔 `true` 生效（`1.0.0` 新增） |
 
-**`coerce` 的字符串文法（`0.10.0` 新增）**：只认严格 JSON 数字字面量
+**`coerce` 的字符串文法（`1.0.0` 新增）**：只认严格 JSON 数字字面量
 `^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`，即可选负号、无前导零整数、可选小数与指数。
 接受 `"18"`、`"3.14"`、`"-1e3"`、`"1e3"`、`"-0"`、`"0"`；拒绝
 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串 / 前后空白 / `01` 等。
@@ -137,8 +136,8 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 错误消息统一以 `[helper]` 开头；`from` 非空时形如 `[helper] createUser.payload: must be a string`。
 `from` 与 `message` 会先 `trim`：空白 `from` 按未传处理，空白 `message` 回退到内置正文。
 `message` 只替换正文，`[helper]` 前缀与 `from` 保留。`options` 传入非对象、`from` / `message` 不是字符串时
-忽略该字段，不会拼接出额外错误；本次补丁起，`options` 为已撤销 Proxy 或字段 getter 抛错时同样按该字段未传处理。
-`allowEmpty` 只有布尔 `false` 才拒绝空值，其它非布尔值（`null` / `0` / `""` 等）按 `true` 处理（本次补丁对齐文档）。
+忽略该字段，不会拼接出额外错误；自 `1.0.0` 起，`options` 为已撤销 Proxy 或字段 getter 抛错时同样按该字段未传处理。
+`allowEmpty` 只有布尔 `false` 才拒绝空值，其它非布尔值（`null` / `0` / `""` 等）按 `true` 处理（`1.0.0` 对齐文档）。
 `coerce` 只有布尔 `true` 才启用，其它非布尔值按 `false`（严格模式）处理。
 
 ### `assertString(val: unknown, options?: AllowEmptyOptions): asserts val is string`
@@ -158,7 +157,7 @@ assertString(1, { from: "createUser.name", message: "name must be a string" });
 
 ### `assertNumber(val: unknown, options?: NumberAssertOptions): asserts val is number`
 
-自 `0.4.0` 起提供；`0.6.0` 起第二个参数改为选项对象；`0.10.0` 起收紧为有限数值并支持 `coerce`。
+自 `0.4.0` 起提供；`0.6.0` 起第二个参数改为选项对象；`1.0.0` 起收紧为有限数值并支持 `coerce`。
 
 **行为**：
 
@@ -177,7 +176,7 @@ const age = assertToNumber("18", { coerce: true }); // 18
 
 ### `assertInteger(val: unknown, options?: NumberAssertOptions): asserts val is number`
 
-自 `0.10.0` 起提供。
+自 `1.0.0` 起提供。
 
 **行为**：
 
@@ -197,7 +196,7 @@ const count = assertToInteger("42", { coerce: true }); // 42
 
 ### `assertScope(val: unknown, scope: readonly (number | string)[], options?: NumberAssertOptions): asserts val is number | string`
 
-自 `0.10.0` 起提供。
+自 `1.0.0` 起提供。
 
 **行为**：
 
@@ -219,7 +218,7 @@ assertScope("1e999", [18], { coerce: true }); // 抛 RangeError: [helper] must b
 
 ### `assertRangeNumber(min: number | string, max: number | string, options?: NumberAssertOptions): void`
 
-自 `0.4.0` 起提供；`0.6.0` 起第三个参数改为选项对象；`0.10.0` 起边界收紧为有限数值并支持 `coerce`、参数类型放宽为 `number | string`。
+自 `0.4.0` 起提供；`0.6.0` 起第三个参数改为选项对象；`1.0.0` 起边界收紧为有限数值并支持 `coerce`、参数类型放宽为 `number | string`。
 
 **行为**：
 
@@ -239,7 +238,7 @@ assertRangeNumber("1", "10", { coerce: true }); // 通过
 
 ### `assertPrecision(precision: number | string, options?: NumberAssertOptions): void`
 
-自 `0.4.0` 起提供；`0.6.0` 起支持第二个选项参数；`0.10.0` 起支持 `coerce`、参数类型放宽为 `number | string`。
+自 `0.4.0` 起提供；`0.6.0` 起支持第二个选项参数；`1.0.0` 起支持 `coerce`、参数类型放宽为 `number | string`。
 
 **行为**：
 
@@ -261,7 +260,7 @@ assertPrecision("2", { coerce: true }); // 通过
 
 **行为**：`Array.isArray(val)` 为 `false` 时抛 `TypeError`。默认允许空数组；
 `allowEmpty: false` 且 `val.length === 0` 时抛 `RangeError`。稀疏数组按 `length` 判断。
-本次补丁起，已撤销 Proxy 按非数组处理（`Array.isArray` 异常安全），抛文档化 `TypeError`。
+自 `1.0.0` 起，已撤销 Proxy 按非数组处理（`Array.isArray` 异常安全），抛文档化 `TypeError`。
 
 ```ts
 assertArray([]); // 通过
@@ -276,7 +275,7 @@ assertArray([], { allowEmpty: false }); // 抛 RangeError
 **行为**：`isPlainObject(val)` 为 `false` 时抛 `TypeError`。默认允许空对象；
 `allowEmpty: false` 且无自有可枚举字符串键时抛 `RangeError`。
 运行时只校验「普通对象」，不校验泛型 `T` 的具体字段；`T` 仅影响类型收窄。
-本次补丁起，`allowEmpty: false` 时若 `Object.keys` 因代理 `ownKeys` / `getOwnPropertyDescriptor` 抛错而无法枚举，按非普通对象抛 `TypeError`（不抛原生错误）。
+自 `1.0.0` 起，`allowEmpty: false` 时若 `Object.keys` 因代理 `ownKeys` / `getOwnPropertyDescriptor` 抛错而无法枚举，按非普通对象抛 `TypeError`（不抛原生错误）。
 
 ```ts
 assertRecord({ a: 1 }); // 通过
@@ -293,7 +292,7 @@ assertRecord({}, { allowEmpty: false }); // 抛 RangeError
 默认允许空数组；`allowEmpty: false` 且数组为空时抛 `RangeError`。
 `allowEmpty` 只约束数组本身，不作用于元素。传入 `from` 时，元素错误消息会带上下标；
 传入 `message` 时，数组级与元素级错误都使用该正文。
-本次补丁起，已撤销 Proxy 按非数组处理；数组代理读取 `length` 抛错按非数组抛 `TypeError`，
+自 `1.0.0` 起，已撤销 Proxy 按非数组处理；数组代理读取 `length` 抛错按非数组抛 `TypeError`，
 读取元素抛错按元素非法抛 `TypeError`（保留 `from[index]` 与 `message`）。
 
 ```ts
@@ -303,7 +302,7 @@ assertRecordArray([{ a: 1 }, 1], { from: "list" });
 assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 ```
 
-### 断言返回包装函数（0.10.0 新增）
+### 断言返回包装函数（1.0.0 新增）
 
 `assertTo*` 是断言函数的返回包装：内部复用同源断言，断言失败按约定抛出 `TypeError` / `RangeError`（消息与选项处理完全一致），断言成功返回断言目标类型的数据，适合在变量赋值、函数参数归一化与解构中一步完成「校验 + 取值」。
 
@@ -718,7 +717,7 @@ maskSensitive(13812345678); // "138****5678"
 
 **行为与边界**：
 
-- `min` / `max` 不是数字时抛 `TypeError`；`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`0.10.0` 起由 `assertRangeNumber` 的有限边界收紧）时抛 `RangeError`。
+- `min` / `max` 不是数字时抛 `TypeError`；`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`1.0.0` 起由 `assertRangeNumber` 的有限边界收紧）时抛 `RangeError`。
 - `value` 为 `NaN` 时返回 `NaN`；`±Infinity` 按区间正常截断。
 - 不做取整、不做类型转换；自 `0.5.0` 起 `value` 不是 `number` 时返回 `NaN`，
   `inRange` 对应返回 `false`，不会因 `Symbol` 等类型抛原生 `TypeError`。
@@ -792,7 +791,7 @@ toCeil("abc", 2); // 0
 **行为与边界**：
 
 - 闭区间：端点算在内。
-- `min` / `max` 不是数字时抛 `TypeError`；`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`0.10.0` 起由 `assertRangeNumber` 的有限边界收紧）时抛 `RangeError`。
+- `min` / `max` 不是数字时抛 `TypeError`；`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`1.0.0` 起由 `assertRangeNumber` 的有限边界收紧）时抛 `RangeError`。
 - `value` 为 `NaN` 或不是 `number` 时返回 `false`。
 - 不做取整、不做类型转换。
 
@@ -954,7 +953,7 @@ formatMoneyUpper("abc"); // ""
 
 - 单位按 1024 进位：`B` / `KB` / `MB` / `GB` / `TB` / `PB`；超过 `PB` 继续以 `PB` 表示。
 - 使用 `Math.ceil` 语义向上舍入保留 `precision` 位小数，默认 2 位；超大数值不会被安全整数范围钳制（自 `0.6.0`）。
-- 边界：超大值（如 `1e300`）配合极大 `precision`（如 `100`）时乘法溢出为 `Infinity`，此时回退到未按精度缩放的当前单位数值（仍带对应单位）输出（本次补丁固化测试）。
+- 边界：超大值（如 `1e300`）配合极大 `precision`（如 `100`）时乘法溢出为 `Infinity`，此时回退到未按精度缩放的当前单位数值（仍带对应单位）输出（`1.0.0` 固化测试）。
 - `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 小于 1024 时直接输出字节数；负数原样输出（如 `-5` → `"-5 B"`）。
 - 非数字返回 `"0 B"`。
@@ -982,7 +981,7 @@ formatBytes(1024, 101); // 抛 RangeError
 - 小于 1000 原样输出数字字符串。
 - 1000~9999 除以 1000 并加 `K`；10000 及以上除以 10000 并加 `W`。
 - 使用 `Math.floor` 语义向下保留 `precision` 位小数，默认 1 位；超大数值不会被安全整数范围钳制（自 `0.6.0`）。
-- 边界：与 `formatBytes` 相同，极大值乘精度因子溢出时回退到未按精度缩放的当前单位数值（仍保留 `K` / `W` 单位，本次补丁固化测试）。
+- 边界：与 `formatBytes` 相同，极大值乘精度因子溢出时回退到未按精度缩放的当前单位数值（仍保留 `K` / `W` 单位，`1.0.0` 固化测试）。
 - `precision` 必须是 `0..100` 的整数，否则抛 `RangeError`；非数字类型抛 `TypeError`。
 - 非数字（含 `NaN`、`±Infinity`）返回 `"-"`。
 
@@ -1064,7 +1063,7 @@ randomInteger(16); // 抛 RangeError
 
 ### `randomIntegerWith(min: number, max: number): number`
 
-自 `0.4.0` 起提供；`0.10.0` 起由 `randomInt` 改名为 `randomIntegerWith`（不保留旧名称导出），签名、行为与错误类型不变，错误消息前缀同步改为 `[helper] randomIntegerWith:`。
+自 `0.4.0` 起提供；`1.0.0` 起由 `randomInt` 改名为 `randomIntegerWith`（不保留旧名称导出），签名、行为与错误类型不变，错误消息前缀同步改为 `[helper] randomIntegerWith:`。
 
 | 参数  | 类型     | 说明         |
 | ----- | -------- | ------------ |
@@ -1090,7 +1089,7 @@ randomIntegerWith(1.5, 3); // 抛 RangeError
 
 ### `randomFloatWith(min: number, max: number, precision = 2): number`
 
-自 `0.4.0` 起提供；`0.10.0` 起由 `randomFloat` 改名为 `randomFloatWith`（不保留旧名称导出），签名、行为与错误类型不变，错误消息前缀同步改为 `[helper] randomFloatWith:`。
+自 `0.4.0` 起提供；`1.0.0` 起由 `randomFloat` 改名为 `randomFloatWith`（不保留旧名称导出），签名、行为与错误类型不变，错误消息前缀同步改为 `[helper] randomFloatWith:`。
 
 | 参数        | 类型     | 默认值 | 说明                             |
 | ----------- | -------- | ------ | -------------------------------- |
@@ -1131,7 +1130,7 @@ randomFloatWith(0, 1, 1.5); // 抛 RangeError
 - 支持普通对象、数组、`Date`、`RegExp`（含 `lastIndex`）、`Map`、`Set`、包装对象与 `Object.create(null)`。
 - 支持 `TypedArray`、`ArrayBuffer` / `SharedArrayBuffer`、`DataView`：克隆底层 buffer，
   共享同一 buffer 的多个视图在拷贝后仍共享（自 `0.6.0`）；`DataView` 按 `Object.prototype.toString` 标签识别，
-  跨 realm 实例也按原 `byteOffset` / `byteLength` 重建为当前 realm 的 `DataView`（本次补丁）。
+  跨 realm 实例也按原 `byteOffset` / `byteLength` 重建为当前 realm 的 `DataView`（`1.0.0`）。
 - 通过 `WeakMap` 记录已拷贝引用，支持循环引用；跨 realm 的 `Date` / `RegExp` / `Map` / `Set` 同样按内置类型克隆（自 `0.6.0`）。
 - 保留原型链（`Object.create(getPrototypeOf(value))`），class 实例拷贝后仍 `instanceof` 原类；
   只复制自有属性，不复制私有字段与内部槽。
@@ -1139,11 +1138,11 @@ randomFloatWith(0, 1, 1.5); // 抛 RangeError
   按引用返回，不生成不可用的伪实例（自 `0.6.0`）。
 - 稀疏数组保留原 `length`（如 `new Array(5)`，自 `0.6.0`）。
 - 遍历自有键（含 Symbol 键），数组跳过 `length`；属性统一复制为可写、可枚举、可配置的数据属性，
-  不保留原描述符与访问器。本次补丁起通过 `Object.defineProperty` 写入，自有 `__proto__` 键按数据属性复制，
+  不保留原描述符与访问器。自 `1.0.0` 起通过 `Object.defineProperty` 写入，自有 `__proto__` 键按数据属性复制，
   不会触发原型 setter 或改变拷贝后的原型链。
 - 自定义 TypedArray 子类无法按标准签名重建时、伪造 `ArrayBuffer` 标签且缺少 `slice` 时按引用返回；
-  `ownKeys` 列出但并非自有的键会被跳过（本次补丁固化测试）。
-- 同 realm 与跨 realm 的 `DataView` 均按原 `byteOffset` / `byteLength` 重建为当前 realm 实例（跨 realm 为本次补丁修复）。
+  `ownKeys` 列出但并非自有的键会被跳过（`1.0.0` 固化测试）。
+- 同 realm 与跨 realm 的 `DataView` 均按原 `byteOffset` / `byteLength` 重建为当前 realm 实例（跨 realm 为 `1.0.0` 修复）。
 
 ```ts
 const source = { nested: { count: 1 } };
@@ -1238,8 +1237,8 @@ onScroll(); // 100ms 后执行最后一次
 - 其它数字 → `true`；非零 BigInt、函数、Symbol → `true`。
 - 字符串先 `trim` 再转小写：命中 `falseStrings` → `false`，命中 `trueStrings` → `true`；都未命中（包括仅空白字符串）→ `true`。
 - `falseStrings` 优先于 `trueStrings`；自定义列表项同样按 `trim` + 小写比较，`["NO"]` 与 `"no"` 等价（自 `0.6.0`）。
-- 有 `valueOf` 的对象（含 `Date`）按返回值递归转换，例如 `new Date(0)` → `false`；普通对象、数组 → `true`。`valueOf` 访问或调用抛错时按普通对象返回 `true`。`valueOf()` 返回 `null` / `undefined` 等原始值时同样递归，按 `toBool` 自身规则分别返回 `false`（`null` 的递归为本次补丁修复）。
-- 列表不是数组或为已撤销 Proxy（`Array.isArray` 抛错）时回退默认列表（本次补丁）；列表是数组代理但读取 / `.some` 抛错时按未命中处理（本次补丁）；`value` 为已撤销 Proxy 时返回 `true`，不抛错。
+- 有 `valueOf` 的对象（含 `Date`）按返回值递归转换，例如 `new Date(0)` → `false`；普通对象、数组 → `true`。`valueOf` 访问或调用抛错时按普通对象返回 `true`。`valueOf()` 返回 `null` / `undefined` 等原始值时同样递归，按 `toBool` 自身规则分别返回 `false`（`null` 的递归为 `1.0.0` 修复）。
+- 列表不是数组或为已撤销 Proxy（`Array.isArray` 抛错）时回退默认列表（`1.0.0`）；列表是数组代理但读取 / `.some` 抛错时按未命中处理（`1.0.0`）；`value` 为已撤销 Proxy 时返回 `true`，不抛错。
 
 ```ts
 toBool("yes"); // true
@@ -1328,7 +1327,7 @@ import {
 | `rgbToOklch` | `(rgb: RGB, fallback?: Oklch) => Oklch`           | sRGB → OKLCH；默认黑色 `{ l: 0, c: 0, h: 0 }` | 0.5.0 |
 | `oklchToRgb` | `(oklch: Oklch, fallback?: ColorFallback) => RGB` | OKLCH → sRGB，合法输入输出钳制到 [0,1]；非法输入返回 0-255 的 fallback；默认黑色 | 0.5.0 |
 
-**已知量纲不一致（本次分支不改变，见[已知源码边界](#入参兜底与当前边界)）**：`oklchToRgb` 合法输入返回 0-1 通道的 `RGB`，非法输入则把 `fallback` 按 0-255 解释并返回 0-255 的 `RGB`（如 `oklchToRgb({} as Oklch, "#00ff00")` → `{ r: 0, g: 255, b: 0 }`）。调用方不要混用两种量纲；该不一致留待后续 minor 统一。
+**已知量纲不一致（`1.0.0` 不改变，见[已知源码边界](#入参兜底与当前边界)）**：`oklchToRgb` 合法输入返回 0-1 通道的 `RGB`，非法输入则把 `fallback` 按 0-255 解释并返回 0-255 的 `RGB`（如 `oklchToRgb({} as Oklch, "#00ff00")` → `{ r: 0, g: 255, b: 0 }`）。调用方不要混用两种量纲；该不一致留待后续 minor 统一。
 
 ### 调整
 
@@ -1353,13 +1352,13 @@ import {
 | `getDeltaE`        | `(color1: string, color2: string, fallback?: number \| null) => number \| null` | CIEDE2000 ΔE00；非法输入返回 `fallback`（默认 `null`）       | 0.5.0 |
 
 `fallback` 传 `NaN` / `Infinity` 时，`getContrastRatio` / `getDeltaE` 仍返回 `null`。
-本次补丁起：`rgbToOklch` 的 `fallback` 在首次校验通过、复制字段时再次读取抛错（getter 二次访问抛错 / 已撤销 Proxy）会回退到黑色 `{ l: 0, c: 0, h: 0 }`；`normalizeRGB` 同样捕获二次读取异常并按非法 RGB 回退默认兜底（既有行为，本次补丁补充测试固化）。
+自 `1.0.0` 起：`rgbToOklch` 的 `fallback` 在首次校验通过、复制字段时再次读取抛错（getter 二次访问抛错 / 已撤销 Proxy）会回退到黑色 `{ l: 0, c: 0, h: 0 }`；`normalizeRGB` 同样捕获二次读取异常并按非法 RGB 回退默认兜底（既有行为，`1.0.0` 补充测试固化）。
 
 ## 错误
 
 - 断言函数：类型不符抛 `TypeError`，长度 / 范围 / 精度 / 非有限数值不符抛 `RangeError`；`assertRangeNumber`
   的 `min` / `max` 非数字、`assertPrecision` 的 `precision` 非数字时抛 `TypeError`（`0.6.0`）。
-- 数值断言（`0.10.0` 收紧）：`assertNumber` 的 `NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；
+- 数值断言（`1.0.0` 收紧）：`assertNumber` 的 `NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；
   `assertInteger` / `assertToInteger` 的非有限值抛 `RangeError`（`must be a finite number`），有限非整数抛 `RangeError`（`must be an integer`），
   非数字 / 非法 JSON 数字字符串抛 `TypeError`（`must be an integer`）；
   `assertScope` / `assertToScope` 的 `val` / `scope` 总体验证在比较前完成：类型 / 结构不符抛 `TypeError`，
@@ -1370,15 +1369,15 @@ import {
   `assertRangeNumber` 边界抛 `RangeError 有效数字`，`assertPrecision` 抛 `RangeError 0 到 100 之间的整数`）。
 - `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`：`allowEmpty: false`
   且值为空时抛 `RangeError`（`0.6.0`）。
-- `assertToRangeNumber`（`0.10.0`）：区间或 `value` 类型不符沿用 `assertRangeNumber` / 数值断言规则的 `TypeError` / `RangeError`；
+- `assertToRangeNumber`（`1.0.0`）：区间或 `value` 类型不符沿用 `assertRangeNumber` / 数值断言规则的 `TypeError` / `RangeError`；
   `value` 非有限（`NaN` / `±Infinity` / 溢出字符串）抛 `RangeError must be a finite number`；有限但不在 `[min, max]` 闭区间内抛 `RangeError`，
-  消息为 `[helper] value must be between min and max`。其余 `assertTo*`（`0.10.0`）与对应断言抛出完全相同的错误类型与消息。
-- `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`0.10.0` 起）时抛 `RangeError`。
+  消息为 `[helper] value must be between min and max`。其余 `assertTo*`（`1.0.0`）与对应断言抛出完全相同的错误类型与消息。
+- `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`1.0.0` 起）时抛 `RangeError`。
 - `toInteger` 不抛错：未通过 `isNumeric`（`NaN` / `±Infinity` / 非数字字符串 / 非 `number`）或
   未知 `mode` 返回 `0`；超出安全整数时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`（`0.6.0`）。
 - `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` / `assertPrecision`：
   `precision` 不是数字时抛 `TypeError`，不是 `0..100` 的整数时抛 `RangeError`（`0.6.0`）。
-- `debounce` / `throttle`：`fn` 不是函数时抛 `TypeError`（`0.5.0`，创建阶段）；`throttle` 首次调用在任意系统时间（含时间戳为 `0`）都立即执行（本次补丁）。
+- `debounce` / `throttle`：`fn` 不是函数时抛 `TypeError`（`0.5.0`，创建阶段）；`throttle` 首次调用在任意系统时间（含时间戳为 `0`）都立即执行（`1.0.0`）。
 - `randomString`：`length` 非正整数或 `chars` 少于 2 个字符抛 `RangeError`；`chars` 非字符串抛 `TypeError`。
 - `randomInteger`：`length` 不是 `1..15` 的整数抛 `RangeError`。
 - `randomIntegerWith`：边界不是安全整数、`min > max` 或区间过大抛 `RangeError`。
@@ -1390,27 +1389,27 @@ import {
 
 ### 入参兜底与当前边界
 
-统一的入参兜底与形状异常处理（本次补丁新增的条目以「本次补丁」标注）：
+统一的入参兜底与形状异常处理（`1.0.0` 新增的条目以 `1.0.0` 标注）：
 
 | 场景 | 行为 | 备注 |
 | --- | --- | --- |
 | 断言 `options` 非对象 / 已撤销 Proxy / 抛错 getter | 读取失败字段按未传；`from` / `message` 非字符串忽略；`allowEmpty` 仅布尔 `false` 生效；`coerce` 仅布尔 `true` 生效 | 保护 `[helper]` 前缀，不透出原生错误 |
-| `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用 | 0.10.0 新增；无额外兜底分支 |
-| `assertArray` / `assertRecordArray` 值为已撤销 Proxy | 按非数组抛文档化 `TypeError` | 本次补丁 |
-| `assertRecord(..., { allowEmpty: false })` 键枚举抛错 | 按非普通对象抛文档化 `TypeError` | 本次补丁 |
-| `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用（数值包装开启 `coerce` 时返回转换后的数字；`assertToScope` 严格模式返回原值、`coerce` 时返回归一化值） | 0.10.0 新增；无额外兜底分支 |
-| `assertScope` 的 `scope` 形状异常 | 已撤销 Proxy / `length` 抛错按非数组 `TypeError`；元素读取抛错按非法 scope 元素 `TypeError`；非有限数值元素 `RangeError` | 0.10.0 新增 |
-| 数值断言 `coerce` 选项 | 仅布尔 `true` 生效；默认 `false` 严格模式；非布尔值 / 已撤销 Proxy / 抛错 getter 均按 `false` | 0.10.0 新增 |
-| `toBool` 列表为已撤销 Proxy / 抛错数组代理 | 已撤销 Proxy（`Array.isArray` 抛错）回退默认列表；读取 / `.some` 抛错的数组代理按未命中处理；`value` 为已撤销 Proxy 返回 `true` | 列表相关为本次补丁；`value` 行为为既有 |
-| `deepClone` 自有 `__proto__` 键 | 按数据属性复制，原型链不变 | 本次补丁（原实现会触发原型 setter） |
+| `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用 | 1.0.0 新增；无额外兜底分支 |
+| `assertArray` / `assertRecordArray` 值为已撤销 Proxy | 按非数组抛文档化 `TypeError` | `1.0.0` |
+| `assertRecord(..., { allowEmpty: false })` 键枚举抛错 | 按非普通对象抛文档化 `TypeError` | `1.0.0` |
+| `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用（数值包装开启 `coerce` 时返回转换后的数字；`assertToScope` 严格模式返回原值、`coerce` 时返回归一化值） | 1.0.0 新增；无额外兜底分支 |
+| `assertScope` 的 `scope` 形状异常 | 已撤销 Proxy / `length` 抛错按非数组 `TypeError`；元素读取抛错按非法 scope 元素 `TypeError`；非有限数值元素 `RangeError` | 1.0.0 新增 |
+| 数值断言 `coerce` 选项 | 仅布尔 `true` 生效；默认 `false` 严格模式；非布尔值 / 已撤销 Proxy / 抛错 getter 均按 `false` | 1.0.0 新增 |
+| `toBool` 列表为已撤销 Proxy / 抛错数组代理 | 已撤销 Proxy（`Array.isArray` 抛错）回退默认列表；读取 / `.some` 抛错的数组代理按未命中处理；`value` 为已撤销 Proxy 返回 `true` | 列表相关为 `1.0.0`；`value` 行为为既有 |
+| `deepClone` 自有 `__proto__` 键 | 按数据属性复制，原型链不变 | `1.0.0`（原实现会触发原型 setter） |
 | `deepClone` 极端对象 / 抛错 getter / 自定义视图 / 缺少 `slice` 的伪造 buffer | 按引用返回，不抛错 | — |
-| `deepClone` 跨 realm `DataView` | 按标签识别并保留 `byteOffset` / `byteLength`，重建为当前 realm 实例 | 本次补丁 |
-| `toBool` 对象的 `valueOf()` 返回 `null` | 视为原始值递归，返回 `false` | 本次补丁（原实现按对象返回 `true`） |
+| `deepClone` 跨 realm `DataView` | 按标签识别并保留 `byteOffset` / `byteLength`，重建为当前 realm 实例 | `1.0.0` |
+| `toBool` 对象的 `valueOf()` 返回 `null` | 视为原始值递归，返回 `false` | `1.0.0`（原实现按对象返回 `true`） |
 | `deepMerge` source getter 抛错 | 保留已合并的前序键，跳过该 source 的抛错键及后续键；后续 source 继续合并 | 当前边界，不做事务回滚 |
-| 颜色工具对象 `fallback` / `amount` 异常 | `fallback` 二次读取抛错回退默认值；`amount` 无法转数字（含 `Symbol`）视为 0 | `rgbToOklch` 二次读取兜底为本次补丁；`normalizeRGB` 为既有行为 |
+| 颜色工具对象 `fallback` / `amount` 异常 | `fallback` 二次读取抛错回退默认值；`amount` 无法转数字（含 `Symbol`）视为 0 | `rgbToOklch` 二次读取兜底为 `1.0.0`；`normalizeRGB` 为既有行为 |
 | 其余字符串 / 数字 / 格式 / 验证函数非法入参 | 按各函数小节返回 `""` / `0` / `false` / 兜底字符串 / `null` | 不抛原生 `TypeError`；`debounce` / `throttle` 非函数 `fn` 与随机 / 精度 / 区间非法参数抛文档化错误 |
 
-**已知源码边界（本次分支不改变，留待后续 minor）**：
+**已知源码边界（`1.0.0` 不改变，留待后续 minor）**：
 
 - 断言 `options` 运行时接受 `null` 等非对象值，但 TypeScript 签名仍为 `AssertOptions` / `AllowEmptyOptions` / `NumberAssertOptions`，未放宽；`from` / `message` / `allowEmpty` / `coerce` 的运行时宽容处理仅靠源码兜底。
 - `assertNumber(val, { coerce: true })` 返回 `void` 且不收窄变量类型（运行时未修改原字符串变量）；需要转换后的数字请使用 `assertToNumber` 或 `assertToRangeNumber` / `assertToPrecision`。

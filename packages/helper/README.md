@@ -12,7 +12,7 @@
 
 覆盖范围：
 
-- **断言**：参数类型、范围、精度与普通对象数组断言，带调用路径定位与 TypeScript 类型收窄；另有 7 个 `assertTo*` 包装函数、`assertInteger` / `assertToInteger` 整数断言与 `assertScope` / `assertToScope` 成员范围断言（自 `0.10.0` 新增）；
+- **断言**：参数类型、范围、精度与普通对象数组断言，带调用路径定位与 TypeScript 类型收窄；另有 9 个 `assertTo*` 返回包装函数、`assertInteger` / `assertToInteger` 整数断言与 `assertScope` / `assertToScope` 成员范围断言（自 `1.0.0` 新增）；
 - **验证**：空值、数字、十六进制、普通对象、邮箱、URL、手机号、身份证、统一社会信用代码；
 - **字符串**：ASCII 命名转换、按码点截断、清理空白 / 换行、去 HTML、敏感信息脱敏；
 - **数字**：区间限制、按精度四舍五入 / 向下 / 向上取整、固定小数位、整数转换与十进制 / 十六进制解析；
@@ -23,14 +23,14 @@
 - **转换与文件**：任意值转布尔、文件扩展名转 MIME；
 - **颜色**：HEX / `rgb()` 解析、OKLCH 转换与调整、WCAG 对比度与 CIEDE2000 色差（自 `0.5.0` 新增）。
 
-当前发布版本为 `0.9.0`。本分支为 patch 级别的文档与测试整理：不改变公开 API 签名与默认行为，新增的形状异常兜底统一标注为「本次补丁」，详见 [API.md](./docs/API.md)。
+当前发布版本为 `1.0.0`。本版本完成断言能力扩充（`assertInteger` / `assertScope` / 9 个 `assertTo*` 包装与 `coerce`）、数值断言收紧与随机函数改名（`randomInt` → `randomIntegerWith`、`randomFloat` → `randomFloatWith`），并统一运行时错误 / 告警文案为英文；新增的形状异常兜底统一标注为 `1.0.0`，详见 [API.md](./docs/API.md) 与 [CHANGELOG.md](./docs/CHANGELOG.md)。
 
 ### 1.2 特性
 
 - **零依赖、纯函数**：除 `debounce` / `throttle`（闭包内计时器状态）与随机函数（随机性）外，其余函数同一输入永远同一输出；模块求值无副作用，可按函数 tree-shake。
 - **统一兜底**：非法入参不会透出原生 `TypeError`——字符串函数返回 `""`，取整 / 格式函数返回 `0` / 兜底字符串，格式验证函数返回 `false`，颜色工具走 `fallback`；断言与边界错误抛带 `[helper]` 前缀的 `TypeError` / `RangeError`。
 - **可预期错误**：错误消息格式统一为 `[helper] <from>: <正文>`，`from` 定位调用路径，`message` 覆盖正文；不定义业务错误类型、不做本地化。
-- **类型收窄**：六种断言（`assertString` / `assertNumber` / `assertInteger` / `assertArray` / `assertRecord` / `assertRecordArray`）与 `assertScope`（收窄为 `number | string`）声明为 `asserts val is T`，通过后 TypeScript 自动收窄；`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 在断言通过后直接返回目标类型值（自 `0.10.0` 新增）；`assertScope` / `assertToScope` 断言 `val` 属于 `scope` 允许值数组（`0.10.0` 新增）。
+- **类型收窄**：六种断言（`assertString` / `assertNumber` / `assertInteger` / `assertArray` / `assertRecord` / `assertRecordArray`）与 `assertScope`（收窄为 `number | string`）声明为 `asserts val is T`，通过后 TypeScript 自动收窄；`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 在断言通过后直接返回目标类型值（自 `1.0.0` 新增）；`assertScope` / `assertToScope` 断言 `val` 属于 `scope` 允许值数组（`1.0.0` 新增）。
 - **有限数值与严格数字解析**：数值断言只接受有限数字（拒绝 `NaN` / `±Infinity`）；`coerce: true` 时可按严格 JSON 数字文法接受字符串数值（默认 `false` 严格模式），详见 [断言与验证专题](./docs/validation.md)。
 - **数值精度可控**：安全整数快速路径、溢出按方向钳制、`-0` 归一、精度统一 `0..100` 的整数校验；展示格式化不被安全整数钳制。
 - **SSR / DOM 安全**：不访问 `window` / `document` / `navigator` / `localStorage`；Node 18+、任意现代打包器、ESM only。
@@ -126,11 +126,11 @@ assertRecordArray(list, { from: "createUser.list", allowEmpty: false });
 断言函数统一接收可选的 `{ from, message }`：`from` 用于在错误消息中标出调用路径，`message` 覆盖消息正文；`assertString` / `assertArray` / `assertRecord` / `assertRecordArray` 额外支持 `allowEmpty`（默认 `true`、传 `false` 时拒绝空字符串 / 空数组 / 空对象）；数值断言额外支持 `NumberAssertOptions.coerce`（默认 `false`）。断言通过后 TypeScript 会收窄类型（如 `assertRecord(data)` 后 `data` 的字段可按对象访问）。
 类型不符抛 `TypeError`，长度 / 范围不符抛 `RangeError`。`allowEmpty` 仅布尔 `false` 表示拒绝空值，非布尔值按 `true` 处理；`options` 为已撤销 Proxy 或读取字段抛错时按未传处理，不会抛原生错误。完整选项与错误消息见 [API](./docs/API.md#断言函数)。
 
-数值断言自 `0.10.0` 起收紧为有限数字 / 有限整数：`assertNumber` / `assertToNumber` 拒绝 `NaN` / `±Infinity`（`RangeError`）；`assertInteger` / `assertToInteger` 还要求 `Number.isInteger` 为 `true`（`1.5` 抛 `RangeError`，非数字抛 `TypeError`；只要求整数，不要求安全整数范围）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界也必须是有限数字（`rangeClamp` / `inRange` 复用该区间校验）。默认严格模式（`coerce: false`）下字符串数值抛 `TypeError`；传 `coerce: true` 可接受严格 JSON 数字字面量（如 `"18"`、`"3.14"`、`"-1e3"`，接受 `"1e3"`；拒绝 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串与前后空白），转换结果仍须有限（`"1e999"` 抛 `RangeError`）；整数断言按转换后数值判断（`"42"` / `"3.0"` 通过，`"3.5"` 抛 `RangeError`）。
+数值断言自 `1.0.0` 起收紧为有限数字 / 有限整数：`assertNumber` / `assertToNumber` 拒绝 `NaN` / `±Infinity`（`RangeError`）；`assertInteger` / `assertToInteger` 还要求 `Number.isInteger` 为 `true`（`1.5` 抛 `RangeError`，非数字抛 `TypeError`；只要求整数，不要求安全整数范围）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界也必须是有限数字（`rangeClamp` / `inRange` 复用该区间校验）。默认严格模式（`coerce: false`）下字符串数值抛 `TypeError`；传 `coerce: true` 可接受严格 JSON 数字字面量（如 `"18"`、`"3.14"`、`"-1e3"`，接受 `"1e3"`；拒绝 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串与前后空白），转换结果仍须有限（`"1e999"` 抛 `RangeError`）；整数断言按转换后数值判断（`"42"` / `"3.0"` 通过，`"3.5"` 抛 `RangeError`）。
 
 `assertScope` / `assertToScope` 校验 `val` 是否属于允许值数组 `scope`（元素为有限数字或字符串）：默认严格模式按原始类型与值匹配（`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`）；`coerce: true` 时把 `val` 与 `scope` 中符合严格 JSON 数字文法的有限字符串归一化为数字再比较（`"18"` 可匹配 `18` / `"18"`），非 JSON 字符串保持字符串比较；不在 `scope` 中抛 `RangeError`（`value must be in scope`）。`assertToScope` 严格模式返回原值，`coerce: true` 时返回归一化后的值。
 
-如果需要「校验并直接拿到值」，使用 `assertTo*` 包装函数（`assertToString` / `assertToNumber` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray`，自 `0.10.0` 新增）：
+如果需要「校验并直接拿到值」，使用 `assertTo*` 包装函数（`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray`，自 `1.0.0` 新增）：
 
 ```ts
 import {
@@ -286,7 +286,7 @@ randomFloatWith(0, 1); // 0~1 的浮点数，例如 0.42
 
 优先使用 `globalThis.crypto.getRandomValues`（拒绝采样，无取模偏差）；运行环境不支持时退回 `Math.random`，此时**不是密码学安全**的。`randomString` 首字符不会取数字（字符集全部是数字时除外）；`randomInteger` 的位数上限为 15（保证安全整数）；`randomIntegerWith` / `randomFloatWith` 都是闭区间，`min > max` 抛 `RangeError`。`randomFloatWith` 的精度必须是 `0..100` 的整数。详见 [随机工具专题](./docs/random.md)。
 
-> `0.10.0` 起 `randomInt` / `randomFloat` 已改名为 `randomIntegerWith` / `randomFloatWith`，不保留旧名称导出，错误消息前缀同步更新。
+> `1.0.0` 起 `randomInt` / `randomFloat` 已改名为 `randomIntegerWith` / `randomFloatWith`，不保留旧名称导出，错误消息前缀同步更新。
 
 ### 3.5 对象、函数、转换与文件（`object.ts` / `function.ts` / `convert.ts` / `file.ts`）
 
@@ -302,7 +302,7 @@ const merged = deepMerge({ nested: { a: 1 } }, { nested: { b: 2 } });
 merged; // { nested: { a: 1, b: 2 } }
 ```
 
-`deepMerge` 只在两侧都是普通对象时递归合并，数组整体覆盖；不修改入参，并跳过 `__proto__` 键防止原型污染。`deepClone` 支持循环引用、跨 realm 内置对象、TypedArray / ArrayBuffer / DataView 与稀疏数组，属性统一复制为可写、可枚举、可配置的数据属性（本次补丁修复自有 `__proto__` 键改写原型链的问题）。详见 [对象、函数、转换与文件专题](./docs/object-function.md)。
+`deepMerge` 只在两侧都是普通对象时递归合并，数组整体覆盖；不修改入参，并跳过 `__proto__` 键防止原型污染。`deepClone` 支持循环引用、跨 realm 内置对象、TypedArray / ArrayBuffer / DataView 与稀疏数组，属性统一复制为可写、可枚举、可配置的数据属性（`1.0.0` 修复自有 `__proto__` 键改写原型链的问题）。详见 [对象、函数、转换与文件专题](./docs/object-function.md)。
 
 #### 3.5.2 交互与配置
 
@@ -363,7 +363,7 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 自 `0.5.0` 起，除文档化的断言 / 参数错误外，公开函数会兜底：字符串函数返回 `""`，`rangeClamp` 返回 `NaN`、`inRange` 返回 `false`，`debounce` / `throttle` 的 `fn` 非函数在创建期抛 `TypeError`。细分见 [API.md](./docs/API.md#错误)。
 
 **已撤销 Proxy 或抛错 getter 传入会怎样？**
-不会透出原生 `TypeError`：断言函数的 `options` 读取失败按未传处理；已撤销 Proxy 作为断言值按类型不符抛文档化 `TypeError`；`deepClone` / `deepMerge` 忽略或按引用返回；颜色工具按非法入参走 `fallback`；`toBool` 的已撤销 Proxy 列表回退默认列表、抛错数组代理按未命中处理、对象值返回 `true`。这些「本次补丁」行为已用测试固化，详见 [API.md](./docs/API.md#入参兜底与当前边界)。
+不会透出原生 `TypeError`：断言函数的 `options` 读取失败按未传处理；已撤销 Proxy 作为断言值按类型不符抛文档化 `TypeError`；`deepClone` / `deepMerge` 忽略或按引用返回；颜色工具按非法入参走 `fallback`；`toBool` 的已撤销 Proxy 列表回退默认列表、抛错数组代理按未命中处理、对象值返回 `true`。这些 `1.0.0` 行为已用测试固化，详见 [API.md](./docs/API.md#入参兜底与当前边界)。
 
 **`isEmpty` 为什么把空白字符串 / `0` / `false` 当非空？**
 它只回答「容器里有没有东西」，不做业务意义上的「有没有值」。空白字符串长度不为 0，`0` 和 `false` 是合法业务值。需要「空白也算空」时先 `value.trim()` 再判断。
@@ -393,7 +393,7 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 它返回 OKLab 的感知亮度（L × 100），不是 HSL 的 L，也不是 WCAG 相对亮度。`#808080` 的 OKLab L 约为 0.60；做对比度合规请用 `getContrastRatio`。
 
 **`deepMerge` 遇到抛错 getter 会回滚吗？**
-不会。当前边界：source 枚举过程中单个 getter 抛错时，已处理的前序键保留在结果里，抛错键及后续键被跳过（已在 API「入参兜底与当前边界」与测试中固化，本次分支不改变该行为）。
+不会。当前边界：source 枚举过程中单个 getter 抛错时，已处理的前序键保留在结果里，抛错键及后续键被跳过（已在 API「入参兜底与当前边界」与测试中固化，`1.0.0` 不改变该行为）。
 
 ## 5 接口和 API 文档
 

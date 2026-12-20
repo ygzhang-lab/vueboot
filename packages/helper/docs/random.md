@@ -4,7 +4,7 @@
 
 本文讲 `src/random.ts` 的随机字符串与随机数实现、随机源选择与安全边界；完整签名与示例见 [API](./API.md#随机函数)。
 
-> 版本说明：`0.10.0` 起 `randomInt` / `randomFloat` 改名为 `randomIntegerWith` / `randomFloatWith`（不保留旧名称导出），错误消息前缀同步改为 `[helper] randomIntegerWith:` / `[helper] randomFloatWith:`；签名与行为不变。
+> 版本说明：`1.0.0` 起 `randomInt` / `randomFloat` 改名为 `randomIntegerWith` / `randomFloatWith`（不保留旧名称导出），错误消息前缀同步改为 `[helper] randomIntegerWith:` / `[helper] randomFloatWith:`；签名与行为不变。
 
 ## 随机源与安全性
 

@@ -414,7 +414,7 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 
 **传 `null` 或错误类型会抛错吗？**
 
-自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。本次补丁起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例；`document.querySelector("html")` 与 classList 异常按设计向上抛（供初始化回滚）。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
+自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。自 `1.0.0` 起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例；`document.querySelector("html")` 与 classList 异常按设计向上抛（供初始化回滚）。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
 
 **a) 如何自定义主题持久化 key 和 Vant 等框架的亮 / 暗 class？**
 

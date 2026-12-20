@@ -32,7 +32,7 @@
 | `Mapper` | 类 | 声明式字段构造器与 `Mapper.define()` 入口（私有构造器，不可 `new`） | 0.3.0 |
 | `MapperQuery` | 函数（兼接口） | 链式取值入口；同名接口描述返回对象的方法 | 0.3.0 |
 | `Schema` | 类 | `.define()` 返回的实体映射对象；`new Schema(fields)` 也可直接构造 | 0.3.0 |
-| `MapperError` | 类 | `.parse()` / 链式 `required()` 抛出的聚合错误 | 0.3.0（入参归一 0.5.0 / 0.6.1；异常条目归一为本次补丁） |
+| `MapperError` | 类 | `.parse()` / 链式 `required()` 抛出的聚合错误 | 0.3.0（入参归一 0.5.0 / 0.6.1；异常条目归一为 `1.0.0`） |
 | `DEFAULT_TRUE_STRINGS` | 只读数组（冻结） | `bool()` 默认真字符串集合 | 0.3.0 |
 | `DEFAULT_FALSE_STRINGS` | 只读数组（冻结） | `bool()` 默认假字符串集合 | 0.3.0 |
 
@@ -42,14 +42,14 @@
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
-当前已发布版本为 `0.9.0`（其 npm 发布记录为 `No changes in this release.`；`int()` / `Mapper.int()` 原计划在 `0.9.0` 移除但**实际未移除**，仍作为废弃别名保留，后续版本再移除）。
+当前已发布版本为 `1.0.0`。`1.0.0` 将运行时错误 message 与 `MapperError.issues[].kind` 统一为英文（`field missing` / `type mismatch`），并完成文档、测试与入参兜底加固，公开 API 签名不变；`int()` / `Mapper.int()` 原计划在 `0.9.0` 移除但**实际未移除**，`1.0.0` 仍作为废弃别名保留，后续版本再移除。
 
 除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
 `0.4.1` 新增的链式 `required()` 与终结器 `map` 选项、`0.5.0` 的入参兜底、
 `0.6.1` 的 `.default()` 归一化、`options` 数组拒绝与 `issues` 条目归一、`0.8.0` 的
 `integer()` 重命名与 `float` 精度选项在对应位置单独标注。
 
-本次分支为 **patch 级别**（下一个 patch 版本，发布时由 Changesets 生成变更记录并合并回 `docs/CHANGELOG.md`；见仓库 `.changeset/mapper-docs-tests-hardening.md`）的文档与测试整理，不改变公开 API 签名与默认行为；新增的非破坏性兜底统一标注为「**本次补丁**」：
+`1.0.0` 为文档与测试整理、形状异常兜底加固与运行时文案英文化，不改变公开 API 签名与默认行为；新增的非破坏性兜底统一标注为「**`1.0.0`**」：
 
 - `isArrayValue` 用 `try/catch` 包裹 `Array.isArray`：revoked Proxy 作为 `options` / 字段表值 / 数组或 `record` 值 / `keys` 候选 / `oneOf` 白名单 / `MapperError.issues` 时不再透出原生 `TypeError`，按非数组走文档化兜底或 `TypeError`；
 - `isPlainRecord` 捕获 `Object.getPrototypeOf` 抛错，按非普通对象处理；
@@ -131,7 +131,7 @@ interface MapperQuery {
 ```
 
 以上方法自 `0.3.0` 起提供（`integer()` 与 `int()` 的 `boolean` 简写 / `coerce` 自 `0.3.0` 起；`integer()` 更名为 `0.8.0`）；`required()` 与 `map` 选项自 `0.4.1` 起提供（见下文两节）。
-`integer()` 自 `0.8.0` 起提供，`int()` 自同一版本起为废弃别名：原计划在 `0.9.0` 移除，但当前 `0.9.0` 仍保留，后续版本再移除。
+`integer()` 自 `0.8.0` 起提供，`int()` 自同一版本起为废弃别名：原计划在 `0.9.0` 移除，但当前 `1.0.0` 仍保留，后续版本再移除。
 
 所有终结方法都会按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`。
 
@@ -144,8 +144,8 @@ interface MapperQuery {
 | `number`           | 同 `float`                                        | `float` 的语义别名；**不支持** `precision` / `roundMode`，始终保留全部小数            | 0.3.0 |
 | `abs`              | 同 `float`                                        | 返回 `Math.abs(值)`；`defaultVal` **原样返回**，不会再取绝对值；支持 `coerce`           | 0.3.0 |
 | `bool`             | 宽松转换（见下表）                                | 只有 `null` / `undefined` 不匹配，其余值都能落到 `true` / `false`                     | 0.3.0 |
-| `array`            | 异常安全的数组判断（`Array.isArray`）             | 链式只校验数组，不逐项解析（逐项解析用 `Mapper.array(item)`）；返回源数组本身，不复制 | 0.3.0（revoked Proxy 兜底：本次补丁） |
-| `record`           | 普通对象                                          | 原型必须是 `Object.prototype` 或 `null`；返回源对象本身，不复制                       | 0.3.0（revoked Proxy 兜底：本次补丁） |
+| `array`            | 异常安全的数组判断（`Array.isArray`）             | 链式只校验数组，不逐项解析（逐项解析用 `Mapper.array(item)`）；返回源数组本身，不复制 | 0.3.0（revoked Proxy 兜底：`1.0.0`） |
+| `record`           | 普通对象                                          | 原型必须是 `Object.prototype` 或 `null`；返回源对象本身，不复制                       | 0.3.0（revoked Proxy 兜底：`1.0.0`） |
 | `oneOf`            | `allowed.includes(raw)`                           | `defaultVal` 必须在白名单内，否则构造时 `TypeError`                                   | 0.3.0 |
 | `raw`              | 非 `null` 且非 `undefined`                        | 不做类型校验，`undefined` / `null` 继续下一候选                                       | 0.3.0 |
 | `exists`           | 路径可达且值非 `null` / 非 `undefined`            | 只判断可达性，**不判断类型**；任一候选成立即为 `true`                                 | 0.3.0 |
@@ -169,7 +169,7 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
   因无候选而抛 `MapperError`（声明式则用**字段名**作为唯一候选）。
 - 自 `0.5.0` 起，候选不是 `string` / `string[]`（如 `null`、数字、对象），或路径段不是
   `string` / 非负整数（`number` 须为整数且 `>= 0`）时抛显式 `TypeError`；空参数 / 空数组仍抛原有 `Error`。
-- 本次补丁起，候选或候选数组为 revoked Proxy 时 `isArrayValue` 捕获原生异常，按非数组抛文档化 `TypeError`（不再抛 `Cannot perform 'IsArray' on a proxy that has been revoked`）。
+- 自 `1.0.0` 起，候选或候选数组为 revoked Proxy 时 `isArrayValue` 捕获原生异常，按非数组抛文档化 `TypeError`（不再抛 `Cannot perform 'IsArray' on a proxy that has been revoked`）。
 
 ### 链式 required
 
@@ -234,7 +234,7 @@ MapperQuery(api)
 - 数字终结器的 `boolean` 简写（`integer(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
 - 自 `0.5.0` 起，`map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`；
   `null` / `undefined` 视为不转换，空数组原样返回。
-- 本次补丁起，`map` 为 revoked Proxy 时按非法 `map` 抛文档化 `TypeError`；`map` 数组中含 revoked Proxy 项同样抛 `TypeError`。
+- 自 `1.0.0` 起，`map` 为 revoked Proxy 时按非法 `map` 抛文档化 `TypeError`；`map` 数组中含 revoked Proxy 项同样抛 `TypeError`。
 
 ## Mapper 字段构造器
 
@@ -293,7 +293,7 @@ class Mapper {
 ```
 
 以上构造器自 `0.3.0` 起提供；`Mapper.integer` 与 `Mapper.float` 的精度 / 取整选项自 `0.8.0` 起提供，
-`Mapper.int` 自 `0.8.0` 起为废弃别名（原计划 `0.9.0` 移除，当前 `0.9.0` 仍保留，后续版本移除）。
+`Mapper.int` 自 `0.8.0` 起为废弃别名（原计划 `0.9.0` 移除，当前 `1.0.0` 仍保留，后续版本移除）。
 `Mapper.array(null)` / `Mapper.record(null)` 的类型重载自 `0.6.1` 起提供，与省略参数等价。
 
 - `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item`（或传 `null`）时只校验是数组。
@@ -341,12 +341,12 @@ interface Field<T> {
 | ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----- |
 | `string`           | 字符串                                                                          | 非字符串一律不匹配；默认 `trim()`（`trim: false` 保留原文） | 0.3.0 |
 | `integer`          | 有限数字（浮点按 `roundMode` 取整）                                             | `NaN` / `Infinity` / 非数字；结果超出安全整数范围时原样返回 | 0.8.0 |
-| `int`              | 同 `integer`                                                                    | `integer` 的废弃别名；原计划 `0.9.0` 移除，**当前 `0.9.0` 仍保留**，后续版本移除 | 0.3.0 / 0.8.0 |
+| `int`              | 同 `integer`                                                                    | `integer` 的废弃别名；原计划 `0.9.0` 移除，**当前 `1.0.0` 仍保留**，后续版本移除 | 0.3.0 / 0.8.0 |
 | `float`            | 有限数字                                                                        | `NaN` / `Infinity` / 非数字                                 | 0.3.0 |
 | `number`           | 有限数字                                                                        | `NaN` / `Infinity` / 非数字；不支持精度选项                 | 0.3.0 |
 | `bool`             | 布尔、数字（`0` / `NaN` 为 `false`，其余为 `true`）、`bigint`、字符串、包装对象；`Symbol` / 函数按 `true` | `null` / `undefined` 不匹配                                 | 0.3.0 |
-| `array`            | 数组（异常安全判断）                                                            | 类数组、字符串、普通对象、revoked Proxy                     | 0.3.0（revoked Proxy：本次补丁） |
-| `record`           | 原型为 `Object.prototype` 或 `null` 的对象                                      | 数组、`Date`、`Map`、`Set`、class 实例、revoked Proxy       | 0.3.0（revoked Proxy / getPrototypeOf 抛错：本次补丁） |
+| `array`            | 数组（异常安全判断）                                                            | 类数组、字符串、普通对象、revoked Proxy                     | 0.3.0（revoked Proxy：`1.0.0`） |
+| `record`           | 原型为 `Object.prototype` 或 `null` 的对象                                      | 数组、`Date`、`Map`、`Set`、class 实例、revoked Proxy       | 0.3.0（revoked Proxy / getPrototypeOf 抛错：`1.0.0`） |
 | `oneOf`            | 命中 `allowed` 的字符串 / 数字                                                  | 其它值；构造时校验默认值                                    | 0.3.0 |
 | `raw`              | 任意非 `null` / 非 `undefined` 值                                               | `null` / `undefined`（视为缺失，回退下一候选）              | 0.3.0 |
 
@@ -387,7 +387,7 @@ interface Field<T> {
 ### 整数取整：`roundMode`
 
 自 `0.8.0` 起提供，作用于链式 `.integer()` 与声明式 `Mapper.integer()`。
-`int()` / `Mapper.int()` 作为**废弃别名**保留相同行为：原计划在 `0.9.0` 移除，但当前 `0.9.0` 仍保留，后续版本再移除。
+`int()` / `Mapper.int()` 作为**废弃别名**保留相同行为：原计划在 `0.9.0` 移除，但当前 `1.0.0` 仍保留，后续版本再移除。
 
 ```ts
 interface MapperIntegerOptions extends MapperNumberOptions {
@@ -505,7 +505,7 @@ const entity = card.parse(raw, { api: "card/list" });
   构造阶段抛 `TypeError`（`null` / `undefined` 按未传处理）；`parse(source, null)` 按空选项
   处理，`api` 非字符串忽略。
 - 自 `0.6.1` 起：`parse(source, options)` 的 `options` 为数组抛 `TypeError`；`options` 为 Proxy / 抛错 getter 时整份选项按空选项处理。
-- 本次补丁起：字段表对象为 revoked Proxy、`getPrototypeOf` trap 抛错，或 `Object.keys` / 字段属性读取抛错时，`Mapper.define` / `new Schema` / `Mapper.record` 统一抛文档化 `TypeError`（字段读取抛错；字段值为 revoked Proxy / `getPrototypeOf` trap 抛错 Proxy 时同样按非字段描述符抛 `TypeError`）。
+- 自 `1.0.0` 起：字段表对象为 revoked Proxy、`getPrototypeOf` trap 抛错，或 `Object.keys` / 字段属性读取抛错时，`Mapper.define` / `new Schema` / `Mapper.record` 统一抛文档化 `TypeError`（字段读取抛错；字段值为 revoked Proxy / `getPrototypeOf` trap 抛错 Proxy 时同样按非字段描述符抛 `TypeError`）。
 - `api` 为空字符串 `""` 时：`error.api` 保留为 `""`，但错误 message **不加** `[api:...]` 前缀（仅非空字符串加前缀）。
 - 嵌套 `record(fields)` 在源值不是普通对象时不进入递归，而是按当前字段的 `required` / `optional` / `default` 处理；`parseShape` 的顶层 `<root>` 错误只在最外层 `Schema.parse` 出现。
 - 数组元素字段的 `.keys()` 不生效：数组元素由 `parseDirect` 直接解析元素值，不经过 `resolvePath`；元素字段的 `.required()` / `.optional()` / `.default()` / `.map()` 仍然生效。
@@ -581,7 +581,7 @@ MapperQuery(source) → 空 paths；.keys(...) 校验并追加候选（不可变
 
 - 自 `0.5.0` 起：`issues` 非数组（含 `null` / 原始值）按 `[]`、`api` 非字符串（含 `null` / 数字）按 `undefined`；条目含 `null` 时也能安全格式化。
 - 自 `0.6.1` 起：`issues` 中的每个条目都归一化为 `{ path: string, message: string }`，非对象条目或非字符串字段变为空串；`api` 为空字符串 `""` 时保留空串但不加 `[api:...]` 前缀。
-- 本次补丁起：`issues` 自身为 revoked Proxy 时按 `[]` 处理；条目属性读取抛错（抛错 getter / Proxy / revoked Proxy）时按空串归一，不再透出原生异常；`issues` 是归一化后的新数组副本。
+- 自 `1.0.0` 起：`issues` 自身为 revoked Proxy 时按 `[]` 处理；条目属性读取抛错（抛错 getter / Proxy / revoked Proxy）时按空串归一，不再透出原生异常；`issues` 是归一化后的新数组副本。
 - **不做业务错误映射或敏感信息脱敏**：本包不提供 `ApiMappingError`、错误码、HTTP 状态或日志；`MapperError` 的 `message` 由 `[api:...]` + `path` + `message` 拼接，不做字段脱敏。本包自动产生的 `issues` 只含字段路径与固定英文原因，不包含原始字段值；调用方自行构造 `MapperError` 时，传入 `api` / `issues` 的内容会原样进入 `message`，敏感信息需由调用方自行处理。
 
 ```ts
@@ -673,34 +673,34 @@ import type {
 | --- | --- | --- | --- |
 | `.keys()` / `Field.keys()` | 无参数 | `Error`（`keys() requires at least one candidate key or path`） | 0.3.0 |
 | `.keys()` / `Field.keys()` | 空数组候选 `[]` | `Error`（`keys() does not accept empty array candidates`），不是 `TypeError` | 0.3.0 |
-| `.keys()` / `Field.keys()` | 候选非 `string` / `string[]`（`null`、数字、对象、函数、revoked Proxy 等） | `TypeError` | 0.5.0（revoked Proxy：本次补丁） |
+| `.keys()` / `Field.keys()` | 候选非 `string` / `string[]`（`null`、数字、对象、函数、revoked Proxy 等） | `TypeError` | 0.5.0（revoked Proxy：`1.0.0`） |
 | `.keys()` / `Field.keys()` | 路径段非 `string` / 非负整数（`-1`、`1.5`、`NaN`、`Infinity`、布尔、对象、`null`） | `TypeError` | 0.5.0 |
 | `options`（终结器 / 构造器 / `parse()`） | 数组 | `TypeError` | 0.6.1 |
 | `options` | `null` / `undefined` / 原始值 / 函数 | 按省略（默认选项）处理 | 0.5.0 |
-| `options` | Proxy / 抛错 getter / revoked Proxy | 读取失败时整份选项按省略处理，不再触碰原对象 | 抛错 getter / Proxy：0.6.1；revoked Proxy：本次补丁 |
-| 终结器 `map` / `Field.map(fn)` | 非函数、函数数组含非函数项、revoked Proxy | `TypeError`（`Field.map` 立即抛；终结器在应用 `map` 时抛） | 0.5.0（revoked Proxy：本次补丁） |
+| `options` | Proxy / 抛错 getter / revoked Proxy | 读取失败时整份选项按省略处理，不再触碰原对象 | 抛错 getter / Proxy：0.6.1；revoked Proxy：`1.0.0` |
+| 终结器 `map` / `Field.map(fn)` | 非函数、函数数组含非函数项、revoked Proxy | `TypeError`（`Field.map` 立即抛；终结器在应用 `map` 时抛） | 0.5.0（revoked Proxy：`1.0.0`） |
 | 终结器 `map` | `null` / `undefined` / 空数组 | 视为不转换（`Field.map` 仍要求函数） | 0.5.0 |
 | 数字选项 `coerce` | 非布尔真值 | 按真值判断（`1` 等视为开启） | 0.3.0（宽松语义既有） |
 | 数字选项 `roundMode` | 非 `trunc` / `floor` / `ceil` / `round`（含 `null`） | `TypeError`（`undefined` 用默认值） | 0.8.0 |
 | 浮点选项 `precision` | 非数字（含 `null`） | `TypeError` | 0.8.0 |
 | 浮点选项 `precision` | 非 `0..100` 整数（含 `NaN`、`Infinity`、小数、负数） | `RangeError` | 0.8.0 |
-| `oneOf` 的 `allowed` | 非数组（含字符串、`null`、revoked Proxy） | `TypeError` | 0.5.0（revoked Proxy：本次补丁） |
+| `oneOf` 的 `allowed` | 非数组（含字符串、`null`、revoked Proxy） | `TypeError` | 0.5.0（revoked Proxy：`1.0.0`） |
 | `oneOf` 的 `allowed` | 数组含字符串 / 数字以外的项 | `TypeError` | 0.5.0 |
 | `oneOf` 的 `defaultVal` | 不在 `allowed` 白名单内（含空白名单） | `TypeError`（构造 / 终结调用 / `.default()` 时） | 0.3.0（`.default()` 统一：0.6.1） |
-| `Mapper.define(fields)` / `new Schema(fields)` / `Mapper.record(fields)` | 不是普通对象（数组、`null`、revoked Proxy、`getPrototypeOf` 抛错） | `TypeError` | 0.5.0（revoked Proxy / 形状抛错：本次补丁） |
-| 字段表 / `record(fields)` 校验 | `Object.keys` 抛错、字段属性读取抛错（getter / Proxy）、条目不是本包字段描述符（含 revoked Proxy / `getPrototypeOf` 抛错 Proxy） | `TypeError` | 0.5.0（读取与 `isField` 异常安全：本次补丁） |
-| `Mapper.array(item)` | `item` 既非省略 / `null`，也不是本包字段描述符（含 revoked Proxy / `getPrototypeOf` 抛错 Proxy） | `TypeError` | 0.5.0（`isField` 异常安全：本次补丁） |
+| `Mapper.define(fields)` / `new Schema(fields)` / `Mapper.record(fields)` | 不是普通对象（数组、`null`、revoked Proxy、`getPrototypeOf` 抛错） | `TypeError` | 0.5.0（revoked Proxy / 形状抛错：`1.0.0`） |
+| 字段表 / `record(fields)` 校验 | `Object.keys` 抛错、字段属性读取抛错（getter / Proxy）、条目不是本包字段描述符（含 revoked Proxy / `getPrototypeOf` 抛错 Proxy） | `TypeError` | 0.5.0（读取与 `isField` 异常安全：`1.0.0`） |
+| `Mapper.array(item)` | `item` 既非省略 / `null`，也不是本包字段描述符（含 revoked Proxy / `getPrototypeOf` 抛错 Proxy） | `TypeError` | 0.5.0（`isField` 异常安全：`1.0.0`） |
 | `Mapper.array(null)` / `Mapper.record(null)` | `null` | 等价于省略（只校验容器类型） | 0.6.1 |
-| `MapperError(api, issues)` | `api` 非字符串；`issues` 非数组 / 含非法条目 / 条目读取抛错 / revoked Proxy | 结构归一（见 [错误](#错误)） | 0.5.0 / 0.6.1 / 本次补丁 |
-| `Schema.parse` 的 `source` | 非普通对象（含 revoked Proxy / 数组 / `Date`） | 抛 `MapperError`，单条 issue `{ path: "<root>", message: "not a plain object" }` | 0.3.0（revoked Proxy 归入非普通对象：本次补丁） |
-| `source` 路径取值 | 危险 key / 数组非下标 / 自有属性检查或属性读取抛错（getter / Proxy / revoked Proxy） | 按不可达（`undefined`），继续下一候选 / 兜底 | 0.3.0（读取抛错兜底：本次补丁） |
+| `MapperError(api, issues)` | `api` 非字符串；`issues` 非数组 / 含非法条目 / 条目读取抛错 / revoked Proxy | 结构归一（见 [错误](#错误)） | 0.5.0 / 0.6.1 / `1.0.0` |
+| `Schema.parse` 的 `source` | 非普通对象（含 revoked Proxy / 数组 / `Date`） | 抛 `MapperError`，单条 issue `{ path: "<root>", message: "not a plain object" }` | 0.3.0（revoked Proxy 归入非普通对象：`1.0.0`） |
+| `source` 路径取值 | 危险 key / 数组非下标 / 自有属性检查或属性读取抛错（getter / Proxy / revoked Proxy） | 按不可达（`undefined`），继续下一候选 / 兜底 | 0.3.0（读取抛错兜底：`1.0.0`） |
 | 必填缺失 / 类型不符 | 声明式字段失败 / 链式 `required()` 失败 | 抛 `MapperError`（声明式聚合全部；链式单条） | 0.3.0（链式 `required`：0.4.1） |
 | `defaultVal` / 默认值 | 类型不符 / 非有限数字 / 非数组 / 非普通对象 | 按 [默认值归一化](#默认值归一化) 回退零值；`oneOf` 抛 `TypeError` | 0.5.0 |
 | 类型签名边界 | 运行时接受 `null` options、非负整数路径段、`MapperError` 脏入参 | TypeScript 签名未放宽，需要时 `as` 断言或省略参数 | 0.6.1 记录，留待后续 minor |
 
 ## 边界条件
 
-以下行为在 `0.6.1` 中明确，并在本次补丁中补充说明；需要调整签名或公共契约，留待后续 minor 版本处理。
+以下行为在 `0.6.1` 中明确，并在 `1.0.0` 中补充说明；需要调整签名或公共契约，留待后续 minor 版本处理。
 
 - **`raw(defaultVal)` 的 `null`**：`defaultVal` 显式传 `null` 时，字段缺失会原样返回 `null`；
   契约中的「`null` 视为缺失」只作用于数据源取值，不改变兜底值。要表达“无默认值”请省略参数。
@@ -721,14 +721,14 @@ import type {
 - **布尔空串与集合元素**：空字符串（含纯空白）在布尔宽松转换中按 `false`；自定义 `trueStrings` / `falseStrings` 的元素不做 `trim` / 小写归一化，应按小写传入；集合属性不是数组时回退默认集合。
 - **字符串默认值不归一化**：`Mapper.string(" a ")` / `.default(" A ")` 保留原样，不做 `trim`、不套 `emptyAsInvalid`；布尔字符串也不会被转换。
 - **类型签名当前边界**：运行时支持 `null` options、非负整数路径段、`MapperError` 脏入参，但 TypeScript 签名仍为对象 options / `string | string[]` / `api: string | undefined`；需要时省略参数或 `as` 断言，留待后续 minor 统一放宽。
-- **字段描述符异常安全**：字段表对象本身、`Object.keys` / 字段属性读取抛错，以及字段值位置（`Mapper.array(item)` 的 `item`、`Mapper.define` / `new Schema` / `Mapper.record` 的字段值）为 revoked Proxy 或 `getPrototypeOf` trap 抛错的 Proxy 时，本次补丁起均按非法字段表 / 非字段描述符抛文档化 `TypeError`，不再透出原生异常。
+- **字段描述符异常安全**：字段表对象本身、`Object.keys` / 字段属性读取抛错，以及字段值位置（`Mapper.array(item)` 的 `item`、`Mapper.define` / `new Schema` / `Mapper.record` 的字段值）为 revoked Proxy 或 `getPrototypeOf` trap 抛错的 Proxy 时，自 `1.0.0` 起均按非法字段表 / 非字段描述符抛文档化 `TypeError`，不再透出原生异常。
 - **无事件 / 拦截器 / 存储 / 生命周期**：本包不适用上述概念，无全局状态、无单例、无清理要求，详见 [无状态与生命周期](#无状态与生命周期)。
 
 ## 原型安全与不可变性
 
 - 路径段命中 `__proto__` / `constructor` / `prototype` 时，该路径一律判为**不可达**（返回 `undefined`，回退下一候选 / 默认值）。
 - 深取值只读**自有属性**（`Object.prototype.hasOwnProperty`），不触碰原型链；只有对象与数组可作为容器下钻（函数与原始值不参与下钻），且数组只接受非负整数或纯数字字符串下标（无前导零，`"length"` 等非数字键不可达）。
-- 本次补丁起，自有属性检查与属性读取抛错（源 getter / Proxy / revoked Proxy）按不可达返回 `undefined`，不会向调用方透出原生异常。
+- 自 `1.0.0` 起，自有属性检查与属性读取抛错（源 getter / Proxy / revoked Proxy）按不可达返回 `undefined`，不会向调用方透出原生异常。
 - 声明式输出用 `Object.defineProperty` 写入字段，因此字段名本身是 `__proto__` 时作为普通自有属性保存，不会改写原型；相应地，源数据里的 `__proto__` 路径不可读，该字段按缺失处理。
 - 纯函数、模块级无状态：同一输入永远同一输出；不 import Vue、axios 或应用层代码，也不访问 DOM / 存储。
 - `MapperQuery` 与 `Field` 都不可变：链式每次 `keys()` / `required()` 返回新实例，

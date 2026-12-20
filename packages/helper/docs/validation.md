@@ -20,13 +20,13 @@
 | `assertRecord` | `isPlainObject(val)`；`allowEmpty: false` 时拒绝无自有可枚举字符串键 | 非普通对象 `TypeError`；空对象 `RangeError` |
 | `assertRecordArray` | 数组且每个元素都是普通对象；`allowEmpty: false` 时拒绝空数组 | 非数组 / 元素非法 `TypeError`；空数组 `RangeError` |
 
-### 数值断言收紧与 `coerce`（`0.10.0` 新增）
+### 数值断言收紧与 `coerce`（`1.0.0` 新增）
 
 - **有限数值与整数**：`assertNumber` / `assertToNumber` 只接受有限 `number`，`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；`assertInteger` / `assertToInteger` 在其基础上要求 `Number.isInteger` 为 `true`（`1.5` 抛 `RangeError must be an integer`；不要求安全整数范围，`1e20` 按 JS 语义通过）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界也必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，消息 `min and max must be finite numbers`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
 - **`coerce` 选项**（`NumberAssertOptions`）：默认 `false` 严格模式，字符串数值抛 `TypeError`；仅布尔 `true` 生效，按严格 JSON 数字文法接受字符串：接受 `"18"` / `"3.14"` / `"-1e3"` / `"1e3"` / `"-0"`；拒绝 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串 / 前后空白 / `01`。转换结果必须是有限数字，`"1e999"` 抛 `RangeError`。
 - `assertNumber("18", { coerce: true })` 只校验不改变原变量，且明确传 `{ coerce: true }` 时返回 `void`（不收窄类型）；`assertInteger("42", { coerce: true })` 同理。需要转换后的数字请使用 `assertToNumber` / `assertToInteger` / `assertToRangeNumber` / `assertToPrecision`。`coerce: true` 的整数断言按转换后数值判断：`"42"` / `"1e2"` / `"3.0"` 通过，`"3.5"` 抛 `RangeError`，`"1e999"` 抛 `RangeError must be a finite number`。
 
-### `assertScope` / `assertToScope`（`0.10.0` 新增）
+### `assertScope` / `assertToScope`（`1.0.0` 新增）
 
 判断 `val: number | string` 是否在 `scope: (number | string)[]` 允许值数组内：
 
@@ -46,7 +46,7 @@ assertToScope("ok", ["ok"], { coerce: true }); // "ok" —— 非 JSON 字符串
 - `val` 或 `scope` 元素类型不符（非数字 / 字符串）抛 `TypeError`；`scope` 非数组（含已撤销 Proxy / 数组代理读取 `length` 抛错）抛 `TypeError scope must be an array`；元素读取抛错按非法 scope 元素抛 `TypeError`；数值非有限抛 `RangeError`；
 - `assertToScope` 严格模式返回原值（保持 `T` 类型），`coerce: true` 时返回归一化后的 `number | string`；`assertScope` 通过后把 `val` 收窄为 `number | string`。
 
-### 断言并返回目标值：`assertTo*` 包装函数（`0.10.0` 新增）
+### 断言并返回目标值：`assertTo*` 包装函数（`1.0.0` 新增）
 
 9 个包装函数在内部复用同源断言：失败时错误类型、消息与选项处理完全一致，成功时直接返回断言目标类型的数据（非数值断言返回原值 / 原引用；数值断言在 `coerce: true` 时返回转换后的 `number`）：
 
@@ -87,7 +87,7 @@ assertToInteger(1.5); // RangeError: [helper] must be an integer
 - `from`：调用来源路径，例如 `"createUser.payload"`；非空时拼进消息 `[helper] createUser.payload: must be a plain object`。
 - `message`：覆盖正文，前缀 `[helper]` 与 `from` 保留。
 - `allowEmpty`：默认 `true`；只有布尔 `false` 才拒绝空值。非布尔值（`null`、`0`、`""` 等）按 `true` 处理。
-- `coerce`（数值断言专用，`NumberAssertOptions`，`0.10.0` 新增）：默认 `false` 严格模式，仅布尔 `true` 生效；开启后允许把严格 JSON 数字字面量字符串转为数字，文法规则见下文「数值断言收紧与 `coerce`」。
+- `coerce`（数值断言专用，`NumberAssertOptions`，`1.0.0` 新增）：默认 `false` 严格模式，仅布尔 `true` 生效；开启后允许把严格 JSON 数字字面量字符串转为数字，文法规则见下文「数值断言收紧与 `coerce`」。
 - `options` 本身非对象、已撤销 Proxy 或读取 getter 抛错时，读取失败的字段按未传处理，**不会**抛出原生 `TypeError`（`coerce` 按 `false` 处理）。
 
 `assertRecordArray` 的 `allowEmpty` 只约束数组本身，不下传到元素；元素错误用 `from[index]` 定位，`message` 同时作用于数组级与元素级错误。
@@ -116,9 +116,9 @@ function handle(input: unknown) {
 
 ### 形状异常边界
 
-- 已撤销 Proxy 作为 `assertArray` / `assertRecordArray` 的值时按非数组处理，抛 `TypeError`（本次补丁）；
-- `assertRecord` 在 `allowEmpty: false` 且对象代理的 `ownKeys` / `getOwnPropertyDescriptor` 抛错时，抛 `TypeError`（本次补丁）；
-- `assertRecordArray` 的数组代理读取 `length` 抛错时按非数组抛 `TypeError`，读取元素抛错时按元素非法抛 `TypeError` 并保留 `from[index]` / `message`（本次补丁）。
+- 已撤销 Proxy 作为 `assertArray` / `assertRecordArray` 的值时按非数组处理，抛 `TypeError`（`1.0.0`）；
+- `assertRecord` 在 `allowEmpty: false` 且对象代理的 `ownKeys` / `getOwnPropertyDescriptor` 抛错时，抛 `TypeError`（`1.0.0`）；
+- `assertRecordArray` 的数组代理读取 `length` 抛错时按非数组抛 `TypeError`，读取元素抛错时按元素非法抛 `TypeError` 并保留 `from[index]` / `message`（`1.0.0`）。
 
 ## 验证：结构与格式判断
 

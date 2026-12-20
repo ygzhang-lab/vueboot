@@ -22,7 +22,7 @@
 - 用户可见用法或示例变化 → 同步 `README.md`（必要时 `docs/*.md`）；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
 - 版本变更记录维护在 `docs/CHANGELOG.md`。Changesets 发布 PR 可能在包根重新生成标准 `CHANGELOG.md`，发布前需将其合并回 `docs/CHANGELOG.md` 并保持仅 `docs/` 一份。
-- 文档中提到的版本号必须与已发布状态一致：当前包版本 `0.9.0` 已发布，不得把 `0.9.0` 标成未发布。本次分支为 **patch 级别**文档与测试整理（见 `.changeset/composables-docs-tests-hardening.md`），不改变公开 API 签名与默认行为；新增的非破坏性兜底在 `docs/API.md` 中统一标注为「本次补丁」。
+- 文档中提到的版本号必须与已发布状态一致：当前包版本 `1.0.0` 已发布，不得把 `1.0.0` 标成未发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，以及运行时错误 / 告警文案英文化，不改变公开 API 签名与默认行为；新增的非破坏性兜底在 `docs/API.md` 中统一标注为 `1.0.0`。
 - README / docs / API 之间的链接统一指向 `docs/` 下位置（包根 `API.md` / `CHANGELOG.md` 已迁入 `docs/`）；`docs/*.md` 顶部回链 `../../../README.md` 与 `../README.md`，专题之间用 `./<name>.md`。
 
 ## 文件职责
@@ -50,7 +50,7 @@
 - runtime 只在工厂成功返回后赋值（`runtime ??= createEnvironmentRuntime()`）；初始化失败的回滚只清 `environmentScope` / `colorMode` / `isDark` / `state` / `stopEnvironmentWatch` / class 配置，**不**重置 runtime（监听跨初始化失败存活是既有语义）。
 - HMR `hot.dispose` 也在首次创建时注册，覆盖 window 监听、定时器、rAF、`mediaScope`、环境 watch 与 `environmentScope`。
 - 禁止在模块顶层调用 `ref` / `computed` / `shallowRef` / `reactive` / `readonly` / `effectScope` / `useEventListener`：一旦出现，打包器就无法证明模块无副作用，`package.json` 的 `sideEffects: false` 与产物行为不再一致。
-- `canUseDOM` 仍在模块加载时确定，之后修改全局 `window` / `document` 不会改变 SSR 判定；`useEnvironment.ts` 的 `animationFrameSupported`（`window.requestAnimationFrame` 探测，带 `try/catch`，本次补丁）改为首次真正需要合帧时才读取并缓存（`supportsAnimationFrame()`），import 期不读取该属性。
+- `canUseDOM` 仍在模块加载时确定，之后修改全局 `window` / `document` 不会改变 SSR 判定；`useEnvironment.ts` 的 `animationFrameSupported`（`window.requestAnimationFrame` 探测，带 `try/catch`，`1.0.0`）改为首次真正需要合帧时才读取并缓存（`supportsAnimationFrame()`），import 期不读取该属性。
 - 模块加载期不读取任何浏览器属性（仅做 `typeof window` / `typeof document` 的 SSR 判定）；`useEnvironment` 的视口、方向、`visualViewport`、rAF 探测与监听全部推迟到首次调用或首次合帧。
 
 ## 响应式契约（不可破坏）
@@ -66,7 +66,7 @@
 `0.3.3` 起 `useEventListener` / `useMediaQuery`（含 `usePreferredDark`）/ `useColorMode` 是包内实现，不引入第三方运行时依赖。实现细节看各文件顶部注释，这里只列不能破坏的约定。
 
 - `useEventListener` 只接受**静态 target**（不支持 ref / `toValue`）；注册前先判 `target` 与 `addEventListener`（属性读取 `try/catch`，非函数 / 抛错均 noop）；`stop` 必须幂等（标记后重复调用不再 `removeEventListener`）；`removeEventListener` 抛错忽略；只有 `getCurrentScope()` 为真才 `onScopeDispose(stop)`——不能裸调，无 scope 时 Vue 会告警；空 target / 不可注册 / 注册抛错统一返回 noop，从不抛错。
-- `useMediaQuery`：无 `window` / `document` / `matchMedia` 缺失 / `matchMedia()` 调用抛错 / 非法 query 时恒 `false` 且不抛错；`window.matchMedia`、`mql.matches`、`mql.addEventListener`、`mql.addListener` 的属性读取统一走 `safeRead`（`try/catch`）按 `undefined` / `false` / 跳过分支降级，不再同步上抛（本次补丁）。老 Safari 只有 `addListener` 时同样用 `getCurrentScope()` 守卫注册与摘除，`addListener` 抛错保持初始值、`removeListener` 抛错忽略。`usePreferredDark()` 只是带上 `(prefers-color-scheme: dark)` 的包装，`useMediaQuery` 本身不导出。
+- `useMediaQuery`：无 `window` / `document` / `matchMedia` 缺失 / `matchMedia()` 调用抛错 / 非法 query 时恒 `false` 且不抛错；`window.matchMedia`、`mql.matches`、`mql.addEventListener`、`mql.addListener` 的属性读取统一走 `safeRead`（`try/catch`）按 `undefined` / `false` / 跳过分支降级，不再同步上抛（`1.0.0`）。老 Safari 只有 `addListener` 时同样用 `getCurrentScope()` 守卫注册与摘除，`addListener` 抛错保持初始值、`removeListener` 抛错忽略。`usePreferredDark()` 只是带上 `(prefers-color-scheme: dark)` 的包装，`useMediaQuery` 本身不导出。
 - `useColorMode` 的装配顺序固定，不能调整：
   1. 同步读 storage（key 不存在时立即写回 `initialValue`，即 read-time writeDefaults）；
   2. `watch(store, write, { flush: "pre" })`；
@@ -76,7 +76,7 @@
 - `document.querySelector("html")` 必须**裸调**，**不得**加 `try/catch`：受限 WebView 抛错时要同步上抛，`useEnvironment` 的初始化回滚与 `use-environment-init-storage-cleanup.test.ts` 依赖这条路径。只有随后的 storage 读写、合成 `StorageEvent`、禁过渡 `<style>` 注入与 `getComputedStyle` 用 `try/catch` 吞掉。
 - 禁过渡的临时 `<style>` 必须 `try/finally` 摘除——`getComputedStyle` / `classList` 抛错时也不能残留，否则全站过渡被永久禁用；`createElement` / `head.appendChild` 抛错退化为带过渡切换，`head.removeChild` 抛错忽略。
 - storage 里存原始字符串 `"auto"` / `"light"` / `"dark"`，不做 JSON 序列化。读取与 setter 都用 `isColorMode` 做三值校验：非法存量值回落 `initialValue` 且不改写，非法写入忽略；`initialValue` 本身非法时回落 `"auto"`。
-- 选项读取：`options` 为 `null` / 非对象 / 数组 / revoked Proxy 按空配置；入口逐字段安全读取，单个字段 getter 抛错只丢弃该字段（本次补丁）；布尔选项只认严格 `boolean`；`storageKey` 非字符串 / 空串回落默认 key；`storage` 需为非数组对象且具备函数 `getItem` / `setItem` / `removeItem`（`Array.isArray` 必须在 `try` 内，本次补丁），否则按不可用处理（退化为纯内存）。
+- 选项读取：`options` 为 `null` / 非对象 / 数组 / revoked Proxy 按空配置；入口逐字段安全读取，单个字段 getter 抛错只丢弃该字段（`1.0.0`）；布尔选项只认严格 `boolean`；`storageKey` 非字符串 / 空串回落默认 key；`storage` 需为非数组对象且具备函数 `getItem` / `setItem` / `removeItem`（`Array.isArray` 必须在 `try` 内，`1.0.0`），否则按不可用处理（退化为纯内存）。
 - 只维护 `<html>` 上的 `.light` / `.dark`，不写 `data-*`；`data-theme` / `data-orientation` 等属性是 `useEnvironment` 的职责。
 - 跨标签页同步：`storageArea` 必须匹配；`event.key === null`（其他标签页 `clear()`）回到 `initialValue`，否则要求 `event.key === storageKey`；`newValue == null` 或非法值同样回到 `initialValue`；`newValue` 与当前值相同时直接跳过，避免本文件派发的合成事件回流成回写风暴。跨标签页同步用 `pendingExternalValue` 抑制一次回写：外部事件（含 `key === null`）只改内存，不回写 storage，否则会撤销其他标签页的 `clear()`；若外部事件后本地在回写前改成不同值，则照常回写最新值。
 - 组件 `setup()` 内调用时用 `import.meta.env?.DEV` + 一次性标记 `warnedComponentScope` `console.warn`：只有 dev 构建告警，生产静默（禁止 `process`）；同一条文案同一模块只告警一次。组件卸载后实例失效是既有语义，不要试图修复成全局。
@@ -85,8 +85,8 @@
 
 ## useHttp / useSyncHttp
 
-- 模块级只保存 `setupHttp` 注入的默认实例（`defaultInstance`）；两种风格在每次调用时快照，之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法（含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；`Array.isArray` 必须在 `try` 内（revoked Proxy，本次补丁）；非法抛 `TypeError`，`null` 清空，重复调用覆盖。实例形状必须是普通对象**或可调用函数对象**（`axios.create()` 返回值是带方法的函数，拒绝 `typeof === "function"` 会让真实 axios 实例全部被拒）。
-- 选项 `options` 形状守卫：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；逐字段安全读取 `instance` / `autoCancel` / `immediate`，单个 getter 抛错只丢弃该字段（本次补丁）。显式非法 `options.instance` 与无可用实例均抛 `TypeError`。
+- 模块级只保存 `setupHttp` 注入的默认实例（`defaultInstance`）；两种风格在每次调用时快照，之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法（含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；`Array.isArray` 必须在 `try` 内（revoked Proxy，`1.0.0`）；非法抛 `TypeError`，`null` 清空，重复调用覆盖。实例形状必须是普通对象**或可调用函数对象**（`axios.create()` 返回值是带方法的函数，拒绝 `typeof === "function"` 会让真实 axios 实例全部被拒）。
+- 选项 `options` 形状守卫：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；逐字段安全读取 `instance` / `autoCancel` / `immediate`，单个 getter 抛错只丢弃该字段（`1.0.0`）。显式非法 `options.instance` 与无可用实例均抛 `TypeError`。
 - 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、`keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` / 取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、响应、错误与取消状态只由各自的 `HttpRequestHandle` 承担，Promise 风格只通过返回的 Promise 交付结果；实例级响应式状态只有 `loading`（由 `pendingCount` 派生）与 `pendingCount`。
 - 请求执行不变量（`dispatch`）：
   - 配置先 `parseConfig` 浅拷贝并剥离 `cancelKey` / `immediate` / `initialData` / `signal`（`signal` 统一在 dispatch 注入 / 合并），拷贝使用 `Object.create(null)` 避免自有 `__proto__` 键改原型；单个字段 getter 抛错只丢弃该字段，对象本身不可遍历 / 数组 / 函数 / revoked Proxy 时按空配置；不修改调用方对象；`cancelKey` 仅非空字符串、`immediate` 仅严格 boolean 才生效；每次 `execute` 重新浅拷贝，避免串用 signal；
@@ -113,7 +113,7 @@
 ## useEnvironment
 
 - `canUseDOM` 在模块加载时确定；node / SSR 下所有值退化为 0 / false / 竖屏，不注册监听。
-- `readViewportSize` 只在 `innerWidth` / `documentElement.clientWidth` 之间回退，最后返回 0；读取数值经 `readViewportNumber` 归一（抛错 / 非有限数 / 非正数 / 非数字按 0 并继续回退），`documentElement` 读取抛错按 null；`readScreenOrientation` 对 `angle` 非有限数按 0（本次补丁）。不要把 `screen.width/height` 当视口。0 是合法状态，方向由 `resolveOrientation` 回退 orientation API。
+- `readViewportSize` 只在 `innerWidth` / `documentElement.clientWidth` 之间回退，最后返回 0；读取数值经 `readViewportNumber` 归一（抛错 / 非有限数 / 非正数 / 非数字按 0 并继续回退），`documentElement` 读取抛错按 null；`readScreenOrientation` 对 `angle` 非有限数按 0（`1.0.0`）。不要把 `screen.width/height` 当视口。0 是合法状态，方向由 `resolveOrientation` 回退 orientation API。
 - `useEnvironment()` 或 `setupEnvironment()` 首次调用时懒创建 `useColorMode` 与 watcher（`initialized` 防重复）。两者都必须放在 detached `effectScope(true)` 里：直接创建会绑定到首次调用方的组件 scope，卸载后 watcher 被销毁而 `initialized` 阻止重建，DOM 永久冻结。
 - 初始化在 `try/catch` 里进行（覆盖 `environmentScope.run`）：失败时停止并清空 detached scope、`colorMode` / `isDark` / `state` / `stopEnvironmentWatch` 与 class 配置，且**不置位** `initialized`，然后原样 rethrow。受限 WebView（`querySelector` 抛错）等场景下第二次调用必须能重试成功，不要回滚成通用错误、也不要吞掉原始异常。runtime 跨失败保留，不重置。
 - 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且失败后存在」才 `removeItem`；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useColorMode` 的 read-time writeDefaults 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
@@ -124,8 +124,8 @@
 - `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、制表符、换行等字符。合法字符串原样传给 `classList.toggle()`，不做拆分 / 裁剪；带空白会抛 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。不要“顺手”加合法性处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。例外：非字符串 / 空字符串值在 `0.6.1` 起被忽略（视为未配置）。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，升级时可由使用方显式传回。
 - 方向优先级：viewport 可用时以其为准；与 `screen.orientation` 一致标 `screen`，与 `window.orientation` 一致标 `window.orientation`，都冲突标 `viewport`；viewport 不可用才回退 orientation API，最后兜底 `portrait` 并标 `fallback`（表示猜测，不要当成真实读数）。不要简化成“优先 screen API”，iOS / 微信 WebView 的 `screen.orientation` 可能长期停在错误值。
-- 监听：`resize` / `orientationchange` / `pageshow` / `visualViewport.resize`；`resize` 与 `visualViewport.resize` 用 rAF 合帧（每帧最多读一次布局），`orientationchange` / `pageshow` 才使用 120ms 延迟补读。`window.requestAnimationFrame` 读取抛错时按不支持 rAF 降级 `setTimeout(…, 16)`（首次合帧时探测一次并缓存为 `animationFrameSupported`，本次补丁）；`window.visualViewport` 读取抛错按不存在处理（首次创建 runtime 时守卫，本次补丁）。
-- `applyEnvironment` 读取 `document.documentElement` 抛错时跳过属性写入（不中断初始化，本次补丁）；`useColorMode` 的 `querySelector` 抛错仍按既有契约上抛用于回滚。
+- 监听：`resize` / `orientationchange` / `pageshow` / `visualViewport.resize`；`resize` 与 `visualViewport.resize` 用 rAF 合帧（每帧最多读一次布局），`orientationchange` / `pageshow` 才使用 120ms 延迟补读。`window.requestAnimationFrame` 读取抛错时按不支持 rAF 降级 `setTimeout(…, 16)`（首次合帧时探测一次并缓存为 `animationFrameSupported`，`1.0.0`）；`window.visualViewport` 读取抛错按不存在处理（首次创建 runtime 时守卫，`1.0.0`）。
+- `applyEnvironment` 读取 `document.documentElement` 抛错时跳过属性写入（不中断初始化，`1.0.0`）；`useColorMode` 的 `querySelector` 抛错仍按既有契约上抛用于回滚。
 - HMR：`hot.dispose` 必须移除监听、清理定时器与 rAF、停止环境 watcher 和 detached scope。模块级 `preferredDark` 由 `mediaScope`（detached `effectScope`）持有，`hot.dispose` 必须 `mediaScope.stop()`，否则 HMR 每次重挂一个 `matchMedia` 监听。
 - 单例是进程级共享；SSR 需要请求级主题时不要依赖本模块。
 
@@ -145,8 +145,8 @@
   - `readUserAgentSnapshot` 读取 `navigator.userAgent` 必须 `try/catch`：getter 抛错 / 非字符串按空 UA 处理，能力探查结果保留。
   - `useEventListener` 对非空字符串 event + 函数 listener 之外的入参返回 noop，不抛错。
   - `useColorMode` 的 `storageKey` 非字符串 / 空串回落默认 key；自定义 `storage` 不是 Web Storage 形状时按不可用处理；布尔选项只认严格 `boolean`，其余值回退默认。
-  - `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment` 在入口逐字段拷贝白名单字段（本次补丁）：单个字段 getter 抛错只丢弃该字段，其余字段继续参与判定；数组冒充对象（含带自有属性的数组）与 revoked Proxy 输入按空快照 / 全部读数不可用处理；后续不再读取原输入对象的其它字段（嵌套 `clientHints` 在解析时按其自身字段读取，自定义 `storage` 按设计后续使用）；形状守卫中的 `Array.isArray` 必须放在 `try` 内以防 revoked Proxy。
-  - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 / 数组 / revoked Proxy options 按缺省处理；只读取一次 `app.config.globalProperties` 并写入 `$env`（本次补丁）。
+  - `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setupEnvironment` 在入口逐字段拷贝白名单字段（`1.0.0`）：单个字段 getter 抛错只丢弃该字段，其余字段继续参与判定；数组冒充对象（含带自有属性的数组）与 revoked Proxy 输入按空快照 / 全部读数不可用处理；后续不再读取原输入对象的其它字段（嵌套 `clientHints` 在解析时按其自身字段读取，自定义 `storage` 按设计后续使用）；形状守卫中的 `Array.isArray` 必须放在 `try` 内以防 revoked Proxy。
+  - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 / 数组 / revoked Proxy options 按缺省处理；只读取一次 `app.config.globalProperties` 并写入 `$env`（`1.0.0`）。
 
 ## 测试
 
@@ -192,4 +192,4 @@ pnpm test:coverage
 9. 是否把 `API.md` / 专题内容复制回 `AGENTS.md` 或根 README？文档链接是否指向 `docs/`，有无旧路径（包根 `API.md` / `CHANGELOG.md`）残留？
 10. 新增公共入参是否覆盖 `null` / 数组 / 单字段 getter / Proxy / revoked Proxy / 抛错 getter 兜底并补测试？
 11. 是否把 `package.json` 的 `files` 保持为 `docs`（含 `API.md` / `CHANGELOG.md` / 专题）而非包根 `API.md`？
-12. 是否在 `docs/API.md` 为本次新增 / 变更行为标注版本（本次补丁统一写「本次补丁」）？
+12. 是否在 `docs/API.md` 为本次新增 / 变更行为标注版本（`1.0.0` 统一写 `1.0.0`）？

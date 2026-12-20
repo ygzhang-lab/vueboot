@@ -50,7 +50,7 @@ MapperQuery(api).keys("nickname", "name", ["user", "displayName"]).string("匿�
 | --- | --- | --- |
 | `string(defaultVal?, options?)` | `typeof raw === "string"` | 默认 `trim()`；`emptyAsInvalid: true` 时空白串视为不匹配继续回退；非字符串默认值回退 `""` |
 | `integer(defaultVal?, options?)` | 有限数字（含浮点） | 按 `roundMode` 取整，默认 `trunc`；兜底值同样取整；`-0` 归一为 `0` |
-| `int(...)` | 同 `integer` | **废弃别名**，自 `0.8.0` 起标记废弃；`0.9.0` 仍保留，后续版本移除 |
+| `int(...)` | 同 `integer` | **废弃别名**，自 `0.8.0` 起标记废弃；`1.0.0` 仍保留，后续版本移除 |
 | `float(defaultVal?, options?)` | 有限数字 | 支持 `precision` / `roundMode`（默认 `round`）；省略 `precision` 保留全部小数 |
 | `number(defaultVal?, options?)` | 有限数字 | `float` 的语义别名；不支持 `precision` / `roundMode`，始终保留全部小数 |
 | `abs(defaultVal?, options?)` | 有限数字 | 返回 `Math.abs(值)`；合法有限 `defaultVal` **原样返回**，不会再取绝对值（非有限 / 非数字回退 `0`） |

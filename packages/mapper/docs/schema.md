@@ -28,7 +28,7 @@ Mapper.define(fields)            构造阶段校验字段表，归一化默认�
 | --- | --- | --- |
 | `Mapper.string(defaultVal?, options?)` | 默认 `""`；`trim` 默认 `true`；`emptyAsInvalid` 默认 `false` | 非字符串 / 非法默认值回退 `""`；默认值**不做** `trim` |
 | `Mapper.integer(defaultVal?, options?)` | 默认 `0`；`options` 可为 `boolean` 简写（等价 `{ coerce: true }`）；`roundMode` 默认 `trunc` | 任意有限数字按策略取整；兜底值同样取整 |
-| `Mapper.int(...)` | 同 `integer` | **废弃别名**，自 `0.8.0` 起标记废弃；`0.9.0` 仍保留，后续版本移除 |
+| `Mapper.int(...)` | 同 `integer` | **废弃别名**，自 `0.8.0` 起标记废弃；`1.0.0` 仍保留，后续版本移除 |
 | `Mapper.float(defaultVal?, options?)` | 默认 `0`；`precision` 省略不舍入，`roundMode` 默认 `round` | 支持 `coerce` 与精度舍入；兜底值同样舍入 |
 | `Mapper.number(defaultVal?, options?)` | 默认 `0`；`options` 可为 `boolean` 简写 | 任意有限数字；不支持 `precision` / `roundMode` |
 | `Mapper.bool(defaultVal?, options?)` | 默认 `false`；`trueStrings` / `falseStrings` 覆盖默认集合 | 宽松布尔；非布尔默认值回退 `false` |
@@ -156,7 +156,7 @@ export async function fetchCard(id: number): Promise<Card> {
 - **默认值不做 trim**：`Mapper.string("  x  ")` 与 `.default("  y  ")` 缺失时返回原文；`trim` / `emptyAsInvalid` 只作用于解析到的源值。
 - **Symbol 键字段**：字段表按 `Object.keys()` 遍历，Symbol 键字段被忽略。
 - **`raw(defaultVal)` 的 `null`**：显式传 `null` 时缺失返回 `null`（当前已知限制）。
-- **`int()` 仍存在**：原计划 `0.9.0` 移除，但 `0.9.0` 仍保留废弃别名，新代码用 `integer()`。
+- **`int()` 仍存在**：原计划 `0.9.0` 移除，但 `1.0.0` 仍保留废弃别名，新代码用 `integer()`。
 - **`dist/index.d.ts` 中的内部导出**：`arrayCore` / `recordCore` 由 `schema.ts` 的 `export *` 带出，不属于公共 API，不要 import 或依赖其签名。
 - **Proxy / 抛错 getter / revoked Proxy**：`fields` 字段表本身是 revoked Proxy，或其 `Object.keys` / 字段属性读取抛错时，`Mapper.define()` / `new Schema()` / `Mapper.record()` 抛 `TypeError`；字段描述符本身（含 `Mapper.array(item)` 的 `item`）是 revoked Proxy 或非字段时同样抛文档化 `TypeError`（`isField` 异常安全）；源对象路径读取抛错按不可达处理；源字段值本身是 revoked Proxy 时按类型不符处理（回退默认值或 `required` 报错）。
 - **类型签名边界**：`Schema.parse(source, options)` 运行时接受 `null` / 非对象 options（按空选项）与数组 options（抛 `TypeError`），但 TypeScript 签名 `options?: ParseOptions` 尚未声明 `null`；留待后续 minor。

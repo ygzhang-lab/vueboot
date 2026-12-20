@@ -16,6 +16,15 @@ const passwordError = shallowRef('')
 
 const submitting = computed(() => auth.pending)
 
+/** 只接受站内路径：排除协议相对 // 与 /\ 变体，防开放重定向 */
+function resolveRedirect(): string {
+  const raw = route.query.redirect
+  const target = typeof raw === 'string' ? raw : '/'
+  return target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\')
+    ? target
+    : '/'
+}
+
 async function onSubmit() {
   accountError.value = account.value.trim() ? '' : '请输入账号'
   passwordError.value = password.value ? '' : '请输入密码'
@@ -24,8 +33,7 @@ async function onSubmit() {
   try {
     await auth.login(account.value.trim(), password.value)
     showToast({ type: 'success', message: '登录成功' })
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
-    await router.replace(redirect)
+    await router.replace(resolveRedirect())
   } catch {
     showToast({ type: 'fail', message: auth.error ?? '登录失败' })
   }

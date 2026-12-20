@@ -1,5 +1,5 @@
 import { toErrorText } from '@vueboot/http'
-import type { RefreshTokenStatus, SessionEventType } from '@vueboot/http'
+import type { RefreshTokenStatus, SessionEventType, SessionView } from '@vueboot/http'
 import { defineStore } from 'pinia'
 import { computed, shallowRef } from 'vue'
 import { fetchProfile, loginRequest, logoutRequest } from '@/api/auth'
@@ -31,7 +31,7 @@ const SESSION_EVENT_TYPES: readonly SessionEventType[] = [
 ]
 
 let sequence = 0
-let bound = false
+let unbindLedger: (() => void) | undefined
 
 /** 会话事件账本：模块级 shallowRef，视图直接读取，写入一律整体替换 */
 export const sessionEvents = shallowRef<SessionEventEntry[]>([])
@@ -40,11 +40,11 @@ export const sessionEvents = shallowRef<SessionEventEntry[]>([])
  * 把 session 的会话事件写入账本。
  * 幂等且不依赖 Pinia 实例，供 main.ts 在 session.restore() 之前直接调用；
  * 晚于 restore 绑定会丢掉启动时的首个 hydrate 事件。
+ * 返回的清理函数用于 HMR / 应用卸载时取消订阅。
  */
-export function bindSessionEvents(): void {
-  if (bound) return
-  bound = true
-  for (const type of SESSION_EVENT_TYPES) {
+export function bindSessionEvents(): () => void {
+  if (unbindLedger) return unbindLedger
+  const stops = SESSION_EVENT_TYPES.map((type) =>
     session.on(type, (payload) => {
       sequence += 1
       const entry: SessionEventEntry = {
@@ -59,8 +59,14 @@ export function bindSessionEvents(): void {
         0,
         MAX_SESSION_EVENTS,
       )
-    })
+    }),
+  )
+  unbindLedger = () => {
+    for (const stop of stops) stop()
+    stops.length = 0
+    unbindLedger = undefined
   }
+  return unbindLedger
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -70,56 +76,83 @@ export const useAuthStore = defineStore('auth', () => {
   /** 0.7.0：本轮会话遇到可自愈的刷新失败，保留登录态等待恢复 */
   const degraded = shallowRef(false)
 
+  /**
+   * 1.0 只读会话视图：唯一镜像源，不含 token，按 7 个字段去重并覆盖时间边界。
+   * 页面与 store 只读这里，不另存 accessToken / refreshToken。
+   */
+  const view = shallowRef<SessionView>(session.getViewState())
+
+  let stopView: (() => void) | undefined
+  let stopEvents: Array<() => void> = []
+
   function hasRenewableCredential(): boolean {
     return session.cookieMode || session.hasRefreshToken()
   }
 
-  function computeAuthenticated(): boolean {
-    return (
-      session.isAuthenticated() ||
-      (degraded.value && hasRenewableCredential())
-    )
-  }
-
-  const authenticated = shallowRef(computeAuthenticated())
-  const tokenStatus = shallowRef(session.getStatus())
-  const tokenExpiresAt = shallowRef(session.getSnapshot().expiresAt)
-  const sessionVersion = shallowRef(session.getVersion())
-  const sessionId = shallowRef(session.getSessionId() ?? '')
-  const refreshTokenStatus = shallowRef<RefreshTokenStatus>(
-    session.getRefreshTokenStatus(),
+  const tokenStatus = computed(() => view.value.tokenStatus)
+  const tokenExpiresAt = computed(() => view.value.expiresAt)
+  const sessionVersion = computed(() => view.value.version)
+  const sessionId = computed(() => view.value.sessionId ?? '')
+  const refreshTokenStatus = computed<RefreshTokenStatus>(
+    () => view.value.refreshTokenStatus,
   )
-  const refreshExpiresAt = shallowRef(session.getSnapshot().refreshExpiresAt)
-  const isRefreshTokenExpired = shallowRef(session.isRefreshTokenExpired())
+  const refreshExpiresAt = computed(() => view.value.refreshExpiresAt)
+  const isRefreshTokenExpired = computed(
+    () => view.value.refreshTokenStatus === 'expired',
+  )
+  const authenticated = computed(
+    () =>
+      view.value.authenticated ||
+      (degraded.value && hasRenewableCredential()),
+  )
 
   const displayName = computed(() => user.value?.name ?? '访客')
 
-  // session 是模块级单例；store 创建时订阅一次，后续登录 / 刷新 / 清理都同步到这里
-  session.on('invalid', (payload) => {
-    // 0.7.0：可自愈的 invalid 不清 token、不清用户，只标记降级
-    degraded.value = payload.recoverable === true
-  })
-  session.on('change', () => {
-    authenticated.value = computeAuthenticated()
-    tokenStatus.value = session.getStatus()
-    tokenExpiresAt.value = session.getSnapshot().expiresAt
-    sessionVersion.value = session.getVersion()
-    sessionId.value = session.getSessionId() ?? ''
-    refreshTokenStatus.value = session.getRefreshTokenStatus()
-    refreshExpiresAt.value = session.getSnapshot().refreshExpiresAt
-    isRefreshTokenExpired.value = session.isRefreshTokenExpired()
-    if (!authenticated.value) user.value = null
-  })
-  // 登录 / 刷新成功 / 清理后退出降级态
-  session.on('login', () => {
-    degraded.value = false
-  })
-  session.on('refresh', () => {
-    degraded.value = false
-  })
-  session.on('clear', () => {
-    degraded.value = false
-  })
+  /**
+   * 绑定只读视图与副作用事件（应用启动时在 restore 之前调用一次，卸载时解绑）。
+   * - 展示状态走 subscribeView（含时间边界的 expiring / expired 变化）
+   * - invalid / login / refresh / clear 等副作用走 session.on()
+   */
+  function bindSession(): void {
+    unbindSession()
+    view.value = session.getViewState()
+    stopView = session.subscribeView((next) => {
+      view.value = next
+      if (next.tokenStatus === 'anonymous') degraded.value = false
+      if (next.authenticated && next.tokenStatus === 'valid') degraded.value = false
+      // 用户资料只在 clear 或非可自愈 invalid 时清理：
+      // accessToken 过期 / 可自愈刷新失败期间保留登录镜像，等待恢复或重试
+    })
+    stopEvents = [
+      session.on('invalid', (payload) => {
+        // 0.7.0：可自愈的 invalid 不清 token、不清用户，只标记降级
+        degraded.value = payload.recoverable === true
+        if (payload.recoverable !== true) user.value = null
+      }),
+      session.on('login', (payload) => {
+        degraded.value = false
+        // 跨 tab 同步登录时重新拉取用户镜像（session 不同步业务 profile）
+        if (payload.reason === 'external-sync') void loadProfile(true)
+      }),
+      session.on('refresh', (payload) => {
+        degraded.value = false
+        if (payload.reason === 'external-sync' && !user.value) {
+          void loadProfile(true)
+        }
+      }),
+      session.on('clear', () => {
+        degraded.value = false
+        user.value = null
+      }),
+    ]
+  }
+
+  function unbindSession(): void {
+    stopView?.()
+    stopView = undefined
+    for (const stop of stopEvents) stop()
+    stopEvents = []
+  }
 
   async function login(account: string, password: string) {
     pending.value = true
@@ -133,7 +166,6 @@ export const useAuthStore = defineStore('auth', () => {
         refreshExpiresIn: payload.refreshExpiresIn,
       })
       user.value = payload.user
-      authenticated.value = true
       appEventManager.emit('auth:login', payload.user)
     } catch (cause) {
       error.value = toErrorText(cause)
@@ -162,14 +194,14 @@ export const useAuthStore = defineStore('auth', () => {
     }
     session.logout()
     user.value = null
-    authenticated.value = false
     appEventManager.emit('auth:logout')
   }
 
   /** 手动刷新：复用 session 的单飞与代际守卫，失败只记录文案不抛出 */
   async function refreshSession(): Promise<boolean> {
-    if (!session.isAuthenticated()) {
-      error.value = '未登录，手动刷新已跳过'
+    // 降级期间 accessToken 可能已过期但仍有可续期凭据，手动刷新应当允许
+    if (!session.hasAccessToken() && !session.hasRefreshToken() && !session.cookieMode) {
+      error.value = '当前没有可刷新的会话凭据'
       return false
     }
     try {
@@ -220,6 +252,8 @@ export const useAuthStore = defineStore('auth', () => {
     refreshExpiresAt,
     isRefreshTokenExpired,
     displayName,
+    bindSession,
+    unbindSession,
     login,
     loadProfile,
     logout,

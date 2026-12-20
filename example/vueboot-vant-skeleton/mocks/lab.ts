@@ -25,7 +25,7 @@ export default [
       data: {
         timestamp: new Date().toISOString(),
         trace_id: headerValue(headers, 'x-trace-id') || 'no-trace',
-        // 故意返回字符串，用于演示 Mapper.int(..., { coerce: true })
+        // 故意返回字符串，用于演示 Mapper.integer(..., { coerce: true })
         uptime_ms: '1234',
       },
     }),

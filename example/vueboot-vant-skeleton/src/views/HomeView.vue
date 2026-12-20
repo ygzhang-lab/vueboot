@@ -100,7 +100,7 @@ function openAccount() {
     <section class="vb-panel">
       <header class="panel-head">
         <h2>能力自检</h2>
-        <span>npm 0.6.x</span>
+        <span>npm 1.0.x</span>
       </header>
       <ul class="check-list">
         <li v-for="item in checks" :key="item.pkg" class="check-row">

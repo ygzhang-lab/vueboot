@@ -26,6 +26,27 @@ export const httpStats = shallowRef<HttpStats>({
 })
 
 /**
+ * 1.0 实现边界：刷新重放会重跑内层请求链并由外层链继续传播，
+ * `response.afterSettled` 对同一最终结果会回调两次（同一个 config 对象）。
+ * 统计面板按 config 去重，保证一次逻辑请求只计一次最终结果。
+ */
+const settledConfigs = new WeakSet<object>()
+
+function isFirstSettlement(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return true
+  let config: unknown
+  try {
+    config = (value as { config?: unknown }).config
+  } catch {
+    return true
+  }
+  if (typeof config !== 'object' || config === null) return true
+  if (settledConfigs.has(config)) return false
+  settledConfigs.add(config)
+  return true
+}
+
+/**
  * 实验台开关：让刷新回调抛出 network 形状错误。
  * 用于演示 0.7.0 的 `recoverable` 分级与冷却隔离；关闭后立刻可重试。
  */
@@ -41,16 +62,13 @@ export function setLabTransientFailure(enabled: boolean): void {
  * - 响应 { code, message, data } 自动解包，业务代码直接拿 data
  * - 错误统一归一化为 NormalizedError（可直接用 toErrorText 取文案）
  */
-export const { http, refreshHttp, session } = createHttp({
+export const { http, refreshHttp, session, dispose } = createHttp({
   baseURL: '/api',
   timeout: 10_000,
   storage: { key: 'vueboot-vant.auth', strategy: 'same' },
   headers: {
     Accept: 'application/json',
     'X-Client': 'vueboot-vant-skeleton',
-  },
-  unwrap: {
-    isSuccess: (code) => code === 0 || code === '0' || code === 200 || code === '200',
   },
   // 0.7.0：默认只把 bootstrap / proactive 的瞬态失败判为可自愈；
   // 这里显式放宽，让「401 后刷新超时」也不会被误判为权威失效。
@@ -79,18 +97,22 @@ export const { http, refreshHttp, session } = createHttp({
     response: {
       afterSettled: {
         onFulfilled: (response) => {
-          httpStats.value = {
-            ...httpStats.value,
-            requests: httpStats.value.requests + 1,
+          if (isFirstSettlement(response)) {
+            httpStats.value = {
+              ...httpStats.value,
+              requests: httpStats.value.requests + 1,
+            }
           }
           return response
         },
         // 必须原样 reject：刷新链路依赖 NormalizedError 的形状
         onRejected: (error: unknown) => {
-          httpStats.value = {
-            ...httpStats.value,
-            failures: httpStats.value.failures + 1,
-            lastError: summarizeError(error),
+          if (isFirstSettlement(error)) {
+            httpStats.value = {
+              ...httpStats.value,
+              failures: httpStats.value.failures + 1,
+              lastError: summarizeError(error),
+            }
           }
           return Promise.reject(error)
         },
@@ -108,7 +130,7 @@ export const { http, refreshHttp, session } = createHttp({
     const { data } = await refreshClient.post(
       '/auth/refresh',
       refreshToken ? { refresh_token: refreshToken } : {},
-      { signal, skipAuth: true },
+      { signal },
     )
     // 响应映射是纯函数（src/api/http-helpers.ts），并有对应单测：
     // required() 缺 accessToken 抛 MapperError；{ map } 把负数有效期归一为 0。

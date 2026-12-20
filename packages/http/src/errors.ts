@@ -41,34 +41,44 @@ function hideConfig(error: NormalizedError): NormalizedError {
  * 注意 README 承诺 `raw.response.data` 可读，这里必须保留。
  */
 function safeAxiosRaw(error: AxiosError): Record<string, unknown> {
-  const raw: Record<string, unknown> = {
-    isAxiosError: true,
-    name: error.name,
-    message: error.message,
-  };
-  if (error.code !== undefined) raw.code = error.code;
-  if (error.status !== undefined) raw.status = error.status;
-  if (error.response) {
-    raw.response = {
-      status: error.response.status,
-      statusText: error.response.statusText,
-      data: error.response.data,
+  try {
+    const raw: Record<string, unknown> = {
+      isAxiosError: true,
+      name: error.name,
+      message: error.message,
     };
+    if (error.code !== undefined) raw.code = error.code;
+    if (error.status !== undefined) raw.status = error.status;
+    if (error.response) {
+      raw.response = {
+        status: error.response.status,
+        statusText: error.response.statusText,
+        data: error.response.data,
+      };
+    }
+    return raw;
+  } catch {
+    // 属性读取抛错（Proxy / 抛错 getter）：只保留最小标识
+    return { isAxiosError: true };
   }
-  return raw;
 }
 
 /**
  * 事件 / 日志等对外暴露的错误统一脱敏。
  * 业务直接用 refreshHttp 以外的渠道抛出的 AxiosError 也不会泄露认证头。
+ * 属性读取抛错的外部对象按普通错误透传，不中断事件派发。
  */
 export function sanitizeErrorForPayload(error: unknown): unknown {
-  if (
-    error &&
-    typeof error === "object" &&
-    (error as AxiosError).isAxiosError === true
-  ) {
-    return safeAxiosRaw(error as AxiosError);
+  try {
+    if (
+      error &&
+      typeof error === "object" &&
+      (error as AxiosError).isAxiosError === true
+    ) {
+      return safeAxiosRaw(error as AxiosError);
+    }
+  } catch {
+    /* Proxy / 抛错 getter：按普通错误透传 */
   }
   return error;
 }
@@ -84,18 +94,38 @@ const KINDS: ReadonlySet<string> = new Set([
 
 /** 重放产生的新请求会再次经过本拦截器，需保证归一化幂等 */
 function isNormalized(error: unknown): error is NormalizedError {
-  if (!error || typeof error !== "object") return false;
-  const candidate = error as Partial<NormalizedError>;
-  return (
-    typeof candidate.message === "string" && KINDS.has(candidate.kind as string)
-  );
+  try {
+    if (!error || typeof error !== "object") return false;
+    const candidate = error as Partial<NormalizedError>;
+    return (
+      typeof candidate.message === "string" &&
+      KINDS.has(candidate.kind as string)
+    );
+  } catch {
+    // Proxy / 抛错 getter 无法判定，按普通未知错误继续归一化
+    return false;
+  }
 }
 
 /** 非 axios 错误的可读文案：Error.message / 直接抛出的字符串 */
 function readableMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  if (typeof error === "string" && error.trim()) return error.trim();
+  try {
+    if (error instanceof Error && error.message.trim()) return error.message;
+    if (typeof error === "string" && error.trim()) return error.trim();
+  } catch {
+    /* Proxy / 抛错 getter：返回兜底文案 */
+  }
   return "未知错误";
+}
+
+/** 安全读取 error.config（属性读取抛错时视为没有） */
+function readConfig(error: unknown): InternalAxiosRequestConfig | undefined {
+  try {
+    const config = (error as { config?: InternalAxiosRequestConfig })?.config;
+    return config;
+  } catch {
+    return undefined;
+  }
 }
 
 async function normalize(error: unknown): Promise<NormalizedError> {
@@ -120,54 +150,72 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     };
   }
 
-  const axiosError = error as AxiosError | undefined;
-  if (!axiosError?.isAxiosError) {
+  let axiosError: AxiosError | undefined;
+  try {
+    axiosError =
+      (error as AxiosError | undefined)?.isAxiosError === true
+        ? (error as AxiosError)
+        : undefined;
+  } catch {
+    // Proxy / 抛错 getter：按未知错误处理，保证统一为 NormalizedError
+    axiosError = undefined;
+  }
+  if (!axiosError) {
     return {
       kind: "unknown",
       message: readableMessage(error),
-      config: (error as { config?: InternalAxiosRequestConfig })?.config,
+      config: readConfig(error),
       raw: error,
     };
   }
 
-  if (axiosError.code === "ERR_CANCELED") {
+  try {
+    if (axiosError.code === "ERR_CANCELED") {
+      return {
+        kind: "canceled",
+        message: "请求已取消",
+        config: axiosError.config,
+        raw: safeAxiosRaw(axiosError),
+      };
+    }
+    if (
+      axiosError.code === "ECONNABORTED" ||
+      axiosError.code === "ETIMEDOUT" ||
+      axiosError.message?.includes("timeout")
+    ) {
+      return {
+        kind: "timeout",
+        message: "请求超时，请稍后重试",
+        config: axiosError.config,
+        raw: safeAxiosRaw(axiosError),
+      };
+    }
+    if (!axiosError.response) {
+      return {
+        kind: "network",
+        message: "网络异常，请检查连接",
+        config: axiosError.config,
+        raw: safeAxiosRaw(axiosError),
+      };
+    }
+    const { status, data } = axiosError.response;
+    // responseType 为 blob / arraybuffer 时，错误体也是二进制；尝试解出其中的 JSON 信封
+    const body = await readMessageBody(data);
     return {
-      kind: "canceled",
-      message: "请求已取消",
+      kind: "http",
+      status,
+      message: pickServerMessage(body) ?? `请求失败（${status}）`,
       config: axiosError.config,
       raw: safeAxiosRaw(axiosError),
     };
-  }
-  if (
-    axiosError.code === "ECONNABORTED" ||
-    axiosError.code === "ETIMEDOUT" ||
-    axiosError.message?.includes("timeout")
-  ) {
+  } catch {
     return {
-      kind: "timeout",
-      message: "请求超时，请稍后重试",
-      config: axiosError.config,
-      raw: safeAxiosRaw(axiosError),
+      kind: "unknown",
+      message: "未知错误",
+      config: readConfig(error),
+      raw: error,
     };
   }
-  if (!axiosError.response) {
-    return {
-      kind: "network",
-      message: "网络异常，请检查连接",
-      config: axiosError.config,
-      raw: safeAxiosRaw(axiosError),
-    };
-  }
-  const { status, data } = axiosError.response;
-  // responseType 为 blob / arraybuffer 时，错误体也是二进制；尝试解出其中的 JSON 信封
-  const body = await readMessageBody(data);
-  return {
-    kind: "http",
-    status,
-    message: pickServerMessage(body) ?? `请求失败（${status}）`,
-    config: axiosError.config,
-    raw: safeAxiosRaw(axiosError),
-  };
 }
 
 /**

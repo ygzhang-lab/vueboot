@@ -5,6 +5,7 @@ import {
   isResponseCode,
   type ResponseUnwrapOptions,
 } from "../plugins/unwrap";
+import { rejectionOf } from "./helpers";
 
 function config(
   overrides: Partial<InternalAxiosRequestConfig> = {},
@@ -36,13 +37,8 @@ function unwrapOf(options: ResponseUnwrapOptions = {}) {
     (await interceptor(res)) as AxiosResponse;
 }
 
-async function capture(run: () => Promise<unknown>): Promise<unknown> {
-  try {
-    await run();
-  } catch (error) {
-    return error;
-  }
-  throw new Error("expected rejection");
+function capture(run: () => Promise<unknown>): Promise<unknown> {
+  return rejectionOf(run());
 }
 
 describe("默认信封解码", () => {
@@ -140,6 +136,21 @@ describe("默认信封解码", () => {
       response({ code: 0, data: null, DATA: { fallback: true } }),
     );
     expect(nullData.data).toBeNull();
+  });
+
+  it("code / message 为 undefined 时继续尝试候选键", async () => {
+    const res = await unwrap(
+      response({
+        code: undefined,
+        CODE: "200",
+        message: undefined,
+        MSG: "ok",
+        data: { id: 2 },
+      }),
+    );
+
+    expect(res.data).toEqual({ id: 2 });
+    expect(res.envelope).toEqual({ code: "200", message: "ok" });
   });
 
   it("重复处理同一个响应对象不会重复解包", async () => {

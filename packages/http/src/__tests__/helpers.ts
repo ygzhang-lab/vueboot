@@ -165,6 +165,21 @@ export function createFakeLockManager() {
   };
 }
 
+/**
+ * 断言 Promise 必须以拒绝结束并返回拒绝原因。
+ * 成功时显式抛错，避免用例把意外成功误当成通过。
+ */
+export async function rejectionOf(
+  promise: PromiseLike<unknown>,
+): Promise<unknown> {
+  return promise.then(
+    () => {
+      throw new Error("期望 Promise 被拒绝，但它成功了");
+    },
+    (error: unknown) => error,
+  );
+}
+
 /** 内存版 Storage */
 export function createFakeStorage(): Storage {
   const map = new Map<string, string>();

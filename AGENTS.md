@@ -6,7 +6,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 | 包                     | 目录                   | 依赖  | 文档                                                                                                                     |
 | ---------------------- | ---------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
-| `@vueboot/http`        | `packages/http`        | axios | [README](packages/http/README.md) · [API](packages/http/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
+| `@vueboot/http`        | `packages/http`        | axios | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md)                      |
 | `@vueboot/event`       | `packages/event`       | vue   | [README](packages/event/README.md) · [API](packages/event/API.md) · [AGENTS](packages/event/AGENTS.md)                   |
 | `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | [README](packages/composables/README.md) · [API](packages/composables/API.md) · [AGENTS](packages/composables/AGENTS.md) |
 | `@vueboot/mapper`      | `packages/mapper`      | 无    | [README](packages/mapper/README.md) · [API](packages/mapper/API.md) · [AGENTS](packages/mapper/AGENTS.md)                |

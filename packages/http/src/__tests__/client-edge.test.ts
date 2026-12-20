@@ -2,14 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import axios, { AxiosError, CanceledError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
 import { createHttp, type CreateHttpOptions } from "../client";
-import { resetDevWarnings } from "../dev-warning";
+import {
+  isProductionEnv,
+  resetDevWarnings,
+  warnDev,
+} from "../dev-warning";
 import type {
   AuthTokens,
   HttpLogger,
   NormalizedError,
   RefreshContext,
 } from "../types";
-import { httpError, networkError, okAdapter, response } from "./helpers";
+import { httpError, networkError, okAdapter, rejectionOf, response } from "./helpers";
 import type { SessionEventPayload } from "../session";
 
 const clients: Array<{ dispose(): void }> = [];
@@ -309,6 +313,63 @@ describe("被动刷新判定与重放边界", () => {
     });
 
     expect(refreshWhen).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("其他请求已刷新后，旧版本的 401 直接用新 token 重放且不重复刷新", async () => {
+    const { client, refresh } = createClient();
+    let slowAttempts = 0;
+    const slowAuths: Array<string | undefined> = [];
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      if (config.url === "/slow") {
+        slowAttempts += 1;
+        slowAuths.push(auth);
+        if (slowAttempts === 1) {
+          await slowGate;
+          throw httpError(config, 401);
+        }
+        return response(config, 200, { code: 0, data: "slow-ok" });
+      }
+      if (auth === "Bearer old") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "fast-ok" });
+    };
+
+    const slow = client.http.get("/slow");
+    await client.http.get("/fast");
+    releaseSlow();
+    const result = await slow;
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(slowAttempts).toBe(2);
+    expect(slowAuths).toEqual(["Bearer old", "Bearer refreshed"]);
+    expect(result.data).toBe("slow-ok");
+  });
+
+  it("业务错误缺少可用业务码时 refreshWhen 收到 undefined 且不触发刷新", async () => {
+    const refreshWhen = vi.fn(({ code }: { code?: unknown }) => code === 401);
+    const { client, refresh } = createClient({
+      refreshWhen: refreshWhen as unknown as CreateHttpOptions["refreshWhen"],
+    });
+    client.http.defaults.adapter = async (config) => {
+      throw Object.assign(new Error("业务码缺失"), {
+        __business__: true,
+        code: { invalid: true },
+        raw: {},
+        config,
+      });
+    };
+
+    await expect(client.http.get("/business")).rejects.toMatchObject({
+      kind: "business",
+      message: "业务码缺失",
+    });
+    expect(refreshWhen).toHaveBeenCalledTimes(1);
+    expect(refreshWhen.mock.calls[0]?.[0].code).toBeUndefined();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -672,17 +733,14 @@ describe("错误归一化在完整链路中的形状", () => {
       return response(config, 200, { code: 4001, message: "余额不足" });
     };
 
-    let captured: NormalizedError | undefined;
-    try {
-      await client.http.get("/pay");
-      throw new Error("expected rejection");
-    } catch (error) {
-      captured = error as NormalizedError;
-    }
+    const captured = (await rejectionOf(
+      client.http.get("/pay"),
+    )) as NormalizedError;
 
-    expect(captured?.config).toBeDefined();
+    expect(captured.config).toBeDefined();
     expect(Object.keys(captured ?? {})).not.toContain("config");
     expect(JSON.stringify(captured)).not.toContain("Bearer");
+    expect(Object.keys(captured)).not.toContain("config");
   });
 });
 describe("refresh-failed 事件脱敏", () => {
@@ -1156,7 +1214,7 @@ describe("配置合并与实例边界", () => {
   });
 });
 
-describe("cookieMode 下的跨账号守卫（回归）", () => {
+describe("cookieMode 下的跨账号守卫", () => {
   it("未调用 login 时，账号切换后不重放旧请求", async () => {
     const pendingRefresh = deferred<AuthTokens>();
     const refreshStarted = deferred<void>();
@@ -1201,7 +1259,7 @@ describe("cookieMode 下的跨账号守卫（回归）", () => {
   });
 });
 
-describe("复核回归：冷启动、登出与默认头", () => {
+describe("冷启动、登出与默认头", () => {
   it("cookieMode 冷启动：无 token 的请求在刷新成功后应重放", async () => {
     const refresh = vi.fn(async () => ({ accessToken: "cookie-token" }));
     const client = createHttp({
@@ -1297,7 +1355,7 @@ describe("复核回归：冷启动、登出与默认头", () => {
   });
 });
 
-describe("复核回归：origin 解析边界", () => {
+describe("origin 解析边界", () => {
   it("协议相对的 baseURL 能与绝对 URL 正确比较同源", async () => {
     vi.stubGlobal("location", {
       origin: "https://app.example.com",
@@ -1341,7 +1399,7 @@ describe("复核回归：origin 解析边界", () => {
   });
 });
 
-describe("复核回归：URL 分类与残留泄露", () => {
+describe("URL 分类与认证头残留防护", () => {
   it("axios 视为相对路径的 scheme 形式仍注入认证头", async () => {
     const { client } = createClient({ baseURL: "/api" });
     let auth: string | undefined;
@@ -1695,6 +1753,54 @@ describe("createHttp 入参校验", () => {
     expect(refreshWhen).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it("嵌套拦截器与 storage 配置读取异常在装配期抛出 TypeError", () => {
+    expect(invalid({ ...base, interceptors: "x" })).toThrow("interceptors");
+    expect(
+      invalid({ ...base, interceptors: { response: "x" } }),
+    ).toThrow("interceptors.response");
+    expect(invalid({ ...base, refreshInterceptors: "x" })).toThrow(
+      "refreshInterceptors",
+    );
+    expect(
+      invalid({ ...base, refreshInterceptors: { response: "x" } }),
+    ).toThrow("refreshInterceptors.response");
+    expect(invalid({ ...base, storage: { refreshKey: 1 } })).toThrow(
+      "refreshKey",
+    );
+
+    const hostileHeaders = Object.defineProperty({}, "X-Bad", {
+      enumerable: true,
+      get() {
+        throw new Error("header getter boom");
+      },
+    });
+    expect(invalid({ ...base, headers: hostileHeaders })).toThrow(
+      "headers 读取失败",
+    );
+
+    const hostileStorage = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("storage getter boom");
+        },
+      },
+    );
+    expect(invalid({ ...base, storage: hostileStorage })).toThrow(TypeError);
+
+    const hostileStore = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("store getter boom");
+        },
+      },
+    );
+    expect(
+      invalid({ ...base, storage: { storage: hostileStore } }),
+    ).toThrow("storage.storage");
+  });
 });
 
 describe("跨 tab 锁与 recoverable 选项装配", () => {
@@ -1824,5 +1930,23 @@ describe("跨 tab 锁与 recoverable 选项装配", () => {
     expect(() =>
       createHttp({ baseURL: "/api", refreshLockName: "" }),
     ).toThrow(TypeError);
+  });
+});
+
+describe("开发期警告的边界兜底", () => {
+  it("NODE_ENV=prod 同样视为生产环境", () => {
+    vi.stubEnv("NODE_ENV", "prod");
+    expect(isProductionEnv()).toBe(true);
+  });
+
+  it("process 不可用时按非生产环境处理", () => {
+    vi.stubGlobal("process", undefined);
+    expect(isProductionEnv()).toBe(false);
+  });
+
+  it("console.warn 不可用时 warnDev 静默返回", () => {
+    vi.stubGlobal("console", { warn: undefined });
+    resetDevWarnings();
+    expect(() => warnDev("console 不可用的提示")).not.toThrow();
   });
 });

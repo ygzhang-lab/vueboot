@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AxiosError, CanceledError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
 import { createErrorNormalizer, toErrorText } from "../errors";
 import type { NormalizedError } from "../types";
-import { httpError } from "./helpers";
+import { httpError, rejectionOf } from "./helpers";
 
 const normalizer = createErrorNormalizer();
 
@@ -16,12 +16,7 @@ function config(): InternalAxiosRequestConfig {
 }
 
 async function normalize(error: unknown): Promise<NormalizedError> {
-  try {
-    await normalizer(error);
-  } catch (normalized) {
-    return normalized as NormalizedError;
-  }
-  throw new Error("expected rejection");
+  return (await rejectionOf(Promise.resolve(normalizer(error)))) as NormalizedError;
 }
 
 class BrokenBlob extends Blob {
@@ -111,6 +106,36 @@ describe("业务错误与未知错误", () => {
     expect((await normalize("   ")).message).toBe("未知错误");
     expect((await normalize(null)).message).toBe("未知错误");
     expect((await normalize(undefined)).message).toBe("未知错误");
+  });
+
+  it("属性读取抛错的 Proxy 错误归一化为 unknown 而不中断归一化", async () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("getter boom");
+        },
+      },
+    );
+
+    const normalized = await normalize(hostile);
+
+    expect(normalized.kind).toBe("unknown");
+    expect(normalized.message).toBe("未知错误");
+    expect(normalized.raw).toBe(hostile);
+  });
+
+  it("AxiosError 字段读取抛错时回退为 unknown", async () => {
+    const hostile = Object.defineProperty({ isAxiosError: true }, "code", {
+      get() {
+        throw new Error("code getter boom");
+      },
+    });
+
+    const normalized = await normalize(hostile);
+
+    expect(normalized.kind).toBe("unknown");
+    expect(normalized.message).toBe("未知错误");
   });
 
   it("业务错误的 config 不可枚举", async () => {
@@ -231,6 +256,21 @@ describe("二进制错误体", () => {
       httpError(config(), 400, new ArrayBuffer(0)),
     );
     expect(normalized.message).toBe("请求失败（400）");
+  });
+
+  it("TextDecoder 解码抛错时保持原始错误体并回退状态码", async () => {
+    vi.stubGlobal(
+      "TextDecoder",
+      class {
+        decode(): string {
+          throw new Error("decode failed");
+        }
+      },
+    );
+    const normalized = await normalize(
+      httpError(config(), 500, new ArrayBuffer(8)),
+    );
+    expect(normalized.message).toBe("请求失败（500）");
   });
 });
 

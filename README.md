@@ -11,7 +11,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 - [安装](#安装)
 - [快速上手](#快速上手)
 - [子包介绍](#子包介绍)
-  - [@vueboot/http — Axios 的状态化 HTTP 客户端, 会话事件、状态、持久化与刷新管理](packages/http/README.md)
+  - [@vueboot/http — 状态化 HTTP 客户端（会话事件、状态、持久化与刷新管理）](packages/http/README.md)
   - [@vueboot/event — Vue3 类型安全的事件总线](packages/event/README.md)
   - [@vueboot/composables — Vue3 主题 / 方向 / User-Agent 解析与 HTTP 请求封装](packages/composables/README.md)
   - [@vueboot/mapper — JSON/纯粹对象数据 Mapper 取值与实体映射工具](packages/mapper/README.md)
@@ -177,7 +177,7 @@ rangeClamp(120, 0, 100); // 100
 
 | 包                     | 一句话介绍                                                                                                                                                                                                         | 文档                                                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化与只读会话视图；`refresh` 可省略，未配置时仅做注入与持久化。                                                               | [用法](packages/http/README.md) · [API](packages/http/API.md)               |
+| `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化与只读会话视图；`refresh` 可省略，未配置时仅做注入与持久化。                                                               | [用法](packages/http/README.md) · [API](packages/http/docs/API.md)               |
 | `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/API.md)             |
 | `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
 | `@vueboot/mapper`      | 纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                                     | [用法](packages/mapper/README.md) · [API](packages/mapper/API.md)           |

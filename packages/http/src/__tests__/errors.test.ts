@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AxiosError, CanceledError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
 import { createErrorNormalizer, toErrorText } from "../errors";
-import { httpError } from "./helpers";
+import { httpError, rejectionOf } from "./helpers";
 
 const normalizer = createErrorNormalizer();
 
@@ -15,12 +15,9 @@ function config(): InternalAxiosRequestConfig {
 }
 
 async function normalize(error: unknown) {
-  try {
-    await normalizer(error);
-  } catch (normalized) {
-    return normalized as ReturnType<typeof asNormalized>;
-  }
-  throw new Error("expected rejection");
+  return (await rejectionOf(
+    Promise.resolve(normalizer(error)),
+  )) as ReturnType<typeof asNormalized>;
 }
 
 function asNormalized() {

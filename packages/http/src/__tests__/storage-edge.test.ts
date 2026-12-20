@@ -117,6 +117,32 @@ describe("有效期与损坏数据", () => {
     expect(() => adapter.write(null)).not.toThrow();
   });
 
+  it("读取 localStorage 抛错（隐私模式）时同样静默降级", () => {
+    const original = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    try {
+      const adapter = createSessionStorage({ key: "auth" });
+
+      expect(adapter.read()).toBeNull();
+      expect(() => adapter.write(snapshot())).not.toThrow();
+      expect(() => adapter.write(null)).not.toThrow();
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, "localStorage", original);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
+  });
+
   it("存储抛错（配额 / 隐私模式）不影响调用方", () => {
     const store = createFakeStorage();
     const brokenWrite = {
@@ -411,6 +437,18 @@ describe("跨 tab 订阅边界", () => {
 
     expect(typeof unsubscribe).toBe("function");
     expect(() => unsubscribe?.()).not.toThrow();
+  });
+
+  it("storage 事件到来时存储不可用，通知为 null 而非静默忽略", () => {
+    const win = stubWindow();
+    vi.stubGlobal("localStorage", undefined);
+    const adapter = createSessionStorage({ key: "auth" });
+    const listener = vi.fn();
+    adapter.subscribe?.(listener);
+
+    win.fire("auth");
+
+    expect(listener).toHaveBeenCalledWith(null);
   });
 
   it("存储读取抛错时不回调", () => {

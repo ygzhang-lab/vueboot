@@ -1,5 +1,17 @@
 # @vueboot/http
 
+## Unreleased
+
+### 文档与测试整理（待发布，见 `.changeset`）
+
+- README 按 Vue 3 项目工作流程重构：1 介绍（简介 / 特性 / 应用场景）→ 2 安装 → 3 使用（3.1 定义 HTTP 客户端、3.2 Session 状态恢复与管理、3.3 用户登录登出与路由守卫适配、3.4 业务层落地方案）→ 4 QA → 5 API 链接；补充渐进式示例、Pinia 镜像会话、路由守卫与错误分流方案。
+- 新增 `docs/` 专题文档：`design.md`（设计 / 约束 / 依赖 / 适用场景）、`client.md`（自定义客户端 / 刷新实例 / 拦截器 / 信封 / 错误归一化 / 日志）、`session.md`（状态与刷新编排）、`events.md`（事件订阅管理）、`cross-tab.md`（跨 tab 状态与刷新互斥）；`package.json` 的 `files` 加入 `docs`。
+- 同步 `API.md`：移除过时的「未发布」版本表述，补充错误归一化对属性读取抛错对象的兜底语义与专题文档链接；逐条对照源码修正选项默认值、装配期校验与开发警告条件、公共类型导出清单，并补充写入 / 事件 / 重放 / 存储 / 只读视图的边界说明。
+- 测试规范化与补强：统一中文行为命名、移除「复核回归」标签与空 `catch` 吞异常写法（新增 `rejectionOf` 显式断言拒绝，冻结对象改写改用 `Reflect.set`），补齐跨 tab 锁失败、锁内过期快照、等待锁期间版本变化、异常对象归一化、storage / storage.subscribe、logger 数字业务码、unwrap 候选键、重放时响应插槽 / 日志调用次数等边界用例；http 包 415 个用例，覆盖率提升至语句 98.26% / 分支 95.37% / 函数 98.72% / 行 99.29%。
+- 文档与源码逐条核查（未改变公开 API 签名与默认行为）：如实记录重放时 `beforeUnwrap` 按尝试调用、`afterSettled` / `logger` 对最终结果各触发两次的当前实现边界（并在 `client.test.ts` 固化用例）；明确 `refresh()` 路径固定派发 `refresh` 事件、`refreshToken` 空字符串移除语义、`setTokens` 省略过期信息会清空 `expiresAt`、不可重放 body 仍会先完成刷新、跨 tab 锁等待超时 `0` 语义、`separate` 的 `refreshKey === key` 退化与遗留 refresh 快照形状、`skipAuth` 不剥离已有静态头、开发期 origin 警告的精确条件、仅 API-KEY 模式对遗留持久化快照的前提以及装配期 storage 配置校验清单。
+- 错误归一化与事件 payload 脱敏加固：Proxy / AxiosError 字段 getter 等属性读取抛错的错误按 `kind: "unknown"` 兜底，`sanitizeErrorForPayload` / `safeAxiosRaw` 读取异常不再中断刷新失败事件派发或覆盖原始错误；已知残留边界（`Error` 实例的 `__business__` getter 抛错、`toErrorText` 读取抛错 Proxy 的 `message`、开启 `logger` 时读取抛错 Proxy 的 `raw.config`、自定义 `SessionStorage.subscribe` 同步抛错）已在 `API.md` / `docs/design.md` / `AGENTS.md` 如实标注。
+- 整理 `AGENTS.md`：补充文档地图、文档同步规则、存储与装配校验不变量、已知实现边界与测试编写约束（禁止 try/catch 隐匿异常、命名规范、兜底用例要求）。
+
 ## 0.9.0
 
 ### Minor Changes

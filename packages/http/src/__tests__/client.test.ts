@@ -219,6 +219,116 @@ describe("业务拦截器插槽", () => {
     });
     expect(kinds).toEqual(["http"]);
   });
+
+  it("重放成功时 beforeUnwrap 按尝试调用，afterSettled 与日志对最终结果各触发两次", async () => {
+    const before: string[] = [];
+    const settled: string[] = [];
+    const info = vi.fn();
+    const logger: HttpLogger = {
+      debug: vi.fn(),
+      info,
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const { client, refresh } = createClient({
+      logger,
+      interceptors: {
+        response: {
+          beforeUnwrap: {
+            onFulfilled: (res) => {
+              before.push(`ok:${res.status}`);
+              return res;
+            },
+            onRejected: (error) => {
+              before.push(
+                `err:${(error as { response?: { status?: number } }).response?.status}`,
+              );
+              return Promise.reject(error);
+            },
+          },
+          afterSettled: {
+            onFulfilled: (res) => {
+              settled.push(`ok:${res.status}`);
+              return res;
+            },
+            onRejected: (error) => {
+              settled.push(`err:${(error as NormalizedError).status}`);
+              return Promise.reject(error);
+            },
+          },
+        },
+      },
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/me");
+
+    expect(attempts).toBe(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // beforeUnwrap 每次 HTTP 尝试触发一次
+    expect(before).toEqual(["err:401", "ok:200"]);
+    // afterSettled 对最终结果触发两次：重放内层链 + 外层链传播
+    expect(settled).toEqual(["ok:200", "ok:200"]);
+    expect(info.mock.calls.map((call) => call[0])).toEqual([
+      "→ GET /me",
+      "→ GET /me",
+      "← 200 GET /me",
+      "← 200 GET /me",
+    ]);
+  });
+
+  it("重放后仍失败时 afterSettled 的 onRejected 对最终错误触发两次", async () => {
+    const before: string[] = [];
+    const settled: string[] = [];
+    const { client } = createClient({
+      interceptors: {
+        response: {
+          beforeUnwrap: {
+            onFulfilled: (res) => {
+              before.push(`ok:${res.status}`);
+              return res;
+            },
+            onRejected: (error) => {
+              before.push(
+                `err:${(error as { response?: { status?: number } }).response?.status}`,
+              );
+              return Promise.reject(error);
+            },
+          },
+          afterSettled: {
+            onFulfilled: (res) => {
+              settled.push(`ok:${res.status}`);
+              return res;
+            },
+            onRejected: (error) => {
+              settled.push(`err:${(error as NormalizedError).status}`);
+              return Promise.reject(error);
+            },
+          },
+        },
+      },
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      throw httpError(config, 403);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 403,
+    });
+
+    expect(attempts).toBe(2);
+    expect(before).toEqual(["err:401", "err:403"]);
+    expect(settled).toEqual(["err:403", "err:403"]);
+  });
 });
 
 describe("JWT 刷新与重放", () => {
@@ -608,6 +718,43 @@ describe("请求日志", () => {
         apiStatus: 403,
         apiMsg: "无权限",
       }),
+    );
+  });
+
+  it("字符串业务码写入日志时归一化为数字，非数字字符串记为 null", async () => {
+    const logger: HttpLogger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const { client } = createClient({ logger });
+    client.http.defaults.adapter = okAdapter({
+      code: "4001",
+      message: "业务失败",
+    });
+
+    await expect(client.http.get("/biz")).rejects.toMatchObject({
+      kind: "business",
+      code: "4001",
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("GET /biz"),
+      expect.objectContaining({
+        kind: "business",
+        apiCode: 4001,
+        apiMsg: "业务失败",
+      }),
+    );
+
+    client.http.defaults.adapter = okAdapter({
+      code: "NOT_A_NUMBER",
+      message: "业务失败",
+    });
+    await expect(client.http.get("/biz-text")).rejects.toBeTruthy();
+    expect(logger.warn).toHaveBeenLastCalledWith(
+      expect.stringContaining("GET /biz-text"),
+      expect.objectContaining({ kind: "business", apiCode: null }),
     );
   });
 });

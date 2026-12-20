@@ -35,6 +35,18 @@ const router = createRouter({
       meta: { title: '实验台' },
     },
     {
+      path: '/docs',
+      name: 'docs',
+      component: () => import('@/views/DocsView.vue'),
+      meta: { title: '包介绍' },
+    },
+    {
+      path: '/docs/:id',
+      name: 'package-doc',
+      component: () => import('@/views/PackageDocView.vue'),
+      meta: { title: '包介绍' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

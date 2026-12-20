@@ -142,6 +142,9 @@ function openAccount() {
       <van-button block type="primary" @click="router.push('/notices')">
         查看通知映射
       </van-button>
+      <van-button block plain type="primary" @click="router.push('/docs')">
+        查看包介绍
+      </van-button>
       <van-button block plain type="primary" @click="router.push('/profile')">
         个人中心
       </van-button>

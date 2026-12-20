@@ -211,7 +211,8 @@ assertToInteger("42", { coerce: true }); // 42，断言失败按约定抛 TypeEr
   接入全部五个 `@vueboot/*` 包（`^1.0.0`）：会话恢复、`invalid.recoverable` 分级与降级登录态、
   JWT 刷新与跨 Tab 单飞、类型化事件、Mapper 适配、Helper 工具、`vite-plugin-mock` 路由，
   以及 Node 环境下的 HTTP 适配层单测。
-  **在线 Demo**：<https://ygzhang-lab.github.io/vueboot/>（演示账号 `demo` / `vueboot`，接口由浏览器端 mock 模拟）。
+  **在线 Demo**：<https://ygzhang-lab.github.io/vueboot/>（演示账号 `demo` / `vueboot`，接口由浏览器端 mock 模拟，
+  内置包介绍页与五个子包介绍页）。
 
 ## 设计原则
 

@@ -36,11 +36,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("setupHttp", () => {
+describe("setupHttp 装配校验", () => {
   it("非法实例抛 TypeError，不污染默认实例", () => {
     const valid = createFakeAxios().instance;
     setupHttp(valid);
 
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
     const invalid: unknown[] = [
       undefined,
       1,
@@ -48,6 +50,7 @@ describe("setupHttp", () => {
       {},
       [],
       throwingProxy({}),
+      revoked,
       { request() {}, get() {} },
     ];
     for (const value of invalid) {
@@ -127,18 +130,22 @@ describe("useHttp / useSyncHttp 选项与入参兜底", () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
 
-    for (const options of [
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const optionsList = [
       undefined,
       null,
       "bad",
       123,
       [],
       throwingProxy({}),
-    ]) {
+      revoked,
+    ];
+    for (const options of optionsList) {
       const sync = useSyncHttp(options as never);
       void sync.get("/x");
     }
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(optionsList.length);
   });
 
   it("options.instance 覆盖默认实例，显式非法实例抛 TypeError", () => {
@@ -773,7 +780,11 @@ describe("useSyncHttp 作用域自动取消", () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
     class ThrowingAbortController {
-      signal = { aborted: false } as AbortSignal;
+      signal = {
+        aborted: false,
+        addEventListener() {},
+        removeEventListener() {},
+      } as unknown as AbortSignal;
       abort(): void {
         throw new Error("abort boom");
       }

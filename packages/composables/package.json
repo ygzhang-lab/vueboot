@@ -1,7 +1,7 @@
 {
   "name": "@vueboot/composables",
   "version": "0.9.0",
-  "description": "Vue 3 主题、屏幕方向、User-Agent 解析与 Axios 请求封装——响应式状态",
+  "description": "Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装：响应式环境状态、UA 解析与 Axios 请求封装",
   "keywords": [
     "vue",
     "vue3",
@@ -65,8 +65,8 @@
   },
   "files": [
     "dist",
-    "README.md",
-    "API.md"
+    "docs",
+    "README.md"
   ],
   "scripts": {
     "build": "tsup",

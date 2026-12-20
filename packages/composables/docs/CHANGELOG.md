@@ -1,5 +1,11 @@
 # @vueboot/composables
 
+← [VueBoot](../../../README.md) · [@vueboot/composables 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
+
+当前已发布版本为 `0.9.0`（`0.9.0` 已发布，不是未发布版本）。待发布的下一个 patch 为文档 / 测试整理与非破坏性入参兜底加固，
+见仓库 `.changeset/composables-docs-tests-hardening.md`；发布时由 Changesets 生成新版本条目并合并回本文件
+（Changesets 发布 PR 可能在包根重新生成 `CHANGELOG.md`，发布前需合并到 `docs/CHANGELOG.md` 并删除包根副本）。
+
 ## 0.9.0
 
 ### Minor Changes

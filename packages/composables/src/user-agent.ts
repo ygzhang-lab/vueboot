@@ -978,22 +978,38 @@ export function parseUserAgent(
   input?: UserAgentInput | null,
 ): UserAgentSnapshot {
   // JS 调用方可能传 null / 非对象 / 字段类型错误：只读白名单字段并按「未知」处理，
-  // 不能让 UA 解析因为错误入参抛出 TypeError。Proxy / 抛错 getter 在拷贝时消化。
-  let source: Partial<UserAgentInput> = {};
+  // 不能让 UA 解析因为错误入参抛出 TypeError。逐字段读取：Proxy / 单个字段 getter
+  // 抛错只丢弃该字段，其余字段继续参与解析。后续不再触碰原输入对象。
+  const source: Partial<UserAgentInput> = {};
+  let isObjectInput = false;
   try {
-    if (input !== null && input !== undefined && typeof input === "object") {
-      source = {
-        userAgent: input.userAgent,
-        maxTouchPoints: input.maxTouchPoints,
-        touch: input.touch,
-        hasIOSStandalone: input.hasIOSStandalone,
-        screenShortSide: input.screenShortSide,
-        hasWeixinBridge: input.hasWeixinBridge,
-        clientHints: input.clientHints,
-      };
-    }
+    // 数组冒充对象按空快照处理；Array.isArray 对 revoked Proxy 会抛错，必须在 try 内
+    isObjectInput =
+      input !== null &&
+      input !== undefined &&
+      typeof input === "object" &&
+      !Array.isArray(input);
   } catch {
-    source = {};
+    isObjectInput = false;
+  }
+  if (isObjectInput) {
+    const record = input as unknown as Record<string, unknown>;
+    const read = (key: keyof UserAgentInput): unknown => {
+      try {
+        return record[key];
+      } catch {
+        return undefined;
+      }
+    };
+    source.userAgent = read("userAgent") as string;
+    source.maxTouchPoints = read("maxTouchPoints") as number | undefined;
+    source.touch = read("touch") as boolean | undefined;
+    source.hasIOSStandalone = read("hasIOSStandalone") as boolean | undefined;
+    source.screenShortSide = read("screenShortSide") as number | undefined;
+    source.hasWeixinBridge = read("hasWeixinBridge") as boolean | undefined;
+    source.clientHints = read("clientHints") as
+      | UserAgentClientHints
+      | undefined;
   }
   const ua = typeof source.userAgent === "string" ? source.userAgent : "";
   const maxTouchPoints = toFiniteNumber(source.maxTouchPoints);

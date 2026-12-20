@@ -27,6 +27,18 @@ describe("导入包入口不产生 DOM 副作用", () => {
       return originalMatchMedia.call(dom.window, query);
     };
 
+    let rafReads = 0;
+    const originalRaf = dom.window.requestAnimationFrame as (
+      cb: FrameRequestCallback,
+    ) => number;
+    Object.defineProperty(dom.window, "requestAnimationFrame", {
+      configurable: true,
+      get() {
+        rafReads += 1;
+        return originalRaf;
+      },
+    });
+
     // 确保导入发生在全新的模块实例上，不受其他用例的模块缓存影响
     vi.resetModules();
     const mod = await import("../index");
@@ -34,6 +46,7 @@ describe("导入包入口不产生 DOM 副作用", () => {
     expect(dom.getInnerWidthReads()).toBe(0);
     expect(listeners).toEqual([]);
     expect(mediaQueries).toEqual([]);
+    expect(rafReads).toBe(0);
     expect(dom.createdStyles).toEqual([]);
     expect(dom.headChildren()).toEqual([]);
 

@@ -147,4 +147,78 @@ describe("useMediaQuery 降级路径", () => {
       dom.window.matchMedia = original;
     }
   });
+
+  it("window.matchMedia 属性读取抛错时恒为 false 且不抛错", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(dom.window, "matchMedia");
+    Object.defineProperty(dom.window, "matchMedia", {
+      configurable: true,
+      get() {
+        throw new Error("matchMedia getter blocked");
+      },
+    });
+
+    const scope = effectScope();
+    try {
+      const query = scope.run(() =>
+        useMediaQuery("(prefers-color-scheme: dark)"),
+      );
+      if (!query) throw new Error("useMediaQuery 未返回值");
+      expect(query.value).toBe(false);
+    } finally {
+      scope.stop();
+      if (descriptor) {
+        Object.defineProperty(dom.window, "matchMedia", descriptor);
+      }
+    }
+  });
+
+  it("MediaQueryList 的 matches / addEventListener / addListener 属性读取抛错时降级", () => {
+    const original = dom.window.matchMedia;
+    const cases: Array<() => unknown> = [
+      () => ({
+        get matches(): boolean {
+          throw new Error("matches blocked");
+        },
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+      () => ({
+        matches: true,
+        get addEventListener(): unknown {
+          throw new Error("addEventListener blocked");
+        },
+        get addListener(): unknown {
+          throw new Error("addListener blocked");
+        },
+      }),
+      () => ({
+        matches: false,
+        get addEventListener(): unknown {
+          throw new Error("addEventListener blocked");
+        },
+        addListener() {
+          throw new Error("legacy add blocked");
+        },
+        removeListener() {},
+      }),
+    ];
+
+    try {
+      for (const createMql of cases) {
+        dom.window.matchMedia = createMql;
+        const scope = effectScope();
+        try {
+          const query = scope.run(() =>
+            useMediaQuery("(prefers-color-scheme: dark)"),
+          );
+          if (!query) throw new Error("useMediaQuery 未返回值");
+          expect(typeof query.value).toBe("boolean");
+        } finally {
+          scope.stop();
+        }
+      }
+    } finally {
+      dom.window.matchMedia = original;
+    }
+  });
 });

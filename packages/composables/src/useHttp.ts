@@ -222,19 +222,20 @@ function isAxiosInstanceLike(value: unknown): value is AxiosInstance {
   // axios.create() 返回的是带请求方法的可调用函数对象，不能只接受普通 object
   if (
     value === null ||
-    (typeof value !== "object" && typeof value !== "function") ||
-    Array.isArray(value)
+    (typeof value !== "object" && typeof value !== "function")
   ) {
     return false;
   }
   try {
+    // Array.isArray 对 revoked Proxy 会抛 TypeError，必须放在 try 内
+    if (Array.isArray(value)) return false;
     const candidate = value as Record<string, unknown>;
     for (const method of INSTANCE_METHODS) {
       if (typeof candidate[method] !== "function") return false;
     }
     return true;
   } catch {
-    // Proxy / 抛错 getter：形状不可判定，按非法实例处理
+    // Proxy / 抛错 getter / revoked Proxy：形状不可判定，按非法实例处理
     return false;
   }
 }
@@ -271,23 +272,37 @@ function readOptions(
   autoCancel: unknown;
   immediate: unknown;
 } {
+  const empty = {
+    instance: undefined,
+    autoCancel: undefined,
+    immediate: undefined,
+  };
   try {
     if (
-      options !== null &&
-      options !== undefined &&
-      typeof options === "object" &&
-      !Array.isArray(options)
+      options === null ||
+      options === undefined ||
+      typeof options !== "object" ||
+      Array.isArray(options)
     ) {
-      return {
-        instance: (options as UseHttpOptions).instance,
-        autoCancel: (options as UseHttpOptions).autoCancel,
-        immediate: (options as UseHttpOptions).immediate,
-      };
+      return empty;
     }
+    const record = options as unknown as Record<string, unknown>;
+    const read = (key: keyof UseHttpOptions): unknown => {
+      try {
+        return record[key];
+      } catch {
+        return undefined;
+      }
+    };
+    return {
+      instance: read("instance"),
+      autoCancel: read("autoCancel"),
+      immediate: read("immediate"),
+    };
   } catch {
-    // Proxy / 抛错 getter：按默认配置处理
+    // 形状守卫抛错（例如 revoked Proxy）：按默认配置处理
+    return empty;
   }
-  return { instance: undefined, autoCancel: undefined, immediate: undefined };
 }
 
 function sanitizeOptions(

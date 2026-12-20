@@ -13,7 +13,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 - [子包介绍](#子包介绍)
   - [@vueboot/http — 状态化 HTTP 客户端（会话事件、状态、持久化与刷新管理）](packages/http/README.md)
   - [@vueboot/event — 类型安全事件总线](packages/event/README.md)
-  - [@vueboot/composables — Vue3 主题 / 方向 / User-Agent 解析与 HTTP 请求封装](packages/composables/README.md)
+  - [@vueboot/composables — Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装](packages/composables/README.md)
   - [@vueboot/mapper — 零依赖纯函数取值与实体映射](packages/mapper/README.md)
   - [@vueboot/helper — 验证 / 字符串 / 数字 / 对象 / 颜色等通用工具函数](packages/helper/README.md)
 - [示例项目](#示例项目)
@@ -39,8 +39,8 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 | [`@vueboot/http`](packages/http/README.md)               | 基于 Axios 的状态化 HTTP 客户端，负责事件、会话状态、持久化与刷新管理 | `axios`   | 不依赖 Vue            | 支持         |
 | [`@vueboot/event`](packages/event/README.md)             | 类型安全事件总线 + Vue 插件 + EffectScope 自动清理                    | `vue`     | 核心零第三方依赖      | 支持         |
 | `@vueboot/event/core`                                    | 纯事件管理器（无 Vue 依赖）                                           | 无        | 从子路径导入          | 支持         |
-| [`@vueboot/composables`](packages/composables/README.md) | 主题 / 横竖屏 / User-Agent 响应式状态                                 | `vue`     | 模块级单例            | 支持         |
-| `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue / DOM 依赖）                            | 无        | 从子路径导入          | 支持         |
+| [`@vueboot/composables`](packages/composables/README.md) | Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装                     | `vue`     | 模块级单例            | 支持         |
+| `@vueboot/composables/user-agent`                        | 纯 UA 解析 / 版本工具（无 Vue 依赖，DOM 访问有守卫）                   | 无        | 从子路径导入          | 支持         |
 | `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无        | 从子路径导入          | 支持         |
 | `@vueboot/composables/environment`                       | 主题 / 横竖屏 / 视口状态的窄入口                                      | `vue`     | 从子路径导入          | 支持         |
 | `@vueboot/composables/use-user-agent`                    | UA 响应式状态的窄入口                                                 | `vue`     | 从子路径导入          | 支持         |
@@ -170,7 +170,7 @@ camelCase("user_profile-name"); // "userProfileName"
 rangeClamp(120, 0, 100); // 100
 ```
 
-各包完整 API、选项和边界条件见对应子包的 API 文档（子包 `README.md` 中有链接，`@vueboot/http` / `@vueboot/event` / `@vueboot/mapper` 位于 `packages/<name>/docs/API.md`）；
+各包完整 API、选项和边界条件见对应子包的 API 文档（子包 `README.md` 中有链接，`@vueboot/http` / `@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` 位于 `packages/<name>/docs/API.md`）；
 用户用法与快速开始看各包 `README.md`。
 
 ## 子包介绍
@@ -179,7 +179,7 @@ rangeClamp(120, 0, 100); // 100
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT 注入与单飞刷新、三种持久化策略、响应解包、错误归一化与只读会话视图；`refresh` 可省略，未配置时仅做注入与持久化。                                                               | [用法](packages/http/README.md) · [API](packages/http/docs/API.md)               |
 | `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离。                                                                                                 | [用法](packages/event/README.md) · [API](packages/event/docs/API.md)         |
-| `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/API.md) |
+| `@vueboot/composables` | 模块级单例的响应式环境状态：`useEnvironment` 管理主题与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
 | `@vueboot/mapper`      | 零依赖纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                               | [用法](packages/mapper/README.md) · [API](packages/mapper/docs/API.md)       |
 | `@vueboot/helper`      | 零依赖工具函数：空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机数 / 随机字符串、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/API.md)           |
 
@@ -223,12 +223,12 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
-| [`@vueboot/composables`](packages/composables/README.md) | 97.62% | 94.87% | 99.01% | 98.70% |
+| [`@vueboot/composables`](packages/composables/README.md) | 98.39% | 98.20% | 99.09% | 98.82% |
 | [`@vueboot/mapper`](packages/mapper/README.md) | 99.52% | 98.66% | 99.12% | 99.73% |
 | [`@vueboot/event`](packages/event/README.md) | 100% | 100% | 100% | 100% |
 | [`@vueboot/helper`](packages/helper/README.md) | 98.34% | 97.06% | 100% | 99.45% |
 | [`@vueboot/http`](packages/http/README.md) | 98.46% | 95.10% | 98.98% | 99.40% |
-| **全部** | **98.42%** | **96.07%** | **99.27%** | **99.31%** |
+| **全部** | **98.61%** | **96.81%** | **99.29%** | **99.32%** |
 
 数字会随测试变化，以命令输出为准。
 

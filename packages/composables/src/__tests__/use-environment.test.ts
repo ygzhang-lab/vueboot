@@ -3,7 +3,7 @@ import { isReactive, isReadonly, isRef, watchEffect } from "vue";
 
 import { useEnvironment } from "../useEnvironment";
 
-describe("useEnvironment", () => {
+describe("useEnvironment 环境状态与主题", () => {
   it("多处调用拿到同一份单例", () => {
     expect(useEnvironment()).toBe(useEnvironment());
   });

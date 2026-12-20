@@ -85,6 +85,7 @@ function warnComponentScope(): void {
 function isStorageLike(value: unknown): value is Storage {
   if (value === null || typeof value !== "object") return false;
   try {
+    if (Array.isArray(value)) return false;
     const store = value as Partial<Storage>;
     return (
       typeof store.getItem === "function" &&
@@ -92,6 +93,7 @@ function isStorageLike(value: unknown): value is Storage {
       typeof store.removeItem === "function"
     );
   } catch {
+    // Proxy / 抛错 getter / revoked Proxy：按非法后端处理
     return false;
   }
 }
@@ -127,21 +129,37 @@ export function useColorMode(
   if (getCurrentInstance()) warnComponentScope();
 
   // JS 调用方可能传 null / 非对象：按空配置处理（与不传 options 等价），
-  // 不让解构直接抛 TypeError。Proxy / 抛错 getter 在拷贝时消化。
-  let opts: UseColorModeOptions = {};
+  // 不让解构直接抛 TypeError。逐字段读取：单个字段 getter 抛错只丢弃该字段；
+  // Proxy ownKeys / Array.isArray 等形状异常整体按空配置处理。
+  const opts: UseColorModeOptions = {};
   try {
-    if (options !== null && options !== undefined && typeof options === "object" && !Array.isArray(options)) {
-      opts = {
-        storageKey: options.storageKey,
-        initialValue: options.initialValue,
-        emitAuto: options.emitAuto,
-        storage: options.storage,
-        listenToStorageChanges: options.listenToStorageChanges,
-        disableTransition: options.disableTransition,
+    if (
+      options !== null &&
+      options !== undefined &&
+      typeof options === "object" &&
+      !Array.isArray(options)
+    ) {
+      const record = options as unknown as Record<string, unknown>;
+      const read = (key: keyof UseColorModeOptions): unknown => {
+        try {
+          return record[key];
+        } catch {
+          return undefined;
+        }
       };
+      opts.storageKey = read("storageKey") as string | undefined;
+      opts.initialValue = read("initialValue") as ColorMode | undefined;
+      opts.emitAuto = read("emitAuto") as boolean | undefined;
+      opts.storage = read("storage") as Storage | undefined;
+      opts.listenToStorageChanges = read("listenToStorageChanges") as
+        | boolean
+        | undefined;
+      opts.disableTransition = read("disableTransition") as
+        | boolean
+        | undefined;
     }
   } catch {
-    opts = {};
+    // 形状守卫本身抛错（例如 revoked Proxy）：按空配置处理
   }
   const initialValueOption = opts.initialValue;
   // 布尔选项只认严格 boolean，非法值回退默认，避免 "false" 被当成 true

@@ -16,19 +16,31 @@ import { usePreferredDark } from "./useMediaQuery";
  * 三个内联函数（useColorMode / usePreferredDark / useEventListener）同时作为插件方法
  * 与 index.ts 的具名导出，便于按需从任一路径取用。
  */
-function isAppLike(app: unknown): app is App {
-  if (app === null || typeof app !== "object") return false;
+/** 安全取出 `app.config.globalProperties`；形状非法 / 读取抛错返回 null */
+function readGlobalProperties(app: unknown): Record<string, unknown> | null {
+  if (app === null || typeof app !== "object") return null;
   try {
     const candidate = app as App;
-    return (
-      candidate.config != null &&
-      typeof candidate.config === "object" &&
-      candidate.config.globalProperties != null &&
-      typeof candidate.config.globalProperties === "object"
-    );
+    const config = candidate.config;
+    if (config === null || typeof config !== "object") return null;
+    const globalProperties = config.globalProperties;
+    if (globalProperties === null || typeof globalProperties !== "object") {
+      return null;
+    }
+    return globalProperties as Record<string, unknown>;
   } catch {
     // Proxy / 抛错 getter：形状不可判定，按非法 app 处理
-    return false;
+    return null;
+  }
+}
+
+/** options 形状校验：null / 非对象 / 数组 / 读取形状抛错均视为未提供 */
+function readPluginOptions(options: unknown): EnvironmentOptions | null {
+  if (options === null || typeof options !== "object") return null;
+  try {
+    return Array.isArray(options) ? null : (options as EnvironmentOptions);
+  } catch {
+    return null;
   }
 }
 
@@ -48,17 +60,15 @@ export const ComposablesPlugin = {
    * @param options 环境配置；`null` / 非对象按默认配置处理
    */
   install(app: App, options?: EnvironmentOptions | null): void {
-    if (!isAppLike(app)) {
+    const globalProperties = readGlobalProperties(app);
+    if (!globalProperties) {
       warnInvalidApp();
       return;
     }
     // 只在显式传合法 options 时初始化，避免无意义的 setupEnvironment(undefined)
-    const opts =
-      options !== null && typeof options === "object" && !Array.isArray(options)
-        ? options
-        : undefined;
+    const opts = readPluginOptions(options);
     if (opts) setupEnvironment(opts);
-    app.config.globalProperties.$env = useEnvironment();
+    globalProperties.$env = useEnvironment();
   },
   useColorMode,
   usePreferredDark,

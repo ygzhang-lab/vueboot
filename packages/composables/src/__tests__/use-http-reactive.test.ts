@@ -192,7 +192,7 @@ describe("useHttp 响应式请求基础行为", () => {
   });
 });
 
-describe("useHttp execute()", () => {
+describe("useHttp 重试 execute() 与竞态", () => {
   it("idle 句柄 execute 返回当前 Promise 并更新 promise 属性", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);

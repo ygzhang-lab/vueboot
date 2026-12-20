@@ -76,7 +76,7 @@ const ANDROID_TABLET =
 const SAMSUNG_INTERNET =
   "Mozilla/5.0 (Linux; Android 8.0.0; SM-G955F) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/6.2 Chrome/56.0.2924.87 Mobile Safari/537.36";
 
-describe("parseUserAgent", () => {
+describe("parseUserAgent 解析规则", () => {
   it("识别四个 App 内置浏览器：版本 + 内核类型 + 内核版本", () => {
     const wechatIOS = parseUserAgent({ userAgent: WECHAT_IOS });
     expect(wechatIOS.isWeChat).toBe(true);
@@ -1006,6 +1006,87 @@ describe("parseUserAgent", () => {
     expect(result.kernelName).toBeNull();
   });
 
+  it("数组 / 原始值 input 按空 UA 处理", () => {
+    for (const input of [[], [IPHONE_SAFARI], 0, "iPhone", false]) {
+      expect(
+        parseUserAgent(input as unknown as Parameters<typeof parseUserAgent>[0]),
+      ).toEqual(parseUserAgent());
+    }
+  });
+
+  it("单个字段 getter 抛错只丢弃该字段，其余字段继续参与解析", () => {
+    const input = {
+      userAgent: ANDROID_CHROME,
+      get maxTouchPoints(): number {
+        throw new Error("maxTouchPoints boom");
+      },
+    };
+
+    const snapshot = parseUserAgent(
+      input as unknown as Parameters<typeof parseUserAgent>[0],
+    );
+    expect(snapshot.isAndroid).toBe(true);
+    expect(snapshot.isMobile).toBe(true);
+    expect(snapshot.isTouch).toBe(false);
+  });
+
+  it("hasWeixinBridge / touch 只认严格布尔", () => {
+    const snapshot = parseUserAgent({
+      userAgent: "",
+      hasWeixinBridge: "true" as unknown as boolean,
+      touch: 1 as unknown as boolean,
+    });
+
+    expect(snapshot.isWeChat).toBe(false);
+    expect(snapshot.isTouch).toBe(false);
+  });
+
+  it("今日头条 MicroApp 与 QQ 容器版本标记的回退", () => {
+    const toutiao = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 13; PGJM10) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/88.0.4324.181 Mobile Safari/537.36 ToutiaoMicroApp/2.3.4",
+    });
+    expect(toutiao.isToutiao).toBe(true);
+    expect(toutiao.toutiaoVersion).toBe("2.3.4");
+
+    const qqAndroid = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Linux; U; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/66.0.3359.126 Mobile Safari/537.36 V1_AND_SQ_8.4.10_1490_YYB_D",
+    });
+    expect(qqAndroid.isQQ).toBe(true);
+    expect(qqAndroid.qqVersion).toBe("8.4.10");
+
+    const qqIOS = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 V1_IPH_SQ_8.4.8_1_APP_A QBWebViewType/1",
+    });
+    expect(qqIOS.isQQ).toBe(true);
+    expect(qqIOS.qqVersion).toBe("8.4.8");
+  });
+
+  it("UA-CH 平台缺失时按 Android 解析，非 Android / 非字符串平台忽略", () => {
+    const withoutPlatform = parseUserAgent({
+      userAgent: ANDROID_CHROME,
+      clientHints: { platformVersion: "14.0.0" },
+    });
+    expect(withoutPlatform.osVersion).toBe("14");
+
+    const windows = parseUserAgent({
+      userAgent: ANDROID_CHROME,
+      clientHints: { platform: "Windows", platformVersion: "15.0.0" },
+    });
+    expect(windows.osVersion).toBe("13");
+
+    const badPlatform = parseUserAgent({
+      userAgent: ANDROID_CHROME,
+      clientHints: {
+        platform: 123 as unknown as string,
+        platformVersion: "14.0.0",
+      },
+    });
+    expect(badPlatform.osVersion).toBe("13");
+  });
+
   it("空 UA 时全部为 false / null", () => {
     const result = parseUserAgent({ userAgent: "" });
     expect(result).toEqual({
@@ -1048,13 +1129,19 @@ describe("parseUserAgent", () => {
   });
 });
 
-describe("compareVersion", () => {
+describe("compareVersion 版本比较", () => {
   it("逐段数值比较，缺位按 0 处理", () => {
     expect(compareVersion("16.5", "16.4")).toBe(1);
     expect(compareVersion("16.4", "16.5")).toBe(-1);
     expect(compareVersion("13", "13.0.0")).toBe(0);
     expect(compareVersion("9.3", "10.0")).toBe(-1);
     expect(compareVersion("16_5", "16.5")).toBe(0);
+  });
+
+  it("NaN / Infinity / 非有限数字按空版本（0）处理", () => {
+    expect(compareVersion(Number.NaN, "1")).toBe(-1);
+    expect(compareVersion(Number.POSITIVE_INFINITY, "1")).toBe(-1);
+    expect(compareVersion(Number.POSITIVE_INFINITY, 0)).toBe(0);
   });
 
   it("null / undefined / 空串视为 0", () => {
@@ -1071,7 +1158,7 @@ describe("compareVersion", () => {
   });
 });
 
-describe("isVersionKnown", () => {
+describe("isVersionKnown 版本已知判断", () => {
   it("能解析出数字段才算已知", () => {
     expect(isVersionKnown("13")).toBe(true);
     expect(isVersionKnown("16.5.1")).toBe(true);
@@ -1085,6 +1172,8 @@ describe("isVersionKnown", () => {
     expect(isVersionKnown("v16")).toBe(false);
     // 只要存在可解析的段就算已知
     expect(isVersionKnown("16.x")).toBe(true);
+    expect(isVersionKnown(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(isVersionKnown(Number.NaN)).toBe(false);
   });
 
   it("配合 compareVersion 区分「低版本」与「拿不到版本」", () => {
@@ -1096,7 +1185,7 @@ describe("isVersionKnown", () => {
   });
 });
 
-describe("detectTouchSupport", () => {
+describe("detectTouchSupport 触屏能力探测", () => {
   it("navigator.maxTouchPoints > 0 时判定为触屏", () => {
     vi.stubGlobal("navigator", { maxTouchPoints: 5 });
     expect(detectTouchSupport()).toBe(true);
@@ -1105,5 +1194,47 @@ describe("detectTouchSupport", () => {
   it("node 环境无 window 且无触点时为 false", () => {
     vi.stubGlobal("navigator", { maxTouchPoints: 0 });
     expect(detectTouchSupport()).toBe(false);
+  });
+});
+
+describe("parseUserAgent 补充边界", () => {
+  it("WebKit UA 缺少 AppleWebKit/ 标记时内核版本回退系统或 Safari 版本", () => {
+    const ios = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1",
+    });
+    expect(ios.isWebKit).toBe(true);
+    expect(ios.kernelName).toBe("webkit");
+    expect(ios.kernelVersion).toBe("17.0");
+
+    const mac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.0 Safari/605.1.15",
+    });
+    expect(mac.isWebKit).toBe(true);
+    expect(mac.kernelName).toBe("webkit");
+    expect(mac.kernelVersion).toBe("17.0");
+  });
+
+  it("支付宝 UA 缺少 AlipayClient/ 时从 AliApp(AP/x) 取版本", () => {
+    const snapshot = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 11; M2012K11AC) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.99 Mobile Safari/537.36 AliApp(AP/10.3.0.6000)",
+    });
+    expect(snapshot.isAlipay).toBe(true);
+    expect(snapshot.alipayVersion).toBe("10.3.0.6000");
+  });
+
+  it("UA-CH platformVersion 无前导数字时回落到 UA 版本", () => {
+    const snapshot = parseUserAgent({
+      userAgent: ANDROID_CHROME,
+      clientHints: { platform: "Android", platformVersion: "beta" },
+    });
+    expect(snapshot.osVersion).toBe("13");
+  });
+
+  it("compareVersion 非数字段按 0 处理", () => {
+    expect(compareVersion("1.x", "1")).toBe(0);
+    expect(compareVersion("x", "0")).toBe(0);
   });
 });

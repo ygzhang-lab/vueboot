@@ -131,15 +131,11 @@ export function createControlledFakeAxios() {
         entry.reject(createCanceledError());
         return;
       }
-      try {
-        signal?.addEventListener(
-          "abort",
-          () => entry.reject(createCanceledError()),
-          { once: true },
-        );
-      } catch {
-        /* 非真实 AbortSignal：忽略 */
-      }
+      signal?.addEventListener(
+        "abort",
+        () => entry.reject(createCanceledError()),
+        { once: true },
+      );
     });
   });
   return { fake, requests };

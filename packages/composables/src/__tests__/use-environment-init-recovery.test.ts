@@ -18,17 +18,17 @@ const originalQuerySelector = documentStub.querySelector;
 
 let useEnvironment: typeof import("../useEnvironment").useEnvironment;
 let setupEnvironment: typeof import("../useEnvironment").setupEnvironment;
+/** 初始化成功后的单例，仅用于结束前还原主题；初始化失败时保持 undefined */
+let initializedEnv: ReturnType<typeof useEnvironment> | undefined;
 
 beforeAll(async () => {
   ({ useEnvironment, setupEnvironment } = await import("../useEnvironment"));
 });
 
 afterAll(async () => {
-  try {
-    useEnvironment().setThemeMode("auto");
+  if (initializedEnv) {
+    initializedEnv.setThemeMode("auto");
     await nextTick();
-  } catch {
-    /* 初始化可能仍处于失败态：无需还原主题 */
   }
   documentStub.querySelector = originalQuerySelector;
   dom.restore();
@@ -48,6 +48,7 @@ describe("useEnvironment 初始化容错", () => {
       // 环境恢复后必须能重试，而不是永久抛「初始化失败」
       documentStub.querySelector = originalQuerySelector;
       const env = useEnvironment();
+      initializedEnv = env;
       expect(env.colorMode).toBe("auto");
 
       env.setThemeMode("dark");

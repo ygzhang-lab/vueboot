@@ -15,7 +15,7 @@ beforeAll(async () => {
 
 afterAll(() => dom.restore());
 
-describe("usePreferredDark", () => {
+describe("usePreferredDark 系统暗色偏好", () => {
   it("初值来自 matchMedia，且返回的是 ref", () => {
     const scope = effectScope();
     try {

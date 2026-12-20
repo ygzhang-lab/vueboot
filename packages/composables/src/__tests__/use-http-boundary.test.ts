@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AxiosInstance } from "axios";
+import { effectScope } from "vue";
 
 import { setupHttp, useHttp, useSyncHttp } from "../useHttp";
 import {
@@ -765,5 +766,142 @@ describe("边界数据：cancelKey 与 execute 竞态", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+describe("边界数据：配置形状与取消异常安全", () => {
+  it("config 为函数或 revoked Proxy 时按空配置处理", async () => {
+    const { instance, calls } = createFakeAxios();
+    setupHttp(instance);
+    const sync = useSyncHttp();
+    const http = useHttp();
+
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    await sync.get("/x", (() => undefined) as never);
+    await sync.get("/y", proxy as never);
+    const handle = http.get("/z", proxy as never);
+    await handle.promise;
+
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      const forwarded = getConfigArg(call.method, call.args)!;
+      expect(Object.keys(forwarded).every((key) => key === "signal")).toBe(true);
+    }
+  });
+
+  it("响应式配置单次 immediate / initialData getter 抛错只丢弃该字段", async () => {
+    const { fake, requests } = createControlledFakeAxios();
+    setupHttp(fake.instance);
+
+    const immediateThrows = {
+      get immediate(): boolean {
+        throw new Error("immediate boom");
+      },
+    };
+
+    const defaultOn = useHttp();
+    const first = defaultOn.get("/x", immediateThrows as never);
+    expect(first.status).toBe("pending");
+    expect(requests).toHaveLength(1);
+
+    const defaultOff = useHttp({ immediate: false });
+    const second = defaultOff.get("/y", immediateThrows as never);
+    expect(second.status).toBe("idle");
+    expect(requests).toHaveLength(1);
+
+    const initialDataThrows = {
+      immediate: false,
+      get initialData(): string {
+        throw new Error("initialData boom");
+      },
+    };
+    const third = defaultOn.get("/z", initialDataThrows as never);
+    expect(third.status).toBe("idle");
+    expect(third.data).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("signal 形状属性读取抛错时按未提供处理并注入内部 signal", async () => {
+    const { instance, calls } = createFakeAxios();
+    setupHttp(instance);
+    const signal = new Proxy(
+      {},
+      {
+        get(_target, key) {
+          if (key === "addEventListener" || key === "removeEventListener") {
+            throw new Error("signal getter boom");
+          }
+          return undefined;
+        },
+      },
+    );
+
+    await useSyncHttp().get("/x", { signal: signal as unknown as AbortSignal });
+    const forwarded = calls[0]!.args[1] as Record<string, unknown>;
+    expect(forwarded.signal).toBeInstanceOf(AbortSignal);
+    expect(forwarded.signal).not.toBe(signal);
+  });
+
+  it("abort(reason) 与无参 abort() 都抛错时取消不向外抛错，请求仍可完成", async () => {
+    class AlwaysThrowingAbortController {
+      signal = {
+        aborted: false,
+        addEventListener() {},
+        removeEventListener() {},
+      } as unknown as AbortSignal;
+      abort(): void {
+        throw new Error("abort never works");
+      }
+    }
+    const { fake, requests } = createControlledFakeAxios();
+    setupHttp(fake.instance);
+    vi.stubGlobal("AbortController", AlwaysThrowingAbortController);
+    try {
+      const sync = useSyncHttp();
+      const promise = sync.get("/x");
+      expect(() => sync.cancelAll("reason")).not.toThrow();
+      requests[0]!.resolve({ ok: true });
+      await expect(promise).resolves.toMatchObject({ data: { ok: true } });
+      expect(sync.pendingCount).toBe(0);
+      expect(sync.loading).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("边界数据：options 单个字段 getter 异常", () => {
+  it("options 单个字段 getter 抛错只丢弃该字段，其余选项继续生效", async () => {
+    const { fake, requests } = createControlledFakeAxios();
+    setupHttp(fake.instance);
+
+    const options = {
+      get instance(): AxiosInstance {
+        throw new Error("instance boom");
+      },
+      autoCancel: false,
+      immediate: false,
+    };
+
+    const scope = effectScope();
+    let handle!: ReturnType<ReturnType<typeof useHttp>["get"]>;
+    try {
+      scope.run(() => {
+        const http = useHttp(options as never);
+        handle = http.get("/x");
+      });
+    } finally {
+      scope.stop();
+    }
+
+    // instance 不可用回落到默认实例；immediate 保留 false 返回 idle
+    expect(handle.status).toBe("idle");
+    const promise = handle.execute();
+    expect(requests).toHaveLength(1);
+    // autoCancel 保留 false：作用域停止后请求不被取消
+    requests[0]!.resolve({ ok: true });
+    await expect(promise).resolves.toMatchObject({ data: { ok: true } });
   });
 });

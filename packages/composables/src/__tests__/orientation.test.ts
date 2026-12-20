@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveOrientation } from "../orientation";
 
-describe("resolveOrientation", () => {
+describe("resolveOrientation 方向判定", () => {
   it("screen.orientation 与 viewport 一致时使用 screen 来源", () => {
     expect(
       resolveOrientation({
@@ -89,6 +89,33 @@ describe("resolveOrientation", () => {
 });
 
 describe("resolveOrientation 边界", () => {
+  it("数组 / 原始值 / 空对象输入按全部读数不可用处理", () => {
+    for (const input of [[], [390, 844], 0, "portrait", false]) {
+      expect(
+        resolveOrientation(input as unknown as Parameters<typeof resolveOrientation>[0]),
+      ).toEqual({ value: "portrait", source: "fallback" });
+    }
+    expect(resolveOrientation({})).toEqual({
+      value: "portrait",
+      source: "fallback",
+    });
+  });
+
+  it("单个字段 getter 抛错只丢弃该字段，其余读数继续参与判定", () => {
+    const input = {
+      screenType: "landscape-primary",
+      width: 390,
+      get height(): number {
+        throw new Error("height boom");
+      },
+    };
+
+    // height 不可用 → viewport 不可用 → 回退 screen.orientation；不能因单个 getter 丢光全部读数
+    expect(
+      resolveOrientation(input as Parameters<typeof resolveOrientation>[0]),
+    ).toEqual({ value: "landscape", source: "screen" });
+  });
+
   it("legacy 180/-90/-270 的角度判定", () => {
     expect(
       resolveOrientation({

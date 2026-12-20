@@ -88,16 +88,32 @@ function discardStorageDefaults(
 }
 
 /** jsdom（默认配置）/ 老 WebView 可能没有 rAF，降级用 setTimeout 合帧 */
-const canUseAnimationFrame =
-  canUseDOM && typeof window.requestAnimationFrame === "function";
+function detectAnimationFrameSupport(): boolean {
+  try {
+    return typeof window.requestAnimationFrame === "function";
+  } catch {
+    // SSR / 受限 WebView / 抛错 getter：按不支持 rAF 处理
+    return false;
+  }
+}
+
+let animationFrameSupported: boolean | undefined;
+
+/** 首次真正需要合帧时才读取 rAF，避免 import 期触碰 window 属性 */
+function supportsAnimationFrame(): boolean {
+  if (animationFrameSupported === undefined) {
+    animationFrameSupported = detectAnimationFrameSupport();
+  }
+  return animationFrameSupported;
+}
 
 function requestViewportFrame(cb: FrameRequestCallback): number {
-  if (canUseAnimationFrame) return window.requestAnimationFrame(cb);
+  if (supportsAnimationFrame()) return window.requestAnimationFrame(cb);
   return setTimeout(() => cb(performance.now()), 16) as unknown as number;
 }
 
 function cancelViewportFrame(id: number): void {
-  if (canUseAnimationFrame) window.cancelAnimationFrame(id);
+  if (supportsAnimationFrame()) window.cancelAnimationFrame(id);
   else clearTimeout(id);
 }
 
@@ -107,15 +123,39 @@ interface ScreenOrientationSnapshot {
   supported: boolean;
 }
 
+/** 安全读取数值：抛错 / 非有限数字一律按 0（不可用）处理 */
+function readViewportNumber(read: () => unknown): number {
+  try {
+    const value = read();
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? value
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function readViewportSize(): { width: number; height: number } {
   if (!canUseDOM) return { width: 0, height: 0 };
-  const root = document.documentElement;
+  let root: HTMLElement | null = null;
+  try {
+    root = document.documentElement ?? null;
+  } catch {
+    // 受限 WebView / 抛错 getter：clientWidth / clientHeight 回退不可用
+    root = null;
+  }
   // 0 是合法状态（预渲染、display:none 容器、隐藏 iframe、首帧），
   // 不要用 screen 的物理尺寸冒充视口：两者单位与语义都不同，
   // 混用会把方向判错。方向由 resolveOrientation 回退到 orientation API。
   return {
-    width: window.innerWidth || root?.clientWidth || 0,
-    height: window.innerHeight || root?.clientHeight || 0,
+    width:
+      readViewportNumber(() => window.innerWidth) ||
+      readViewportNumber(() => root?.clientWidth) ||
+      0,
+    height:
+      readViewportNumber(() => window.innerHeight) ||
+      readViewportNumber(() => root?.clientHeight) ||
+      0,
   };
 }
 
@@ -142,9 +182,13 @@ function readScreenOrientation(): ScreenOrientationSnapshot {
       | ScreenOrientation
       | undefined;
     if (orientation && typeof orientation.type === "string") {
+      const rawAngle: unknown = orientation.angle;
       return {
         type: orientation.type,
-        angle: typeof orientation.angle === "number" ? orientation.angle : 0,
+        angle:
+          typeof rawAngle === "number" && Number.isFinite(rawAngle)
+            ? rawAngle
+            : 0,
         supported: true,
       };
     }
@@ -275,13 +319,17 @@ function createEnvironmentRuntime(): EnvironmentRuntime {
       passive: true,
     });
     useEventListener(window, "pageshow", refreshOrientation, { passive: true });
-    if (window.visualViewport) {
-      useEventListener(
-        window.visualViewport,
-        "resize",
-        refreshViewportOnNextFrame,
-        { passive: true },
-      );
+    let visualViewport: EventTarget | null = null;
+    try {
+      visualViewport = (window.visualViewport ?? null) as EventTarget | null;
+    } catch {
+      // 受限 WebView / 抛错 getter：按 visualViewport 不存在处理
+      visualViewport = null;
+    }
+    if (visualViewport) {
+      useEventListener(visualViewport, "resize", refreshViewportOnNextFrame, {
+        passive: true,
+      });
     }
   });
 
@@ -340,7 +388,13 @@ let initialized = false;
 function applyEnvironment(): void {
   if (!canUseDOM || !isDark) return;
   const rt = getRuntime();
-  const root = document.documentElement || null;
+  let root: HTMLElement | null = null;
+  try {
+    root = document.documentElement ?? null;
+  } catch {
+    // 受限 WebView / 抛错 getter：跳过 <html> 属性写入，不影响状态初始化
+    root = null;
+  }
   if (root) {
     root.dataset.theme = isDark.value ? "dark" : "light";
     root.dataset.orientation = rt.resolvedOrientation.value;
@@ -362,7 +416,8 @@ function ensureEnvironment(options?: EnvironmentOptions | null): void {
 
   // JS 调用方可能传 null / 非对象 / 字段类型错误：按缺省配置处理。
   // class 名本身仍原样交给 classList.toggle，这里只过滤非字符串 / 空值。
-  let opts: EnvironmentOptions = {};
+  // 逐字段读取：单个字段 getter 抛错只当该字段未提供；形状守卫抛错按空配置处理。
+  const opts: EnvironmentOptions = {};
   try {
     if (
       options !== null &&
@@ -370,15 +425,20 @@ function ensureEnvironment(options?: EnvironmentOptions | null): void {
       typeof options === "object" &&
       !Array.isArray(options)
     ) {
-      opts = {
-        storageKey: options.storageKey,
-        darkClass: options.darkClass,
-        lightClass: options.lightClass,
+      const record = options as unknown as Record<string, unknown>;
+      const read = (key: keyof EnvironmentOptions): unknown => {
+        try {
+          return record[key];
+        } catch {
+          return undefined;
+        }
       };
+      opts.storageKey = read("storageKey") as string | undefined;
+      opts.darkClass = read("darkClass") as string | null | undefined;
+      opts.lightClass = read("lightClass") as string | null | undefined;
     }
   } catch {
-    // Proxy / 抛错 getter：按缺省配置处理
-    opts = {};
+    // 形状守卫本身抛错（例如 revoked Proxy）：按缺省配置处理
   }
   const rt = getRuntime();
   const storageKey =

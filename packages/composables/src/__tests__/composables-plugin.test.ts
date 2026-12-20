@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "vue";
 import { nextTick } from "vue";
 
@@ -39,7 +39,7 @@ afterAll(async () => {
   dom.restore();
 });
 
-describe("ComposablesPlugin", () => {
+describe("ComposablesPlugin 插件安装", () => {
   it("插件对象上可直接取到三个 composable", () => {
     expect(typeof ComposablesPlugin.useColorMode).toBe("function");
     expect(typeof ComposablesPlugin.usePreferredDark).toBe("function");
@@ -96,5 +96,38 @@ describe("ComposablesPlugin", () => {
         ) as never,
       ),
     ).not.toThrow();
+  });
+
+  it("install 对数组 / revoked Proxy options 静默按缺省处理", () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const app = createAppStub();
+
+    expect(() =>
+      ComposablesPlugin.install(app, [] as never),
+    ).not.toThrow();
+    expect(app.config.globalProperties.$env).toBe(useEnvironment());
+    expect(() =>
+      ComposablesPlugin.install(createAppStub(), proxy as never),
+    ).not.toThrow();
+  });
+
+  it("非法 app 在 dev 下告警一次，生产构建静默", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      ComposablesPlugin.install({} as never);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0]?.[0] ?? "")).toContain(
+        "ComposablesPlugin",
+      );
+
+      warnSpy.mockClear();
+      vi.stubEnv("DEV", false);
+      ComposablesPlugin.install({} as never);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      warnSpy.mockRestore();
+    }
   });
 });

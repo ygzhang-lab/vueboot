@@ -11,13 +11,24 @@ function createFalseRef(): ComputedRef<boolean> {
   return computed(() => false);
 }
 
-/** 创建 MediaQueryList；无 DOM / 无 matchMedia / 非法 query 一律返回 undefined */
-function createMediaQueryList(query: string): MediaQueryList | undefined {
-  if (!canUseDOM || typeof window.matchMedia !== "function") return undefined;
+/** 安全读取属性：Proxy / 抛错 getter 按 undefined 处理 */
+function safeRead<T>(read: () => T): T | undefined {
   try {
-    return window.matchMedia(query);
+    return read();
   } catch {
-    // 受限 WebView / 非法 query：降级为恒 false，不影响调用方初始化
+    return undefined;
+  }
+}
+
+/** 创建 MediaQueryList；无 DOM / 无 matchMedia / 非法 query / 读取抛错一律返回 undefined */
+function createMediaQueryList(query: string): MediaQueryList | undefined {
+  if (!canUseDOM) return undefined;
+  try {
+    const matchMedia = window.matchMedia;
+    if (typeof matchMedia !== "function") return undefined;
+    return matchMedia.call(window, query);
+  } catch {
+    // 受限 WebView / 抛错 getter / 非法 query：降级为恒 false，不影响调用方初始化
     return undefined;
   }
 }
@@ -32,14 +43,18 @@ export function useMediaQuery(query: string): ComputedRef<boolean> {
   const mql = createMediaQueryList(query);
   if (!mql) return createFalseRef();
 
-  const matches = shallowRef(Boolean(mql.matches));
+  const matches = shallowRef(Boolean(safeRead(() => mql.matches)));
   const handler = (event: MediaQueryListEvent): void => {
     matches.value = Boolean(event.matches);
   };
 
-  if (typeof mql.addEventListener === "function") {
+  const hasAddEventListener =
+    safeRead(() => typeof mql.addEventListener === "function") === true;
+  if (hasAddEventListener) {
     useEventListener(mql, "change", handler, { passive: true });
-  } else if (typeof mql.addListener === "function") {
+  } else if (
+    safeRead(() => typeof mql.addListener === "function") === true
+  ) {
     // 老 Safari 只有 addListener：有 scope 时随 scope 释放摘除，否则交给页面生命周期
     const legacy = mql;
     try {

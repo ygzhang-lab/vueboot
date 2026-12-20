@@ -15,7 +15,7 @@ const dom = createDomStub();
 let useColorMode: typeof import("../useColorMode").useColorMode;
 
 /** 用例用到的 storage key，结束时统一清掉 */
-const STORAGE_KEYS = ["warn-a", "warn-b"];
+const STORAGE_KEYS = ["warn-a", "warn-b", "warn-c"];
 
 function storage(): Storage {
   return dom.window.localStorage as Storage;
@@ -38,11 +38,14 @@ const testRenderer = createRenderer({
 });
 
 /** 挂载一个在 setup 内调用 useColorMode 的空组件，返回 app 以便卸载 */
-function mountColorModeComponent(storageKey: string) {
+function mountColorModeComponent(
+  storageKey: string,
+  colorMode: typeof useColorMode,
+) {
   const app = testRenderer.createApp(
     defineComponent({
       setup() {
-        useColorMode({ storageKey, initialValue: "auto" });
+        colorMode({ storageKey, initialValue: "auto" });
         return () => null;
       },
     }),
@@ -68,8 +71,8 @@ describe("useColorMode 组件作用域告警", () => {
 
     // restoreMocks 会在用例之间还原 spy，必须在用例内创建
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const first = mountColorModeComponent("warn-a");
-    const second = mountColorModeComponent("warn-b");
+    const first = mountColorModeComponent("warn-a", useColorMode);
+    const second = mountColorModeComponent("warn-b", useColorMode);
     try {
       // 两个组件都在 setup 里调用了 useColorMode，但同一条文案只告警一次
       expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -79,6 +82,20 @@ describe("useColorMode 组件作用域告警", () => {
     } finally {
       second.unmount();
       first.unmount();
+    }
+  });
+
+  it("生产构建下组件 setup 内调用不告警", async () => {
+    vi.stubEnv("DEV", false);
+    vi.resetModules();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fresh = await import("../useColorMode");
+    const app = mountColorModeComponent("warn-c", fresh.useColorMode);
+    try {
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      app.unmount();
+      vi.unstubAllEnvs();
     }
   });
 });

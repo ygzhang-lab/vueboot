@@ -75,19 +75,34 @@ function fromViewport(width: unknown, height: unknown): Orientation | undefined 
 export function resolveOrientation(
   input?: Partial<OrientationInput> | null,
 ): OrientationResult {
-  let source: Partial<OrientationInput> = {};
+  const source: Partial<OrientationInput> = {};
+  let isObjectInput = false;
   try {
-    if (input !== null && input !== undefined && typeof input === "object") {
-      source = {
-        screenType: input.screenType,
-        legacyWindowOrientation: input.legacyWindowOrientation,
-        width: input.width,
-        height: input.height,
-      };
-    }
+    // 数组冒充对象按空输入处理；Array.isArray 对 revoked Proxy 会抛错，必须在 try 内
+    isObjectInput =
+      input !== null &&
+      input !== undefined &&
+      typeof input === "object" &&
+      !Array.isArray(input);
   } catch {
-    // Proxy / 抛错 getter：按全部读数不可用处理
-    source = {};
+    isObjectInput = false;
+  }
+  if (isObjectInput) {
+    const record = input as unknown as Record<string, unknown>;
+    // 逐字段读取：Proxy / 单个字段 getter 抛错只丢弃该字段，其余读数继续参与判定
+    const read = (key: keyof OrientationInput): unknown => {
+      try {
+        return record[key];
+      } catch {
+        return undefined;
+      }
+    };
+    source.screenType = read("screenType") as string | undefined;
+    source.legacyWindowOrientation = read("legacyWindowOrientation") as
+      | number
+      | undefined;
+    source.width = read("width") as number | undefined;
+    source.height = read("height") as number | undefined;
   }
   const screenValue = fromScreenType(source.screenType);
   const legacyValue = fromLegacy(source.legacyWindowOrientation);

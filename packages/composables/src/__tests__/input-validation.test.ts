@@ -529,6 +529,40 @@ describe("readUserAgentSnapshot 入参边界", () => {
     expect(readUserAgentSnapshot().rawUserAgent).toBe("");
   });
 
+  it("navigator.userAgent 非字符串时按空 UA 处理，能力探查结果保留", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("navigator", {
+      userAgent: 123,
+      maxTouchPoints: 5,
+    });
+
+    const snapshot = readUserAgentSnapshot();
+    expect(snapshot.rawUserAgent).toBe("");
+    expect(snapshot.osName).toBeNull();
+    // 能力探查不依赖 UA，仍应保留
+    expect(snapshot.isTouch).toBe(true);
+  });
+
+  it("parseUserAgent 输入为数组时不抛错且按空快照处理", () => {
+    expect(parseUserAgent([] as unknown as UserAgentInput).rawUserAgent).toBe(
+      "",
+    );
+    expect(
+      parseUserAgent(
+        ["Mozilla/5.0"] as unknown as UserAgentInput,
+      ).rawUserAgent,
+    ).toBe("");
+  });
+
+  it("resolveOrientation 输入为数组时按全部读数不可用处理", () => {
+    expect(
+      resolveOrientation(
+        [390, 844] as unknown as Parameters<typeof resolveOrientation>[0],
+      ),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
   it("clientHints 字段 getter 抛错时回落到 UA 版本", () => {
     const hints = {
       get platformVersion(): never {
@@ -557,5 +591,70 @@ describe("readUserAgentSnapshot 入参边界", () => {
     });
 
     expect(snapshot.osVersion).toBe("13");
+  });
+});
+
+describe("全局 navigator 缺失时的能力探查", () => {
+  it("detectTouchSupport / detectDeviceCapabilities / readAndroidVersionFromClientHints 安全降级", async () => {
+    vi.stubGlobal("navigator", undefined);
+    vi.stubGlobal("window", undefined);
+
+    expect(detectTouchSupport()).toBe(false);
+    const capabilities = detectDeviceCapabilities();
+    expect(capabilities).toEqual({
+      maxTouchPoints: 0,
+      touch: false,
+      hasIOSStandalone: false,
+      screenShortSide: 0,
+      hasWeixinBridge: false,
+    });
+    await expect(readAndroidVersionFromClientHints()).resolves.toBeNull();
+  });
+});
+
+describe("数组冒充对象与 revoked Proxy 输入的兜底", () => {
+  it("带白名单字段的数组不会被当成合法 input", () => {
+    const fakeUaInput = Object.assign(["x"], {
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    });
+    expect(
+      parseUserAgent(fakeUaInput as unknown as UserAgentInput).rawUserAgent,
+    ).toBe("");
+
+    const fakeOrientation = Object.assign([], { width: 844, height: 390 });
+    expect(
+      resolveOrientation(
+        fakeOrientation as unknown as Parameters<typeof resolveOrientation>[0],
+      ),
+    ).toEqual({ value: "portrait", source: "fallback" });
+  });
+
+  it("revoked Proxy 作为 input 时不透出原生 TypeError", () => {
+    const uaRevoked = Proxy.revocable({}, {});
+    uaRevoked.revoke();
+    expect(() =>
+      parseUserAgent(uaRevoked.proxy as unknown as UserAgentInput),
+    ).not.toThrow();
+    expect(
+      parseUserAgent(uaRevoked.proxy as unknown as UserAgentInput).rawUserAgent,
+    ).toBe("");
+
+    const orientationRevoked = Proxy.revocable({}, {});
+    orientationRevoked.revoke();
+    expect(() =>
+      resolveOrientation(
+        orientationRevoked.proxy as unknown as Parameters<
+          typeof resolveOrientation
+        >[0],
+      ),
+    ).not.toThrow();
+    expect(
+      resolveOrientation(
+        orientationRevoked.proxy as unknown as Parameters<
+          typeof resolveOrientation
+        >[0],
+      ),
+    ).toEqual({ value: "portrait", source: "fallback" });
   });
 });

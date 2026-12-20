@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { readUserAgentSnapshot } from "../user-agent";
 
-describe("readUserAgentSnapshot SSR", () => {
+describe("readUserAgentSnapshot SSR 边界", () => {
   it("Node 自带 navigator 但没有 window / document 时仍返回空快照", () => {
     vi.stubGlobal("navigator", {
       userAgent: "Node.js/22",

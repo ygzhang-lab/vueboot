@@ -22,7 +22,7 @@ function stubBrowserGlobals(navigatorValue: Record<string, unknown>): void {
   vi.stubGlobal("document", {});
 }
 
-describe("useUserAgent", () => {
+describe("useUserAgent UA 状态与响应式", () => {
   it("多处调用拿到同一份单例", () => {
     expect(useUserAgent()).toBe(useUserAgent());
   });

@@ -32,6 +32,26 @@ describe("composables 的 SSR 安全", () => {
     expect(mode.value).toBe("dark");
   });
 
+  it("useColorMode 在无 DOM 下使用自定义 storage 写入不抛错", async () => {
+    const map = new Map<string, string>();
+    const custom = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+      removeItem: (key: string) => void map.delete(key),
+    } as unknown as Storage;
+    const mode = useColorMode({
+      storageKey: "ssr-custom",
+      initialValue: "light",
+      emitAuto: true,
+      storage: custom,
+    });
+
+    mode.value = "dark";
+    await nextTick();
+    expect(mode.value).toBe("dark");
+    expect(map.get("ssr-custom")).toBe("dark");
+  });
+
   it("usePreferredDark 在无 DOM 时恒为 false", () => {
     expect(usePreferredDark().value).toBe(false);
   });

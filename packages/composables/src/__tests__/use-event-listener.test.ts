@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { effectScope } from "vue";
 
 import { createDomStub } from "./dom-stub";
@@ -18,8 +18,8 @@ beforeAll(async () => {
 
 afterAll(() => dom.restore());
 
-describe("useEventListener", () => {
-  it("scope 内注册的监听随 scope 停止自动摘除", () => {
+describe("useEventListener 事件监听", () => {
+  it("作用域内注册的监听随作用域停止自动摘除", () => {
     let hits = 0;
     const scope = effectScope();
     try {
@@ -88,6 +88,61 @@ describe("useEventListener", () => {
 
     expect(typeof stop).toBe("function");
     expect(() => stop?.()).not.toThrow();
+  });
+
+  it("target 没有可调用的 addEventListener 时返回 noop，不调用 removeEventListener", () => {
+    const removeEventListener = vi.fn();
+    for (const target of [{}, { addEventListener: 1 }]) {
+      let stop: (() => void) | undefined;
+      expect(() => {
+        stop = useEventListener(
+          target as unknown as EventTarget,
+          "resize",
+          () => undefined,
+        );
+      }).not.toThrow();
+      expect(typeof stop).toBe("function");
+      expect(() => stop?.()).not.toThrow();
+    }
+    expect(removeEventListener).not.toHaveBeenCalled();
+  });
+
+  it("removeEventListener 抛错时 stop 仍不向外抛错，且重复调用只移除一次", () => {
+    const removeEventListener = vi.fn(() => {
+      throw new Error("remove boom");
+    });
+    const addEventListener = vi.fn();
+    const target = {
+      addEventListener,
+      removeEventListener,
+    } as unknown as EventTarget;
+
+    const stop = useEventListener(target, "resize", () => undefined);
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+    expect(() => {
+      stop();
+      stop();
+    }).not.toThrow();
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("作用域自动清理与手动 stop 同时触发时只移除一次监听", () => {
+    const removeEventListener = vi.fn();
+    const target = {
+      addEventListener: vi.fn(),
+      removeEventListener,
+    } as unknown as EventTarget;
+
+    const scope = effectScope();
+    let stop: (() => void) | undefined;
+    scope.run(() => {
+      stop = useEventListener(target, "resize", () => undefined);
+    });
+
+    scope.stop();
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
+    stop?.();
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
   });
 
   it("target 为空时返回可调用的 noop，不会注册任何监听", () => {

@@ -39,6 +39,33 @@ describe("EventManager 派发", () => {
     expect(stringHandler).not.toHaveBeenCalled();
   });
 
+  it("空字符串事件名可正常注册与派发", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+
+    manager.on("", handler);
+    manager.emit("", "value");
+
+    expect(handler).toHaveBeenCalledWith("value");
+    expect(manager.hasListeners("")).toBe(true);
+  });
+
+  it("NaN / Infinity / undefined 等特殊 payload 原样透传", () => {
+    const manager = createEventManager();
+    const handler = vi.fn();
+
+    manager.on("numbers", handler);
+    manager.emit("numbers", Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, undefined);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    const received = handler.mock.calls[0]!;
+    expect(Number.isNaN(received[0])).toBe(true);
+    expect(received[1]).toBe(Number.POSITIVE_INFINITY);
+    expect(received[2]).toBe(Number.NEGATIVE_INFINITY);
+    expect(received[3]).toBeUndefined();
+    expect(received).toHaveLength(4);
+  });
+
   it("派发期间新增的监听器不参与本次派发，下次生效", () => {
     const manager = createEventManager();
     const late = vi.fn();
@@ -215,6 +242,22 @@ describe("EventManager once", () => {
     expect(manager.listenerCount("demo")).toBe(0);
   });
 
+  it("派发中 clear 后，快照内剩余的 once 包装仍执行且不留残留", () => {
+    const manager = createEventManager();
+    const second = vi.fn();
+
+    manager.once("demo", () => manager.clear());
+    manager.once("demo", second);
+    manager.emit("demo");
+
+    // 第一个 once 触发时清空事件表，第二个 once 仍在本次快照中执行
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(manager.listenerCount("demo")).toBe(0);
+    // 再次派发不会重复触发
+    manager.emit("demo");
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it("once 返回的卸载函数在触发后调用幂等", () => {
     const manager = createEventManager();
     const off = manager.once("demo", () => {});
@@ -376,6 +419,39 @@ describe("EventManager 错误处理", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     // emit 不 await、不 catch 返回值，异步错误需 handler 自行处理
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("handler 返回的 rejected Promise 不进 onError，由调用方自行处理", async () => {
+    const onError = vi.fn();
+    const manager = createEventManager({ onError });
+    let rejected: Promise<void> | undefined;
+
+    manager.on("demo", () => {
+      rejected = Promise.reject(new Error("async boom"));
+      return rejected;
+    });
+    manager.emit("demo");
+    await Promise.resolve();
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(rejected).toBeInstanceOf(Promise);
+    await expect(rejected!).rejects.toThrow("async boom");
+  });
+
+  it("symbol 事件名作为日志文案时保留 Symbol 描述", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const manager = createEventManager();
+    const key = Symbol("demo");
+
+    manager.on(key, () => {
+      throw new Error("boom");
+    });
+    manager.emit(key);
+
+    expect(spy).toHaveBeenCalledWith(
+      '[EventManager] Listener error for "Symbol(demo)":',
+      expect.any(Error),
+    );
   });
 });
 

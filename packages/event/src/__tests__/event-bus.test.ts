@@ -304,6 +304,23 @@ describe("useEvent / useEventOnce 自动清理", () => {
     scope.stop();
   });
 
+  it("空字符串事件名在 useEvent 中正常工作，且与其他事件名互不影响", () => {
+    const manager = createEventManager();
+    const emptyHandler = vi.fn();
+    const otherHandler = vi.fn();
+    const scope = effectScope();
+
+    scope.run(() => useEvent("", emptyHandler, manager));
+    scope.run(() => useEvent("demo", otherHandler, manager));
+
+    manager.emit("", "empty");
+    expect(emptyHandler).toHaveBeenCalledWith("empty");
+    expect(otherHandler).not.toHaveBeenCalled();
+
+    scope.stop();
+    expect(manager.listenerCount("")).toBe(0);
+  });
+
   it("useEventOnce 随 scope 销毁卸载时不经过 off 的全表反查", () => {
     const manager = createEventManager();
     const offSpy = vi.spyOn(manager, "off");
@@ -418,6 +435,38 @@ describe("EventPlugin", () => {
 
     eventBus.emit("demo");
     expect(customHandler).not.toHaveBeenCalled();
+    app.unmount();
+  });
+
+  it("manager.setLogger 自身抛错时不中断插件安装", () => {
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+      setLogger: () => {
+        throw new Error("setLogger boom");
+      },
+    };
+    let provided: unknown;
+
+    const app = testRenderer.createApp(
+      defineComponent({
+        setup() {
+          provided = useEventManager();
+          return () => h("div");
+        },
+      }),
+    );
+    expect(() =>
+      app.use(EventPlugin, {
+        manager: partial as any,
+        logger: { error: vi.fn() },
+        isolate: true,
+      }),
+    ).not.toThrow();
+    app.mount({});
+    expect(provided).toBe(partial);
     app.unmount();
   });
 
@@ -561,9 +610,6 @@ describe("开发期警告的生产判断", () => {
 
   it("访问 process.env 抛错时不崩溃，并按非生产处理", () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, "env");
-    let isProd: boolean | undefined;
-    let thrown: unknown;
-
     try {
       Object.defineProperty(process, "env", {
         configurable: true,
@@ -571,18 +617,27 @@ describe("开发期警告的生产判断", () => {
           throw new Error("process.env 不可用");
         },
       });
-      isProd = isProductionEnv();
-      warnDev("process.env 不可用时的提示");
-    } catch (error) {
-      thrown = error;
+
+      expect(() => isProductionEnv()).not.toThrow();
+      expect(isProductionEnv()).toBe(false);
+      expect(() => warnDev("process.env 不可用时的提示")).not.toThrow();
     } finally {
+      // 还原被改写的全局属性，避免污染同文件后续用例
       if (descriptor) Object.defineProperty(process, "env", descriptor);
     }
 
-    expect(thrown).toBeUndefined();
-    expect(isProd).toBe(false);
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("process.env 不可用时的提示"),
     );
+  });
+
+  it("console.warn 缺失时静默忽略，不抛错", () => {
+    const originalWarn = console.warn;
+    try {
+      (console as { warn?: unknown }).warn = undefined;
+      expect(() => warnDev("console.warn 缺失时的提示")).not.toThrow();
+    } finally {
+      console.warn = originalWarn;
+    }
   });
 });

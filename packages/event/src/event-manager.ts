@@ -247,8 +247,8 @@ export class EventManager<T extends object = EventMap> {
    * - 传普通 handler：卸载直接注册的，以及原始 handler 匹配的 once 包装
    * - `null` / 非函数：忽略，不清空、不误删
    *
-   * @param event 事件名；`undefined` 同时是「未指定事件」的哨兵，无法定向操作
-   *   `undefined` 事件名（已知限制，见 API.md 边界条件）
+   * @param event 事件名；`event` 为 `undefined` 且省略 handler 时只删除键为
+   *   `undefined` 的监听器（而 `clear(undefined)` 会清空全部，见 API.md 边界条件）
    * @param handler 可选的监听函数
    */
   off<K extends keyof T & EventKey>(

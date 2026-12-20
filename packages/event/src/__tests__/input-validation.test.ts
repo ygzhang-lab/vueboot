@@ -85,6 +85,49 @@ describe("构造选项兜底", () => {
     expect(() => manager.emit("demo")).not.toThrow();
     expect(spy).toHaveBeenCalledTimes(1);
   });
+
+  it.each([["array", []], ["string", "options"], ["number", 42]] as const)(
+    "options 为数组 / 空 / 基础类型（%s）时按默认选项处理",
+    (_label, options) => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const manager = createEventManager(options as any);
+      const handler = vi.fn();
+
+      manager.on("demo", handler);
+      manager.emit("demo", 1);
+      expect(handler).toHaveBeenCalledWith(1);
+
+      manager.on("boom", () => {
+        throw new Error("boom");
+      });
+      expect(() => manager.emit("boom")).not.toThrow();
+      expect(spy).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("options 为读取抛错的 Proxy 时按默认选项处理", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const options = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("options getter boom");
+        },
+      },
+    );
+    const manager = createEventManager(options as any);
+    const handler = vi.fn();
+
+    manager.on("demo", handler);
+    manager.emit("demo");
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    manager.on("boom", () => {
+      throw new Error("boom");
+    });
+    expect(() => manager.emit("boom")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("setLogger 入参兜底", () => {
@@ -114,6 +157,29 @@ describe("setLogger 入参兜底", () => {
     manager.emit("demo");
 
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("setLogger 遇到读取抛错的 Proxy 时保持原 logger", () => {
+    const logger = { error: vi.fn() };
+    const manager = createEventManager({ logger });
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("logger getter boom");
+        },
+      },
+    );
+
+    expect(() => manager.setLogger(hostile as any)).not.toThrow();
+    expect(() => manager.setLogger([] as any)).not.toThrow();
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    manager.emit("demo");
+
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -193,6 +259,32 @@ describe("on / once / off 的 handler 兜底", () => {
 });
 
 describe("eventBus 与活跃 manager 兜底", () => {
+  it("活跃指针被污染后，getActiveEventManager 自动重建可用实例", () => {
+    // 构造一个只在写入校验时合法、后续校验时失效的 manager：
+    // 前 4 次属性读取（isEventManagerLike 读 on / once / off / emit）返回函数，
+    // 之后返回 undefined，模拟模块级指针被外部污染。
+    let reads = 0;
+    const poisoned = new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          if (prop !== "on" && prop !== "once" && prop !== "off" && prop !== "emit") {
+            return undefined;
+          }
+          reads += 1;
+          return reads <= 4 ? () => () => {} : undefined;
+        },
+      },
+    );
+    setActiveEventManager(poisoned as any);
+    const rebuilt = getActiveEventManager();
+
+    expect(rebuilt).not.toBe(poisoned);
+    expect(() => eventBus.listenerCount("demo")).not.toThrow();
+    expect(typeof rebuilt.on).toBe("function");
+    expect(typeof rebuilt.emit).toBe("function");
+  });
+
   it("门面传入非法 handler 时不注册也不抛错", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -294,9 +386,10 @@ describe("useEvent / useEventOnce 入参兜底", () => {
 });
 
 describe("EventPlugin.install 入参兜底", () => {
-  it("app 为 null / 残缺对象时不抛错", () => {
+  it("app 为 null / 数组 / 残缺对象时不抛错", () => {
     expect(() => EventPlugin.install(null as any)).not.toThrow();
     expect(() => EventPlugin.install(undefined as any)).not.toThrow();
+    expect(() => EventPlugin.install([] as any)).not.toThrow();
     expect(() => EventPlugin.install({} as any)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("app 参数无效"),
@@ -357,6 +450,61 @@ describe("EventPlugin.install 入参兜底", () => {
     expect(spy).toHaveBeenCalledTimes(1);
 
     app.unmount();
+  });
+
+  it("logger 的 error getter 抛错时不中断安装并保留 console.error 兜底", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const manager = createEventManager();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const hostileLogger = {
+      get error(): never {
+        throw new Error("logger getter boom");
+      },
+    };
+
+    expect(() =>
+      app.use(EventPlugin, { manager, logger: hostileLogger as any }),
+    ).not.toThrow();
+    app.mount({});
+
+    manager.on("demo", () => {
+      throw new Error("boom");
+    });
+    expect(() => manager.emit("demo")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    app.unmount();
+  });
+
+  it("manager 选项为数组或读取抛错的 Proxy 时回退活跃实例并告警", () => {
+    const active = getActiveEventManager();
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("manager getter boom");
+        },
+      },
+    );
+
+    for (const invalid of [[], hostile]) {
+      resetDevWarnings();
+      const app = testRenderer.createApp(
+        defineComponent({ setup: () => () => h("div") }),
+      );
+      expect(() =>
+        app.use(EventPlugin, { manager: invalid as any, isolate: true }),
+      ).not.toThrow();
+      expect(app._context.provides[EVENT_MANAGER_KEY]).toBe(active);
+      app.mount({});
+      app.unmount();
+    }
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("manager 选项无效"),
+    );
   });
 
   it("isolate 只有严格 true 才生效", () => {
@@ -538,17 +686,27 @@ describe("once / off 的既有语义（回归固定）", () => {
     expect(manager.listenerCount("demo")).toBe(0);
   });
 
-  it("undefined 事件名的 clear / off 存在哨兵歧义（文档化限制）", () => {
+  it("undefined 事件名：clear(undefined) 清空全部，off(undefined) 只删 undefined 键", () => {
     const manager = createEventManager();
     const handler = vi.fn();
+    const other = vi.fn();
     manager.on(undefined as any, handler);
+    manager.on("demo", other);
 
     // clear() / clear(undefined) 都清空全部，无法只清 undefined 键
     manager.clear(undefined);
     expect(manager.listenerCount(undefined as any)).toBe(0);
+    expect(manager.listenerCount("demo")).toBe(0);
 
     manager.on(undefined as any, handler);
-    // 传 handler 时可以定向 off undefined 键
+    manager.on("demo", other);
+    // off(undefined) 只删除键为 undefined 的监听器，不影响其他事件
+    manager.off(undefined as any);
+    expect(manager.listenerCount(undefined as any)).toBe(0);
+    expect(manager.listenerCount("demo")).toBe(1);
+
+    // 传具体 handler 时可以定向 off undefined 键
+    manager.on(undefined as any, handler);
     manager.off(undefined as any, handler);
     expect(manager.listenerCount(undefined as any)).toBe(0);
   });

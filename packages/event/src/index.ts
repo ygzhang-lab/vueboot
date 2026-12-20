@@ -48,21 +48,24 @@ export interface EventPluginOptions {
    * 显式指定 manager。
    * - 传入且未开启 `isolate`：provide 它，并设为全局活跃实例，
    *   `eventBus` 门面与组件注入使用同一个实例
-   * - 不传时：使用（或懒初始化）全局活跃 manager（单 app 便捷模式）
-   * - 传 null 或缺少 on / once / off / emit 的非法对象：回退到活跃 manager，
+   * - 不传或传 `null`：使用（或懒初始化）全局活跃 manager（单 app 便捷模式），不输出警告
+   * - 传非 `null` 且缺少 on / once / off / emit 的非法对象：回退到活跃 manager，
    *   并在开发环境输出警告（不抛错）
    */
   manager?: EventManager<any>
   /**
-   * 仅在与 `manager` 同时传入时生效。
-   * `true`：不设置全局活跃指针，适合 SSR / 多 app 隔离；
-   * 此时不要使用 `eventBus` 门面（它仍指向原来的活跃实例）。
+   * 仅严格 `true` 生效。
+   * `true`：不修改全局活跃指针，适合 SSR / 多 app 隔离，并抑制非浏览器环境的 SSR 提示；
+   * 传入独立 `manager` 时不要使用 `eventBus` 门面（它仍指向原来的活跃实例）。
+   * 不传 `manager` 时仍会调用 `getActiveEventManager()`（可能懒初始化 / 重建活跃实例），
+   * provide 的就是活跃实例，唯一可见效果是抑制 SSR 提示。
    * 默认 `false`。
    */
   isolate?: boolean
   /**
    * 可选日志实例；仅在安装时调用一次 `manager.setLogger(logger)`。
-   * manager 缺少 `setLogger` 时忽略该选项并输出 dev 警告。
+   * manager 缺少 `setLogger`（或读取抛错）时忽略该选项并输出 dev 警告；
+   * `logger` 自身非法时由 `setLogger` 静默忽略。
    */
   logger?: EventLogger
 }
@@ -72,7 +75,8 @@ export interface EventPluginOptions {
  *
  * - 默认把 manager 设为全局活跃实例，`eventBus` 与组件注入共用；
  * - `{ manager, isolate: true }` 只 provide、不修改活跃指针，供 SSR / 多 app 隔离；
- * - 安装前后的非法入参均静默兜底并输出 dev 警告，不抛原生 `TypeError`。
+ * - 非法 app / 非 `null` 的非法 manager / manager 缺少 `setLogger` 时输出 dev 警告并回退；
+ *   `options` 非对象或读取抛错、`logger` 非法或 `setLogger` 抛错则静默兜底，不抛原生 `TypeError`。
  *
  * @example
  * ```ts

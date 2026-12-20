@@ -6,11 +6,18 @@
 
 <p align="center">
   <a href="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml"><img src="https://github.com/ygzhang-lab/vueboot/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/search?q=%40vueboot"><img src="https://img.shields.io/badge/npm-%40vueboot%2F*-1.0.0-cb3837" alt="npm" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/ygzhang-lab/vueboot" alt="License" /></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" /></a>
-  <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3" /></a>
+  <img src="https://img.shields.io/badge/module-ESM%20only-f9a03c" alt="ESM only" />
+  <img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3" />
   <a href="https://ygzhang-lab.github.io/vueboot/"><img src="https://img.shields.io/badge/demo-online-42b883" alt="Online Demo" /></a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@vueboot/http"><img src="https://img.shields.io/npm/v/@vueboot/http?label=%40vueboot%2Fhttp" alt="@vueboot/http" /></a>
+  <a href="https://www.npmjs.com/package/@vueboot/event"><img src="https://img.shields.io/npm/v/@vueboot/event?label=%40vueboot%2Fevent" alt="@vueboot/event" /></a>
+  <a href="https://www.npmjs.com/package/@vueboot/composables"><img src="https://img.shields.io/npm/v/@vueboot/composables?label=%40vueboot%2Fcomposables" alt="@vueboot/composables" /></a>
+  <a href="https://www.npmjs.com/package/@vueboot/mapper"><img src="https://img.shields.io/npm/v/@vueboot/mapper?label=%40vueboot%2Fmapper" alt="@vueboot/mapper" /></a>
+  <a href="https://www.npmjs.com/package/@vueboot/helper"><img src="https://img.shields.io/npm/v/@vueboot/helper?label=%40vueboot%2Fhelper" alt="@vueboot/helper" /></a>
 </p>
 
 VueBoot 是面向 Vue 3 **项目搭建的基础能力层**：把每个业务项目都会重写一遍的 HTTP 会话、事件总线、环境状态、接口字段适配和通用工具函数，收敛成五个边界清晰、可按需安装的 ESM 包。

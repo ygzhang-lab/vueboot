@@ -78,7 +78,7 @@ describe("useColorMode 组件作用域告警", () => {
       expect(warnSpy).toHaveBeenCalledTimes(1);
       const message = String(warnSpy.mock.calls[0]?.[0] ?? "");
       expect(message).toContain("useColorMode()");
-      expect(message).toContain("组件作用域");
+      expect(message).toContain("component scope");
     } finally {
       second.unmount();
       first.unmount();

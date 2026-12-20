@@ -49,7 +49,7 @@ describe("useMediaQuery 降级路径", () => {
   it("matchMedia 抛错时恒 false 且不抛", () => {
     const original = dom.window.matchMedia;
     dom.window.matchMedia = () => {
-      throw new Error("受限 WebView 不支持该 query");
+      throw new Error("restricted WebView does not support this query");
     };
 
     const scope = effectScope();
@@ -57,7 +57,7 @@ describe("useMediaQuery 降级路径", () => {
       const query = scope.run(() =>
         useMediaQuery("(prefers-color-scheme: dark)"),
       );
-      if (!query) throw new Error("useMediaQuery 未返回值");
+      if (!query) throw new Error("useMediaQuery did not return a value");
 
       expect(query.value).toBe(false);
     } finally {
@@ -75,7 +75,7 @@ describe("useMediaQuery 降级路径", () => {
       const query = scope.run(() =>
         useMediaQuery("(prefers-color-scheme: dark)"),
       );
-      if (!query) throw new Error("useMediaQuery 未返回值");
+      if (!query) throw new Error("useMediaQuery did not return a value");
 
       expect(query.value).toBe(false);
 
@@ -127,7 +127,7 @@ describe("useMediaQuery 降级路径", () => {
     dom.window.matchMedia = () => ({
       matches: true,
       addListener() {
-        throw new Error("注册被拒绝");
+        throw new Error("registration rejected");
       },
       removeListener() {
         /* noop */
@@ -139,7 +139,7 @@ describe("useMediaQuery 降级路径", () => {
       const query = scope.run(() =>
         useMediaQuery("(prefers-color-scheme: dark)"),
       );
-      if (!query) throw new Error("useMediaQuery 未返回值");
+      if (!query) throw new Error("useMediaQuery did not return a value");
 
       expect(query.value).toBe(true);
     } finally {
@@ -162,7 +162,7 @@ describe("useMediaQuery 降级路径", () => {
       const query = scope.run(() =>
         useMediaQuery("(prefers-color-scheme: dark)"),
       );
-      if (!query) throw new Error("useMediaQuery 未返回值");
+      if (!query) throw new Error("useMediaQuery did not return a value");
       expect(query.value).toBe(false);
     } finally {
       scope.stop();
@@ -211,7 +211,7 @@ describe("useMediaQuery 降级路径", () => {
           const query = scope.run(() =>
             useMediaQuery("(prefers-color-scheme: dark)"),
           );
-          if (!query) throw new Error("useMediaQuery 未返回值");
+          if (!query) throw new Error("useMediaQuery did not return a value");
           expect(typeof query.value).toBe("boolean");
         } finally {
           scope.stop();

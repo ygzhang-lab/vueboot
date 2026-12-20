@@ -614,20 +614,20 @@ describe("开发期警告的生产判断", () => {
       Object.defineProperty(process, "env", {
         configurable: true,
         get() {
-          throw new Error("process.env 不可用");
+          throw new Error("process.env is unavailable");
         },
       });
 
       expect(() => isProductionEnv()).not.toThrow();
       expect(isProductionEnv()).toBe(false);
-      expect(() => warnDev("process.env 不可用时的提示")).not.toThrow();
+      expect(() => warnDev("hint when process.env is unavailable")).not.toThrow();
     } finally {
       // 还原被改写的全局属性，避免污染同文件后续用例
       if (descriptor) Object.defineProperty(process, "env", descriptor);
     }
 
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("process.env 不可用时的提示"),
+      expect.stringContaining("hint when process.env is unavailable"),
     );
   });
 
@@ -635,7 +635,7 @@ describe("开发期警告的生产判断", () => {
     const originalWarn = console.warn;
     try {
       (console as { warn?: unknown }).warn = undefined;
-      expect(() => warnDev("console.warn 缺失时的提示")).not.toThrow();
+      expect(() => warnDev("hint when console.warn is missing")).not.toThrow();
     } finally {
       console.warn = originalWarn;
     }

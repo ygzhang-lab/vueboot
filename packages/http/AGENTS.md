@@ -252,7 +252,7 @@
   （`null` / 数组 / 原始值）一律视为无数据。
 - `serializer` 必须 **同步**（storage 事件回调里同步反序列化）。
 - 装配期校验：`options` 在入口一次性浅拷贝到普通对象，Proxy / 抛错 getter 转成
-  `TypeError("options 读取失败")`；`baseURL` / `timeout` / 毫秒配置 / 布尔开关类型与取值在入口校验；
+  `TypeError("failed to read options")`；`baseURL` / `timeout` / 毫秒配置 / 布尔开关类型与取值在入口校验；
   `headers` 非普通对象、名称非空、每个值必须是字符串；`instance` / `refreshInstance` 必须有
   `defaults` 与 `interceptors.request/response.use`；`interceptors` / `refreshInterceptors` 必须是对象，
   插槽条目必须是函数或 `{ onFulfilled, onRejected }`（`null` / `undefined` 槽按空处理）；
@@ -274,7 +274,7 @@
 
 - 所有失败统一为 `NormalizedError`：`network | timeout | http | business | canceled | unknown`。
 - 属性读取抛错的错误（Proxy / 抛错 getter）必须按 `kind: "unknown"` 兜底（消息无法读取时为
-  `"未知错误"`），不得让原生属性读取异常穿透归一化通道；`sanitizeErrorForPayload` 读取属性也要
+  `"Unknown error"`），不得让原生属性读取异常穿透归一化通道；`sanitizeErrorForPayload` 读取属性也要
   `try/catch`，否则刷新失败事件派发会被异常中断、覆盖原始错误。`safeAxiosRaw` 同理只保留最小标识。
   **已知残留边界**：`normalize` 对 `Error` 实例的 `__business__` 标记读取未单独包 `try/catch`，
   该 getter 抛错会透出；`toErrorText` 读取 `error.message` 也未捕获 Proxy / 抛错 getter。

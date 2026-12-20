@@ -561,7 +561,7 @@ describe("useHttp 请求转发与配置", () => {
     const http = useHttp();
     delete methods.post;
     const handle = http.post("/x", { a: 1 });
-    await expect(handle.promise).rejects.toThrow(/缺少方法 post/);
+    await expect(handle.promise).rejects.toThrow(/missing method post/);
     expect(handle.status).toBe("error");
   });
 

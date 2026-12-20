@@ -170,15 +170,15 @@ export default {
 
 | 警告文案关键词 | 触发条件 |
 | --- | --- |
-| `app 参数无效` | `EventPlugin.install` 收到非 app 形状（`null` / 数组 / 缺 `provide` 或 `config.globalProperties` / 读取抛错） |
-| `manager 选项无效` | 插件 `manager` 选项非 `null` / `undefined` 且缺少 `on` / `once` / `off` / `emit`，回退活跃实例 |
-| `缺少 setLogger` | 插件收到 `logger` 选项，但 manager 无 `setLogger` 方法或读取抛错，忽略 `logger` |
-| `SSR / 多 app` | 非浏览器环境（无 `window`）且未开 `isolate: true` |
-| `app.mount() 之后安装` | 安装时 `app._instance` 存在（已 mount） |
-| `未被 provide` | 组件内 `useEventManager` 找不到 `EVENT_MANAGER_KEY` |
-| `provide 值无效` | 组件内 inject 到的 manager 形状残缺 |
-| `EffectScope 之外调用` | `useEvent` / `useEventOnce` 调用时没有当前 scope |
-| `manager 参数无效` | `useEvent` / `useEventOnce` 显式传入的 manager 非法，回退活跃实例 |
+| `invalid app argument` | `EventPlugin.install` 收到非 app 形状（`null` / 数组 / 缺 `provide` 或 `config.globalProperties` / 读取抛错） |
+| `Invalid manager option` | 插件 `manager` 选项非 `null` / `undefined` 且缺少 `on` / `once` / `off` / `emit`，回退活跃实例 |
+| `missing the setLogger method` | 插件收到 `logger` 选项，但 manager 无 `setLogger` 方法或读取抛错，忽略 `logger` |
+| `SSR / multi-app` | 非浏览器环境（无 `window`）且未开 `isolate: true` |
+| `installed after app.mount()` | 安装时 `app._instance` 存在（已 mount） |
+| `was not provided` | 组件内 `useEventManager` 找不到 `EVENT_MANAGER_KEY` |
+| `Invalid EventManager provide value` | 组件内 inject 到的 manager 形状残缺 |
+| `outside an EffectScope` | `useEvent` / `useEventOnce` 调用时没有当前 scope |
+| `Invalid manager argument` | `useEvent` / `useEventOnce` 显式传入的 manager 非法，回退活跃实例 |
 
 > 去重表是模块级状态：同一条警告在一次页面生命周期内只出现一次；测试可用包内的 `resetDevWarnings()`（不从包入口导出）清空。
 > `warnDev` 对非字符串消息（`symbol`、`toString` 抛错的对象）与 `console.warn` 缺失 / 抛错均安全兜底，不会冒泡。

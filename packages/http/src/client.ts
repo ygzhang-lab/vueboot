@@ -208,7 +208,7 @@ function toSpecs<T extends RequestInterceptorSpec | ResponseInterceptorSpec>(
       return item as T;
     }
     throw new TypeError(
-      `[createHttp] ${label}[${index}] 必须是函数或 { onFulfilled, onRejected } 对象`,
+      `[createHttp] ${label}[${index}] must be a function or { onFulfilled, onRejected } object`,
     );
   });
 }
@@ -239,7 +239,7 @@ function runAssertion(check: () => void, label: string): void {
       throw error;
     }
     throw new TypeError(
-      `[createHttp] ${label} 读取失败，请传普通对象`,
+      `[createHttp] failed to read ${label}; please pass a plain object`,
     );
   }
 }
@@ -259,7 +259,7 @@ function assertAxiosInstance(value: unknown, label: string): void {
     typeof candidate.interceptors?.response?.use !== "function"
   ) {
     throw new TypeError(
-      `[createHttp] ${label} 必须是 AxiosInstance（含 defaults 与 interceptors）`,
+      `[createHttp] ${label} must be an AxiosInstance (with defaults and interceptors)`,
     );
   }
 }
@@ -282,7 +282,7 @@ function isStorageLike(value: unknown): value is Storage {
 /** 信封适配选项：回调和字段形状在装配期校验，避免响应阶段才炸 */
 function assertUnwrapOptions(value: unknown): void {
   if (!isObjectLike(value)) {
-    throw new TypeError("[createHttp] unwrap 必须是对象");
+    throw new TypeError("[createHttp] unwrap must be an object");
   }
   const options = value as {
     isSuccess?: unknown;
@@ -290,14 +290,14 @@ function assertUnwrapOptions(value: unknown): void {
     fields?: unknown;
   };
   if (options.isSuccess !== undefined && typeof options.isSuccess !== "function") {
-    throw new TypeError("[createHttp] unwrap.isSuccess 必须是函数");
+    throw new TypeError("[createHttp] unwrap.isSuccess must be a function");
   }
   if (options.adapter !== undefined && typeof options.adapter !== "function") {
-    throw new TypeError("[createHttp] unwrap.adapter 必须是函数");
+    throw new TypeError("[createHttp] unwrap.adapter must be a function");
   }
   if (options.fields !== undefined) {
     if (!isRecord(options.fields)) {
-      throw new TypeError("[createHttp] unwrap.fields 必须是对象");
+      throw new TypeError("[createHttp] unwrap.fields must be an object");
     }
     for (const key of ["code", "message", "data"] as const) {
       const field = options.fields[key];
@@ -308,7 +308,7 @@ function assertUnwrapOptions(value: unknown): void {
           field.every((item) => typeof item === "string"));
       if (!valid) {
         throw new TypeError(
-          `[createHttp] unwrap.fields.${key} 必须是字符串或字符串数组`,
+          `[createHttp] unwrap.fields.${key} must be a string or an array of strings`,
         );
       }
     }
@@ -325,26 +325,26 @@ function assertStorageOptions(value: unknown): void {
     storage?: unknown;
   };
   if (options.key !== undefined && typeof options.key !== "string") {
-    throw new TypeError("[createHttp] storage.key 必须是字符串");
+    throw new TypeError("[createHttp] storage.key must be a string");
   }
   if (typeof options.key === "string" && options.key.length === 0) {
-    throw new TypeError("[createHttp] storage.key 必须是非空字符串");
+    throw new TypeError("[createHttp] storage.key must be a non-empty string");
   }
   if (
     options.refreshKey !== undefined &&
     typeof options.refreshKey !== "string"
   ) {
-    throw new TypeError("[createHttp] storage.refreshKey 必须是字符串");
+    throw new TypeError("[createHttp] storage.refreshKey must be a string");
   }
   if (
     typeof options.refreshKey === "string" &&
     options.refreshKey.length === 0
   ) {
-    throw new TypeError("[createHttp] storage.refreshKey 必须是非空字符串");
+    throw new TypeError("[createHttp] storage.refreshKey must be a non-empty string");
   }
   if (options.storage !== undefined && !isStorageLike(options.storage)) {
     throw new TypeError(
-      "[createHttp] storage.storage 必须实现 getItem / setItem / removeItem",
+      "[createHttp] storage.storage must implement getItem / setItem / removeItem",
     );
   }
   if (
@@ -352,7 +352,7 @@ function assertStorageOptions(value: unknown): void {
     !isNonNegativeNumber(options.maxAgeMs)
   ) {
     throw new TypeError(
-      "[createHttp] storage.maxAgeMs 必须是非负有限数字",
+      "[createHttp] storage.maxAgeMs must be a non-negative finite number",
     );
   }
   if (
@@ -362,7 +362,7 @@ function assertStorageOptions(value: unknown): void {
     options.strategy !== "separate"
   ) {
     throw new TypeError(
-      '[createHttp] storage.strategy 只能是 "same" / "omit" / "separate"',
+      '[createHttp] storage.strategy must be "same" / "omit" / "separate"',
     );
   }
   if (options.serializer !== undefined) {
@@ -376,7 +376,7 @@ function assertStorageOptions(value: unknown): void {
       typeof serializer.deserialize !== "function"
     ) {
       throw new TypeError(
-        "[createHttp] storage.serializer 必须实现 serialize / deserialize",
+        "[createHttp] storage.serializer must implement serialize / deserialize",
       );
     }
   }
@@ -390,7 +390,7 @@ function assertApiKeyOptions(value: unknown): void {
     authorizationScheme?: unknown;
   };
   if (!isRecord(value) || typeof options.getApiKey !== "function") {
-    throw new TypeError("[createHttp] apiKey.getApiKey 必须是函数");
+    throw new TypeError("[createHttp] apiKey.getApiKey must be a function");
   }
   if (
     options.transport !== undefined &&
@@ -398,20 +398,20 @@ function assertApiKeyOptions(value: unknown): void {
     options.transport !== "authorization"
   ) {
     throw new TypeError(
-      '[createHttp] apiKey.transport 只能是 "header" 或 "authorization"',
+      '[createHttp] apiKey.transport must be "header" or "authorization"',
     );
   }
   if (
     options.headerName !== undefined &&
     (typeof options.headerName !== "string" || !options.headerName)
   ) {
-    throw new TypeError("[createHttp] apiKey.headerName 必须是非空字符串");
+    throw new TypeError("[createHttp] apiKey.headerName must be a non-empty string");
   }
   if (
     options.authorizationScheme !== undefined &&
     typeof options.authorizationScheme !== "string"
   ) {
-    throw new TypeError("[createHttp] apiKey.authorizationScheme 必须是字符串");
+    throw new TypeError("[createHttp] apiKey.authorizationScheme must be a string");
   }
 }
 
@@ -426,7 +426,7 @@ function assertLogger(value: unknown): void {
     (logger.child !== undefined && typeof logger.child !== "function")
   ) {
     throw new TypeError(
-      "[createHttp] logger 必须实现 debug / info / warn / error（child 可选且必须是函数）",
+      "[createHttp] logger must implement debug / info / warn / error (optional child must be a function)",
     );
   }
 }
@@ -495,7 +495,7 @@ const CREATE_HTTP_OPTION_KEYS = [
  */
 function readCreateHttpOptions(input: unknown): CreateHttpOptions {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new TypeError("[createHttp] options 必须是对象");
+    throw new TypeError("[createHttp] options must be an object");
   }
   try {
     const source = input as Record<string, unknown>;
@@ -506,7 +506,7 @@ function readCreateHttpOptions(input: unknown): CreateHttpOptions {
     }
     return result as CreateHttpOptions;
   } catch {
-    throw new TypeError("[createHttp] options 读取失败，请传普通对象");
+    throw new TypeError("[createHttp] failed to read options; please pass a plain object");
   }
 }
 
@@ -517,10 +517,10 @@ export function createHttp(
   // 而不是在读取 options.storage 时抛出难以定位的原生 TypeError。
   const options = readCreateHttpOptions(optionsInput);
   if (options.baseURL !== undefined && typeof options.baseURL !== "string") {
-    throw new TypeError("[createHttp] baseURL 必须是字符串");
+    throw new TypeError("[createHttp] baseURL must be a string");
   }
   if (options.timeout !== undefined && !isNonNegativeNumber(options.timeout)) {
-    throw new TypeError("[createHttp] timeout 必须是非负有限数字");
+    throw new TypeError("[createHttp] timeout must be a non-negative finite number");
   }
   for (const key of [
     "refreshBeforeExpirationMs",
@@ -529,7 +529,7 @@ export function createHttp(
     "proactiveCooldownMs",
   ] as const) {
     if (options[key] !== undefined && !isNonNegativeNumber(options[key])) {
-      throw new TypeError(`[createHttp] ${key} 必须是非负有限数字`);
+      throw new TypeError(`[createHttp] ${key} must be a non-negative finite number`);
     }
   }
   for (const key of [
@@ -540,14 +540,14 @@ export function createHttp(
     "retryOnUnauthorized",
   ] as const) {
     if (options[key] !== undefined && typeof options[key] !== "boolean") {
-      throw new TypeError(`[createHttp] ${key} 必须是布尔值`);
+      throw new TypeError(`[createHttp] ${key} must be a boolean`);
     }
   }
   if (
     options.isRecoverableError !== undefined &&
     typeof options.isRecoverableError !== "function"
   ) {
-    throw new TypeError("[createHttp] isRecoverableError 必须是函数");
+    throw new TypeError("[createHttp] isRecoverableError must be a function");
   }
   if (
     options.refreshLockName !== undefined &&
@@ -555,26 +555,26 @@ export function createHttp(
     (typeof options.refreshLockName !== "string" || !options.refreshLockName)
   ) {
     throw new TypeError(
-      "[createHttp] refreshLockName 必须是非空字符串或 false",
+      "[createHttp] refreshLockName must be a non-empty string or false",
     );
   }
   if (options.headers !== undefined) {
     if (!isRecord(options.headers)) {
-      throw new TypeError("[createHttp] headers 必须是对象");
+      throw new TypeError("[createHttp] headers must be an object");
     }
     let entries: Array<[string, unknown]>;
     try {
       entries = Object.entries(options.headers);
     } catch {
-      throw new TypeError("[createHttp] headers 读取失败，请传普通对象");
+      throw new TypeError("[createHttp] failed to read headers; please pass a plain object");
     }
     for (const [name, value] of entries) {
       if (!name) {
-        throw new TypeError("[createHttp] headers 的名称不能为空");
+        throw new TypeError("[createHttp] headers name must not be empty");
       }
       if (typeof value !== "string") {
         throw new TypeError(
-          `[createHttp] headers["${name}"] 必须是字符串`,
+          `[createHttp] headers["${name}"] must be a string`,
         );
       }
     }
@@ -592,16 +592,16 @@ export function createHttp(
     );
   }
   if (options.adapter !== undefined && typeof options.adapter !== "function") {
-    throw new TypeError("[createHttp] adapter 必须是函数");
+    throw new TypeError("[createHttp] adapter must be a function");
   }
   if (options.refresh !== undefined && typeof options.refresh !== "function") {
-    throw new TypeError("[createHttp] refresh 必须是函数");
+    throw new TypeError("[createHttp] refresh must be a function");
   }
   if (
     options.refreshWhen !== undefined &&
     typeof options.refreshWhen !== "function"
   ) {
-    throw new TypeError("[createHttp] refreshWhen 必须是函数");
+    throw new TypeError("[createHttp] refreshWhen must be a function");
   }
   if (options.apiKey !== undefined) {
     runAssertion(() => assertApiKeyOptions(options.apiKey), "apiKey");
@@ -613,15 +613,15 @@ export function createHttp(
     const interceptors = options.interceptors;
     runAssertion(() => {
       if (!isObjectLike(interceptors)) {
-        throw new TypeError("[createHttp] interceptors 必须是对象");
+        throw new TypeError("[createHttp] interceptors must be an object");
       }
       const { request, response } =
         interceptors as HttpInterceptorsOptions;
       if (request !== undefined && !isObjectLike(request)) {
-        throw new TypeError("[createHttp] interceptors.request 必须是对象");
+        throw new TypeError("[createHttp] interceptors.request must be an object");
       }
       if (response !== undefined && !isObjectLike(response)) {
-        throw new TypeError("[createHttp] interceptors.response 必须是对象");
+        throw new TypeError("[createHttp] interceptors.response must be an object");
       }
     }, "interceptors");
   }
@@ -629,12 +629,12 @@ export function createHttp(
     const refreshInterceptors = options.refreshInterceptors;
     runAssertion(() => {
       if (!isObjectLike(refreshInterceptors)) {
-        throw new TypeError("[createHttp] refreshInterceptors 必须是对象");
+        throw new TypeError("[createHttp] refreshInterceptors must be an object");
       }
       const { response } = refreshInterceptors as RefreshInterceptorsOptions;
       if (response !== undefined && !isObjectLike(response)) {
         throw new TypeError(
-          "[createHttp] refreshInterceptors.response 必须是对象",
+          "[createHttp] refreshInterceptors.response must be an object",
         );
       }
     }, "refreshInterceptors");
@@ -645,7 +645,7 @@ export function createHttp(
   if (options.storage !== undefined && options.storage !== false) {
     if (!isObjectLike(options.storage)) {
       throw new TypeError(
-        "[createHttp] storage 必须是 false 或配置对象",
+        "[createHttp] storage must be false or an options object",
       );
     }
     runAssertion(
@@ -663,20 +663,20 @@ export function createHttp(
   const withCredentials = options.withCredentials ?? cookieMode;
 
   if (!options.instance && !options.baseURL) {
-    throw new Error("[createHttp] 未提供 instance 时必须传 baseURL");
+    throw new Error("[createHttp] baseURL is required when instance is not provided");
   }
   if (
     options.apiKey?.transport === "authorization" &&
     options.jwt !== false
   ) {
     throw new Error(
-      "[createHttp] apiKey.transport=\"authorization\" 仅在 jwt: false 时可用",
+      "[createHttp] apiKey.transport=\"authorization\" is only allowed with jwt: false",
     );
   }
   // 两个认证插件都没启用时不会注入任何认证头：多数情况是漏传 apiKey，提示一次
   if (options.jwt === false && !options.apiKey) {
     warnDev(
-      "已用 jwt: false 关闭 JWT，但没有传入 apiKey：客户端不会向请求注入任何认证头，请求将以匿名方式发出。仅 API Key 接入请同时传 apiKey；无需认证的公开客户端可忽略本提示。",
+      "JWT is disabled with jwt: false but no apiKey was provided: the client will not inject any auth header and requests will be sent anonymously. For API-Key-only setups pass apiKey too; ignore this hint for public clients without auth.",
     );
   }
 
@@ -692,7 +692,7 @@ export function createHttp(
     !referenceOriginOf(baseURL)
   ) {
     warnDev(
-      "baseURL 是绝对 / 协议相对地址但无法解析出 origin（例如协议相对地址且当前环境没有 location）：绝对 URL 请求会被判定为跨域并跳过认证头注入。请改用带 scheme 的绝对 baseURL，或确认目标可信后开启 allowCrossOriginAuth。",
+      "baseURL is an absolute / protocol-relative URL but its origin cannot be resolved (e.g. a protocol-relative URL without location in the current environment): absolute URL requests will be treated as cross-origin and skip auth header injection. Use an absolute baseURL with a scheme, or enable allowCrossOriginAuth once the target is trusted.",
     );
   }
   const timeout = options.timeout ?? options.instance?.defaults.timeout ?? 15_000;
@@ -791,7 +791,7 @@ export function createHttp(
     storageOptions === null
   ) {
     warnDev(
-      "已显式配置 refreshLockName，但 storage: false 时没有跨 tab 共享的会话状态，跨 tab 刷新锁不会生效。",
+      "refreshLockName was configured explicitly, but with storage: false there is no shared session state across tabs, so the cross-tab refresh lock will not take effect.",
     );
   }
   // 跨 tab 锁名与存储 key 绑定：同源下不同会话存储的客户端互不阻塞；

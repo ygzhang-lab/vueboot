@@ -284,17 +284,17 @@ interface EventLogger {
 
 | 文案关键词 | 触发条件 |
 | --- | --- |
-| `EventPlugin 安装失败` / `app 参数无效` | `EventPlugin.install` 收到非 app 形状（`null` / 非对象 / 数组 / 缺 `provide` 或 `config.globalProperties` / 属性读取抛错），跳过安装 |
-| `manager 选项无效` | 插件 `manager` 选项非 `null` / `undefined` 且缺少 `on` / `once` / `off` / `emit`，回退活跃实例 |
-| `缺少 setLogger` | 插件 `logger` 选项非 `null` / `undefined`，但 manager 无函数类型 `setLogger` 或读取抛错，忽略 `logger` |
-| `检测到非浏览器环境` / `SSR / 多 app` | 模块加载时 `isBrowser` 为 `false` 且 `isolate` 非严格 `true` |
-| `app.mount() 之后安装` | `EventPlugin.install` 时 `app._instance` 存在（读取抛错按未挂载处理，不告警） |
-| `未被 provide` | 组件内 `useEventManager()` 注入不到 `EVENT_MANAGER_KEY` |
-| `provide 值无效` | 组件内 `useEventManager()` 注入到真值但形状非法的值 |
-| `EffectScope 之外调用` | 合法 handler 的 `useEvent` / `useEventOnce` 在没有当前 EffectScope 时调用 |
-| `manager 参数无效` | `useEvent` / `useEventOnce` 显式传入非 `null` / `undefined` 的非法 manager，回退活跃实例 |
+| `EventPlugin install failed` / `invalid app argument` | `EventPlugin.install` 收到非 app 形状（`null` / 非对象 / 数组 / 缺 `provide` 或 `config.globalProperties` / 属性读取抛错），跳过安装 |
+| `Invalid manager option` | 插件 `manager` 选项非 `null` / `undefined` 且缺少 `on` / `once` / `off` / `emit`，回退活跃实例 |
+| `missing the setLogger method` | 插件 `logger` 选项非 `null` / `undefined`，但 manager 无函数类型 `setLogger` 或读取抛错，忽略 `logger` |
+| `Non-browser environment detected` / `SSR / multi-app` | 模块加载时 `isBrowser` 为 `false` 且 `isolate` 非严格 `true` |
+| `installed after app.mount()` | `EventPlugin.install` 时 `app._instance` 存在（读取抛错按未挂载处理，不告警） |
+| `was not provided` | 组件内 `useEventManager()` 注入不到 `EVENT_MANAGER_KEY` |
+| `Invalid EventManager provide value` | 组件内 `useEventManager()` 注入到真值但形状非法的值 |
+| `outside an EffectScope` | 合法 handler 的 `useEvent` / `useEventOnce` 在没有当前 EffectScope 时调用 |
+| `Invalid manager argument` | `useEvent` / `useEventOnce` 显式传入非 `null` / `undefined` 的非法 manager，回退活跃实例 |
 
-> 注入结果为假值（未 provide 时的 `null`，或直接 provide 的 `undefined` / `0` / `""` 等）只触发「未被 provide」；显式传 `manager: null` / `undefined` 不触发「manager 参数无效」。
+> 注入结果为假值（未 provide 时的 `null`，或直接 provide 的 `undefined` / `0` / `""` 等）只触发「`was not provided`」；显式传 `manager: null` / `undefined` 不触发「`Invalid manager argument`」。
 
 ## 活跃 manager 与隔离
 

@@ -134,7 +134,7 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 转换后纳入统一有限数值校验：`"1e999"` 转为 `Infinity` 按非有限值抛 `RangeError`。
 不合法字符串抛 `TypeError`（与类型不符同文案）；严格模式下（默认）字符串一律 `TypeError`。
 
-错误消息统一以 `[helper]` 开头；`from` 非空时形如 `[helper] createUser.payload: 必须是字符串`。
+错误消息统一以 `[helper]` 开头；`from` 非空时形如 `[helper] createUser.payload: must be a string`。
 `from` 与 `message` 会先 `trim`：空白 `from` 按未传处理，空白 `message` 回退到内置正文。
 `message` 只替换正文，`[helper]` 前缀与 `from` 保留。`options` 传入非对象、`from` / `message` 不是字符串时
 忽略该字段，不会拼接出额外错误；本次补丁起，`options` 为已撤销 Proxy 或字段 getter 抛错时同样按该字段未传处理。
@@ -152,8 +152,8 @@ Changesets `fixed` 组会把五包一起升到同一版本；`0.10.0` 是本次�
 assertString("a"); // 通过
 assertString(1); // 抛 TypeError
 assertString("", { allowEmpty: false }); // 抛 RangeError
-assertString(1, { from: "createUser.name", message: "必须是名称字符串" });
-// TypeError: [helper] createUser.name: 必须是名称字符串
+assertString(1, { from: "createUser.name", message: "name must be a string" });
+// TypeError: [helper] createUser.name: name must be a string
 ```
 
 ### `assertNumber(val: unknown, options?: NumberAssertOptions): asserts val is number`
@@ -162,7 +162,7 @@ assertString(1, { from: "createUser.name", message: "必须是名称字符串" }
 
 **行为**：
 
-- 只接受有限 `number`：非 `number` 抛 `TypeError`（`必须是数字`）；`NaN` / `±Infinity` 抛 `RangeError`（`必须是有限数字`）；
+- 只接受有限 `number`：非 `number` 抛 `TypeError`（`must be a number`）；`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；
 - `coerce: true` 时额外接受严格 JSON 数字字符串（文法见上）：合法且转换结果有限则通过，非法字符串抛 `TypeError`，溢出为 `Infinity`（如 `"1e999"`）抛 `RangeError`；
 - 默认严格模式（`coerce: false`）：字符串 `"1"` 抛 `TypeError`；`coerce` 非布尔值按 `false` 处理；
 - 类型收窄：默认严格模式调用声明为 `asserts val is number`；当 `options` 明确为 `{ coerce: true }` 时重载返回 `void`，**不会**把变量收窄为 `number`（运行时未修改原字符串变量），需要转换后的数字请使用 `assertToNumber`。
@@ -181,16 +181,16 @@ const age = assertToNumber("18", { coerce: true }); // 18
 
 **行为**：
 
-- 默认严格模式：非 `number` 抛 `TypeError`（`必须是整数`）；`NaN` / `±Infinity` 抛 `RangeError`（`必须是有限数字`）；有限但带小数的数字（如 `1.5`）抛 `RangeError`（`必须是整数`）；
-- `coerce: true` 时接受严格 JSON 数字字符串，按其转换后的数值判断是否为整数：`"42"` / `"-7"` / `"1e2"` / `"3.0"` / `"-0"` 通过；`"3.5"` 抛 `RangeError 必须是整数`；`"1e999"` 抛 `RangeError 必须是有限数字`；非 JSON 文法字符串（如 `"0x10"` / `"+1"` / `".5"`）抛 `TypeError 必须是整数`；
+- 默认严格模式：非 `number` 抛 `TypeError`（`must be an integer`）；`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；有限但带小数的数字（如 `1.5`）抛 `RangeError`（`must be an integer`）；
+- `coerce: true` 时接受严格 JSON 数字字符串，按其转换后的数值判断是否为整数：`"42"` / `"-7"` / `"1e2"` / `"3.0"` / `"-0"` 通过；`"3.5"` 抛 `RangeError must be an integer`；`"1e999"` 抛 `RangeError must be a finite number`；非 JSON 文法字符串（如 `"0x10"` / `"+1"` / `".5"`）抛 `TypeError must be an integer`；
 - 判定使用 `Number.isInteger`：只要求是有限整数，不要求落在安全整数范围内（`1e20` 按 JS 语义同样通过）；
 - 类型收窄：严格模式声明为 `asserts val is number`；明确传 `{ coerce: true }` 时重载返回 `void`，不收窄变量类型（运行时未修改原字符串变量），需要转换后的整数请使用 `assertToInteger`。
 
 ```ts
 assertInteger(42); // 通过
-assertInteger(1.5); // 抛 RangeError: [helper] 必须是整数
-assertInteger(Number.NaN); // 抛 RangeError: [helper] 必须是有限数字
-assertInteger("42"); // 抛 TypeError: [helper] 必须是整数
+assertInteger(1.5); // 抛 RangeError: [helper] must be an integer
+assertInteger(Number.NaN); // 抛 RangeError: [helper] must be a finite number
+assertInteger("42"); // 抛 TypeError: [helper] must be an integer
 assertInteger("42", { coerce: true }); // 通过，但原变量仍是字符串
 const count = assertToInteger("42", { coerce: true }); // 42
 ```
@@ -202,19 +202,19 @@ const count = assertToInteger("42", { coerce: true }); // 42
 **行为**：
 
 - 校验 `scope` 必须是数组（已撤销 Proxy、`length` 读取抛错的数组代理按非数组处理）；逐项校验 `scope` 元素与 `val`：必须是有限数字或字符串；
-- 严格模式（默认 `coerce: false`）：按原始类型与值比较（`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`），不在 `scope` 中抛 `RangeError`（消息 `[helper] value 必须在 scope 中`）；
+- 严格模式（默认 `coerce: false`）：按原始类型与值比较（`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`），不在 `scope` 中抛 `RangeError`（消息 `[helper] value must be in scope`）；
 - `coerce: true`：`val` 与 `scope` 中符合严格 JSON 数字文法且转换后有限的字符串先归一化为 `number` 再比较（`"18"` 可匹配 `18` / `"18"`、`"3.14"` 匹配 `3.14`、`"1e3"` 匹配 `1000`）；非 JSON 字符串（含 `"0x10"`、`"01"`）保持字符串比较；转换后非有限（如 `"1e999"`）抛 `RangeError`；
 - `scope` 为空数组合法，但任何 `val` 都不在 `scope` 中而抛 `RangeError`；
 - 类型收窄：通过后 `val` 收窄为 `number | string`（`coerce` 只影响内部比较与 `assertToScope` 返回值，不修改原变量）；
-- 失败错误：`val` 非数字 / 字符串 → `TypeError 必须是数字或字符串`；`val` 非有限 → `RangeError 必须是有限数字`；`scope` 非数组 / 读取抛错 → `TypeError scope 必须是数组`；`scope` 元素非数字 / 字符串或元素读取抛错 → `TypeError scope 元素必须是数字或字符串`；`scope` 元素非有限 → `RangeError scope 元素必须是有限数字`；不在范围内 → `RangeError value 必须在 scope 中`。
+- 失败错误：`val` 非数字 / 字符串 → `TypeError must be a number or string`；`val` 非有限 → `RangeError must be a finite number`；`scope` 非数组 / 读取抛错 → `TypeError scope must be an array`；`scope` 元素非数字 / 字符串或元素读取抛错 → `TypeError scope elements must be numbers or strings`；`scope` 元素非有限 → `RangeError scope elements must be finite numbers`；不在范围内 → `RangeError value must be in scope`。
 
 ```ts
 assertScope("a", ["a", "b"]); // 通过
 assertScope(1, [1, 2, 3]); // 通过
-assertScope(1, ["1"]); // 抛 RangeError: [helper] value 必须在 scope 中
+assertScope(1, ["1"]); // 抛 RangeError: [helper] value must be in scope
 assertScope("18", [18], { coerce: true }); // 通过
 assertScope("0x10", ["0x10"], { coerce: true }); // 通过，非 JSON 数字按字符串比较
-assertScope("1e999", [18], { coerce: true }); // 抛 RangeError: [helper] 必须是有限数字
+assertScope("1e999", [18], { coerce: true }); // 抛 RangeError: [helper] must be a finite number
 ```
 
 ### `assertRangeNumber(min: number | string, max: number | string, options?: NumberAssertOptions): void`
@@ -223,9 +223,9 @@ assertScope("1e999", [18], { coerce: true }); // 抛 RangeError: [helper] 必须
 
 **行为**：
 
-- `min` / `max` 不是数字且不是合法 JSON 数字字符串（`coerce: true` 时）抛 `TypeError`（`min 和 max 必须是数字`）；
-- `min` / `max` 为 `NaN` / `±Infinity`（或 `coerce` 转换后非有限，如 `"1e999"`）抛 `RangeError`（`min 和 max 必须是有效数字`）；
-- `min > max` 抛 `RangeError`（`min 不能大于 max`）；`min === max` 合法；
+- `min` / `max` 不是数字且不是合法 JSON 数字字符串（`coerce: true` 时）抛 `TypeError`（`min and max must be numbers`）；
+- `min` / `max` 为 `NaN` / `±Infinity`（或 `coerce` 转换后非有限，如 `"1e999"`）抛 `RangeError`（`min and max must be finite numbers`）；
+- `min > max` 抛 `RangeError`（`min must not be greater than max`）；`min === max` 合法；
 - 默认严格模式拒绝字符串边界；`coerce: true` 时按转换后的数值比较大小（如 `"10"` 与 `"2"` → `RangeError`）。
 
 ```ts
@@ -243,8 +243,8 @@ assertRangeNumber("1", "10", { coerce: true }); // 通过
 
 **行为**：
 
-- `precision` 不是数字且不是合法 JSON 数字字符串（`coerce: true` 时）抛 `TypeError`（`precision 必须是数字`）；
-- 不是 `0..100` 的整数（含 `NaN` / `±Infinity` / `"1e999"` / `"2.5"` / 越界）抛 `RangeError`，消息为 `[helper] precision 必须是 0 到 100 之间的整数`（传入 `from` 时带调用位置）；
+- `precision` 不是数字且不是合法 JSON 数字字符串（`coerce: true` 时）抛 `TypeError`（`precision must be a number`）；
+- 不是 `0..100` 的整数（含 `NaN` / `±Infinity` / `"1e999"` / `"2.5"` / 越界）抛 `RangeError`，消息为 `[helper] precision must be an integer between 0 and 100`（传入 `from` 时带调用位置）；
 - 默认严格模式拒绝字符串；`coerce: true` 时接受 `"2"` / `"1e2"` 等 JSON 数字字符串。
 
 ```ts
@@ -299,7 +299,7 @@ assertRecord({}, { allowEmpty: false }); // 抛 RangeError
 ```ts
 assertRecordArray([{ a: 1 }, { b: 2 }]); // 通过
 assertRecordArray([{ a: 1 }, 1], { from: "list" });
-// TypeError: [helper] list[1]: 必须是普通对象
+// TypeError: [helper] list[1]: must be a plain object
 assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 ```
 
@@ -312,7 +312,7 @@ assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 | `assertToString` | `assertString` | `(val: unknown, options?: AllowEmptyOptions) => string` | 原字符串 | 非字符串 `TypeError`；`allowEmpty: false` 且空串 `RangeError` |
 | `assertToNumber` | `assertNumber` | `(val: unknown, options?: NumberAssertOptions) => number` | 有限数字（`coerce` 时返回转换后的数字） | 非数字 / 非法 JSON 数字字符串 `TypeError`；`NaN` / `±Infinity` / 溢出字符串 `RangeError` |
 | `assertToInteger` | `assertInteger` | `(val: unknown, options?: NumberAssertOptions) => number` | 有限整数（`coerce` 时返回转换后的整数） | 非数字 / 非法 JSON 数字字符串 `TypeError`；非有限或非整数 `RangeError` |
-| `assertToScope` | `assertScope` | `<T extends number \| string>(val: T, scope: readonly (number \| string)[], options?: NumberAssertOptions) => T`（`coerce: true` 重载返回 `number \| string`） | 原值（严格模式）或归一化值（`coerce` 时有限 JSON 数字字符串转数字） | 类型 / scope 非法 `TypeError` / `RangeError`；不在 `scope` 中 `RangeError value 必须在 scope 中` |
+| `assertToScope` | `assertScope` | `<T extends number \| string>(val: T, scope: readonly (number \| string)[], options?: NumberAssertOptions) => T`（`coerce: true` 重载返回 `number \| string`） | 原值（严格模式）或归一化值（`coerce` 时有限 JSON 数字字符串转数字） | 类型 / scope 非法 `TypeError` / `RangeError`；不在 `scope` 中 `RangeError value must be in scope` |
 | `assertToRangeNumber` | `assertRangeNumber` + 有限数字校验 | `(value: unknown, min: number \| string, max: number \| string, options?: NumberAssertOptions) => number` | 有限数字（`coerce` 时返回转换后的数字） | 区间非法 / `value` 非数字 `TypeError` 或 `RangeError`；`value` 非有限或不在闭区间内 `RangeError` |
 | `assertToPrecision` | `assertPrecision` | `(precision: number \| string, options?: NumberAssertOptions) => number` | 有限数字（`coerce` 时返回转换后的数字） | 非数字 / 非法 JSON 数字字符串 `TypeError`；不是 `0..100` 整数或非有限 `RangeError` |
 | `assertToArray` | `assertArray` | `(val: unknown, options?: AllowEmptyOptions) => unknown[]` | 原数组 | 非数组 `TypeError`；`allowEmpty: false` 且空数组 `RangeError` |
@@ -322,8 +322,8 @@ assertRecordArray([], { allowEmpty: false }); // 抛 RangeError
 `assertToRangeNumber` 的执行顺序：
 
 1. 按 `assertRangeNumber(min, max, options)` 校验区间（`min` / `max` 非数字 `TypeError`；非有限或 `min > max` `RangeError`；`coerce: true` 时接受并转换 JSON 数字字符串边界）；
-2. 按数值断言规则校验 `value` 为有限数字（非数字 / 非法字符串 `TypeError`；`NaN` / `±Infinity` / 溢出字符串 `RangeError`，消息 `[helper] 必须是有限数字`；`coerce: true` 时接受并转换 JSON 数字字符串）；
-3. 校验 `min <= value <= max`，否则抛 `RangeError`，消息为 `[helper] value 必须在 min 和 max 之间`（带 `from` / `message` 时按统一规则拼接与覆盖）。
+2. 按数值断言规则校验 `value` 为有限数字（非数字 / 非法字符串 `TypeError`；`NaN` / `±Infinity` / 溢出字符串 `RangeError`，消息 `[helper] must be a finite number`；`coerce: true` 时接受并转换 JSON 数字字符串）；
+3. 校验 `min <= value <= max`，否则抛 `RangeError`，消息为 `[helper] value must be between min and max`（带 `from` / `message` 时按统一规则拼接与覆盖）。
 
 `assertTo*` 的 `options` 与对应断言完全一致：`from` / `message` 用于消息定位与覆盖；`allowEmpty` 仅布尔 `false` 生效；`coerce` 仅布尔 `true` 生效（默认 `false` 严格模式），开启时 `assertToNumber` / `assertToRangeNumber` / `assertToPrecision` 返回转换后的有限数字；`options` 为已撤销 Proxy / 抛错 getter 时按未传字段处理。
 
@@ -354,9 +354,9 @@ const list = assertToArray(payload.list, { allowEmpty: false });
 const record = assertToRecord<{ id: number }>(payload.data);
 const records = assertToRecordArray<{ id: number }>(payload.rows, { from: "rows" });
 
-assertToRangeNumber(101, 1, 100); // RangeError: [helper] value 必须在 min 和 max 之间
-assertToNumber("0x10", { coerce: true }); // TypeError: [helper] 必须是数字
-assertToRecord([]); // TypeError: [helper] 必须是普通对象
+assertToRangeNumber(101, 1, 100); // RangeError: [helper] value must be between min and max
+assertToNumber("0x10", { coerce: true }); // TypeError: [helper] must be a number
+assertToRecord([]); // TypeError: [helper] must be a plain object
 ```
 
 > 非数值 `assertTo*` 不改变入参（返回同一引用 / 原值）；数值 `assertTo*` 在严格模式下返回原有限数字，在 `coerce: true` 且入参为 JSON 数字字符串时返回转换后的 `number`；`assertToRangeNumber` 是「校验值在闭区间内并返回」的语义，不是 `assertRangeNumber` 的返回包装。
@@ -1359,20 +1359,20 @@ import {
 
 - 断言函数：类型不符抛 `TypeError`，长度 / 范围 / 精度 / 非有限数值不符抛 `RangeError`；`assertRangeNumber`
   的 `min` / `max` 非数字、`assertPrecision` 的 `precision` 非数字时抛 `TypeError`（`0.6.0`）。
-- 数值断言（`0.10.0` 收紧）：`assertNumber` 的 `NaN` / `±Infinity` 抛 `RangeError`（`必须是有限数字`）；
-  `assertInteger` / `assertToInteger` 的非有限值抛 `RangeError`（`必须是有限数字`），有限非整数抛 `RangeError`（`必须是整数`），
-  非数字 / 非法 JSON 数字字符串抛 `TypeError`（`必须是整数`）；
+- 数值断言（`0.10.0` 收紧）：`assertNumber` 的 `NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；
+  `assertInteger` / `assertToInteger` 的非有限值抛 `RangeError`（`must be a finite number`），有限非整数抛 `RangeError`（`must be an integer`），
+  非数字 / 非法 JSON 数字字符串抛 `TypeError`（`must be an integer`）；
   `assertScope` / `assertToScope` 的 `val` / `scope` 总体验证在比较前完成：类型 / 结构不符抛 `TypeError`，
-  非有限数值（含 `coerce: true` 时溢出的 JSON 数字字符串）抛 `RangeError`，不在 `scope` 中抛 `RangeError`（`value 必须在 scope 中`）；
-  `assertRangeNumber` 的 `NaN` / `±Infinity` 边界抛 `RangeError`（`min 和 max 必须是有效数字`）；
+  非有限数值（含 `coerce: true` 时溢出的 JSON 数字字符串）抛 `RangeError`，不在 `scope` 中抛 `RangeError`（`value must be in scope`）；
+  `assertRangeNumber` 的 `NaN` / `±Infinity` 边界抛 `RangeError`（`min and max must be finite numbers`）；
   `assertPrecision` 的非有限值归入非整数 `RangeError`；`coerce: true` 时非法 JSON 数字字符串抛 `TypeError`，
-  转换后溢出为 `Infinity` 按非有限值分别处理（`assertNumber` / `assertToNumber` 抛 `RangeError 必须是有限数字`，
+  转换后溢出为 `Infinity` 按非有限值分别处理（`assertNumber` / `assertToNumber` 抛 `RangeError must be a finite number`，
   `assertRangeNumber` 边界抛 `RangeError 有效数字`，`assertPrecision` 抛 `RangeError 0 到 100 之间的整数`）。
 - `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`：`allowEmpty: false`
   且值为空时抛 `RangeError`（`0.6.0`）。
 - `assertToRangeNumber`（`0.10.0`）：区间或 `value` 类型不符沿用 `assertRangeNumber` / 数值断言规则的 `TypeError` / `RangeError`；
-  `value` 非有限（`NaN` / `±Infinity` / 溢出字符串）抛 `RangeError 必须是有限数字`；有限但不在 `[min, max]` 闭区间内抛 `RangeError`，
-  消息为 `[helper] value 必须在 min 和 max 之间`。其余 `assertTo*`（`0.10.0`）与对应断言抛出完全相同的错误类型与消息。
+  `value` 非有限（`NaN` / `±Infinity` / 溢出字符串）抛 `RangeError must be a finite number`；有限但不在 `[min, max]` 闭区间内抛 `RangeError`，
+  消息为 `[helper] value must be between min and max`。其余 `assertTo*`（`0.10.0`）与对应断言抛出完全相同的错误类型与消息。
 - `rangeClamp` / `inRange` / `assertRangeNumber`：`min > max` 或 `min` / `max` 非有限（`NaN` / `±Infinity`，`0.10.0` 起）时抛 `RangeError`。
 - `toInteger` 不抛错：未通过 `isNumeric`（`NaN` / `±Infinity` / 非数字字符串 / 非 `number`）或
   未知 `mode` 返回 `0`；超出安全整数时按方向返回 `Number.MAX_SAFE_INTEGER` / `Number.MIN_SAFE_INTEGER`（`0.6.0`）。
@@ -1414,39 +1414,39 @@ import {
 
 - 断言 `options` 运行时接受 `null` 等非对象值，但 TypeScript 签名仍为 `AssertOptions` / `AllowEmptyOptions` / `NumberAssertOptions`，未放宽；`from` / `message` / `allowEmpty` / `coerce` 的运行时宽容处理仅靠源码兜底。
 - `assertNumber(val, { coerce: true })` 返回 `void` 且不收窄变量类型（运行时未修改原字符串变量）；需要转换后的数字请使用 `assertToNumber` 或 `assertToRangeNumber` / `assertToPrecision`。
-- `assertRecordArray` 的元素读取抛错时统一用 `"必须是普通对象"` 文案，与普通元素类型不符一致。
+- `assertRecordArray` 的元素读取抛错时统一用 `"must be a plain object"` 文案，与普通元素类型不符一致。
 - 颜色工具 `oklchToRgb` 的量纲不一致：合法输入返回 0-1 通道的 `RGB`，非法输入把 `fallback` 按 0-255 解释并返回 0-255 的 `RGB`（`src/color.ts` 合法分支调用 `oklabToRgb`，fallback 分支调用 `toPublicRgb`）；调用方不应混用。
 - 不可达 / 未覆盖分支：`color.ts:103`（`channels` 内空 token 检查，上游 `split` / `filter` 已过滤）、`color.ts:339`（`clampOklchToSrgb` 的 `L >= 1`，白 / 黑在调用方短路）、`format.ts:96`（`formatMoneyUpper` 的 `digits.length > RMB_UNITS.length`，上游 `>= 1e12` 拦截后最多 14 位）、`number.ts:20`（`clampToSafeRange` 的 `NaN` 透传分支，公共入口均先过 `isNumeric`）、`validation.ts:176`（`isChinaUSCC` 的 `charIndex === -1`，正则已保证字符集）。这些是防御性代码，不要为了覆盖率删除校验或制造非法内部调用。
 - `deepMerge` 遇到 getter 抛错不做回滚（见上表），需要原子合并时请在业务层使用副本。
 
 | 触发点                                                                                        | 条件                                           | 消息                                                   |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| `assertString` / `assertNumber` / `assertArray` / `assertRecord` / `assertRecordArray`        | 类型不符（含 `coerce` 开启时的非法 JSON 数字字符串） | `[helper] … 必须是字符串 / 数字 / 数组 / 普通对象`     |
-| `assertNumber` / `assertToNumber`                                                             | 数值非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] …必须是有限数字`                             |
-| `assertInteger` / `assertToInteger`                                                           | 非数字 / 非法 JSON 数字字符串                  | `[helper] …必须是整数`                                 |
-| `assertInteger` / `assertToInteger`                                                           | 数值非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] …必须是有限数字`                             |
-| `assertInteger` / `assertToInteger`                                                           | 有限数值但不是整数                             | `[helper] …必须是整数`                                 |
-| `assertScope` / `assertToScope`                                                               | `val` 非数字 / 字符串或 `scope` 元素非数字 / 字符串 | `[helper] …必须是数字或字符串` / `[helper] …scope 元素必须是数字或字符串` |
-| `assertScope` / `assertToScope`                                                               | `scope` 不是数组（含数组代理读取 `length` 抛错） | `[helper] …scope 必须是数组`                           |
-| `assertScope` / `assertToScope`                                                               | `val` 或 `scope` 元素非有限（含溢出字符串）     | `[helper] …必须是有限数字` / `[helper] …scope 元素必须是有限数字` |
-| `assertScope` / `assertToScope`                                                               | `val` 不在 `scope` 中                          | `[helper] …value 必须在 scope 中`                      |
-| `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`                         | `allowEmpty: false` 且值为空                   | `[helper] … 字符串 / 数组 / 对象不能为空`              |
-| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min` / `max` 不是数字                         | `[helper] …min 和 max 必须是数字`                      |
-| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min` / `max` 非有限（`NaN` / `±Infinity`）或溢出字符串 | `[helper] …min 和 max 必须是有效数字`                  |
-| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min > max`                                    | `[helper] …min 不能大于 max`                           |
-| `assertToRangeNumber`                                                                         | `value` 不是数字                               | `[helper] …必须是数字`                                 |
-| `assertToRangeNumber`                                                                         | `value` 非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] …必须是有限数字`                             |
-| `assertToRangeNumber`                                                                         | `value` 不在 `[min, max]` 闭区间内             | `[helper] …value 必须在 min 和 max 之间`               |
-| `assertPrecision`                                                                             | `precision` 不是数字                           | `[helper] … precision 必须是数字`                      |
-| `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数               | `[helper] precision 必须是 0 到 100 之间的整数`        |
-| `debounce` / `throttle`                                                                       | `fn` 不是函数                                  | `[helper] debounce: fn 必须是函数` / `[helper] throttle: fn 必须是函数` |
-| `randomString`                                                                                | `length` 不是正整数                            | `[helper] randomString: length 必须是正整数`           |
-| `randomString`                                                                                | `chars` 少于 2 个字符                          | `[helper] randomString: chars 至少需要 2 个字符`       |
-| `randomString`                                                                                | `chars` 不是字符串                             | `[helper] randomString: chars 必须是字符串`            |
-| `randomInteger`                                                                               | `length` 不是 `1..15` 的整数                   | `[helper] randomInteger: length 必须是 1 到 15 的整数` |
+| `assertString` / `assertNumber` / `assertArray` / `assertRecord` / `assertRecordArray`        | 类型不符（含 `coerce` 开启时的非法 JSON 数字字符串） | `[helper] … must be a string / number / array / plain object`     |
+| `assertNumber` / `assertToNumber`                                                             | 数值非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] … must be a finite number`                             |
+| `assertInteger` / `assertToInteger`                                                           | 非数字 / 非法 JSON 数字字符串                  | `[helper] … must be an integer`                                 |
+| `assertInteger` / `assertToInteger`                                                           | 数值非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] … must be a finite number`                             |
+| `assertInteger` / `assertToInteger`                                                           | 有限数值但不是整数                             | `[helper] … must be an integer`                                 |
+| `assertScope` / `assertToScope`                                                               | `val` 非数字 / 字符串或 `scope` 元素非数字 / 字符串 | `[helper] … must be a number or string` / `[helper] … scope elements must be numbers or strings` |
+| `assertScope` / `assertToScope`                                                               | `scope` 不是数组（含数组代理读取 `length` 抛错） | `[helper] … scope must be an array`                           |
+| `assertScope` / `assertToScope`                                                               | `val` 或 `scope` 元素非有限（含溢出字符串）     | `[helper] … must be a finite number` / `[helper] … scope elements must be finite numbers` |
+| `assertScope` / `assertToScope`                                                               | `val` 不在 `scope` 中                          | `[helper] … value must be in scope`                      |
+| `assertString` / `assertArray` / `assertRecord` / `assertRecordArray`                         | `allowEmpty: false` 且值为空                   | `[helper] … string / array / object must not be empty`              |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min` / `max` 不是数字                         | `[helper] … min and max must be numbers`                      |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min` / `max` 非有限（`NaN` / `±Infinity`）或溢出字符串 | `[helper] … min and max must be finite numbers`                  |
+| `assertRangeNumber` / `rangeClamp` / `inRange`                                                | `min > max`                                    | `[helper] … min must not be greater than max`                           |
+| `assertToRangeNumber`                                                                         | `value` 不是数字                               | `[helper] … must be a number`                                 |
+| `assertToRangeNumber`                                                                         | `value` 非有限（`NaN` / `±Infinity` / 溢出字符串） | `[helper] … must be a finite number`                             |
+| `assertToRangeNumber`                                                                         | `value` 不在 `[min, max]` 闭区间内             | `[helper] … value must be between min and max`               |
+| `assertPrecision`                                                                             | `precision` 不是数字                           | `[helper] … precision must be a number`                      |
+| `assertPrecision` / `toRound` / `toFloor` / `toCeil` / `toFixed` / `formatBytes` / `formatKW` | `precision` 不是 `0..100` 的整数               | `[helper] precision must be an integer between 0 and 100`        |
+| `debounce` / `throttle`                                                                       | `fn` 不是函数                                  | `[helper] debounce: fn must be a function` / `[helper] throttle: fn must be a function` |
+| `randomString`                                                                                | `length` 不是正整数                            | `[helper] randomString: length must be a positive integer`           |
+| `randomString`                                                                                | `chars` 少于 2 个字符                          | `[helper] randomString: chars must contain at least 2 characters`       |
+| `randomString`                                                                                | `chars` 不是字符串                             | `[helper] randomString: chars must be a string`            |
+| `randomInteger`                                                                               | `length` 不是 `1..15` 的整数                   | `[helper] randomInteger: length must be an integer between 1 and 15` |
 | `randomIntegerWith`                                                                                   | 边界不是安全整数 / `min > max` / 区间过大      | `[helper] randomIntegerWith: …`                                |
 | `randomFloatWith`                                                                                 | 边界非有限 / `min > max` / 区间过大 / 精度非 `0..100` 整数 | `[helper] randomFloatWith: …`                              |
-| `randomFloatWith`                                                                                 | `precision` 不是数字                           | `[helper] precision 必须是数字`                        |
+| `randomFloatWith`                                                                                 | `precision` 不是数字                           | `[helper] precision must be a number`                        |
 
 ```ts
 import { toRound } from "@vueboot/helper";
@@ -1455,7 +1455,7 @@ try {
   toRound(1.23, 2.5);
 } catch (error) {
   error instanceof RangeError; // true
-  error.message; // "[helper] precision 必须是 0 到 100 之间的整数"
+  error.message; // "[helper] precision must be an integer between 0 and 100"
 }
 ```
 

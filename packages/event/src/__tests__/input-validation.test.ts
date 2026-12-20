@@ -337,7 +337,7 @@ describe("useEvent / useEventOnce 入参兜底", () => {
 
     expect(active.listenerCount("demo")).toBe(1);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("manager 参数无效"),
+      expect.stringContaining("Invalid manager argument"),
     );
   });
 
@@ -358,7 +358,7 @@ describe("useEvent / useEventOnce 入参兜底", () => {
     expect(active.listenerCount("a")).toBe(1);
     expect(active.listenerCount("b")).toBe(1);
     expect(warnSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining("manager 参数无效"),
+      expect.stringContaining("Invalid manager argument"),
     );
   });
 
@@ -379,7 +379,7 @@ describe("useEvent / useEventOnce 入参兜底", () => {
 
     expect(result).toBe(active);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("provide 值无效"),
+      expect.stringContaining("Invalid EventManager provide value"),
     );
     app.unmount();
   });
@@ -392,7 +392,7 @@ describe("EventPlugin.install 入参兜底", () => {
     expect(() => EventPlugin.install([] as any)).not.toThrow();
     expect(() => EventPlugin.install({} as any)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("app 参数无效"),
+      expect.stringContaining("invalid app argument"),
     );
   });
 
@@ -426,7 +426,7 @@ describe("EventPlugin.install 入参兜底", () => {
 
     expect(injected).toBe(active);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("manager 选项无效"),
+      expect.stringContaining("Invalid manager option"),
     );
     app.unmount();
   });
@@ -503,7 +503,7 @@ describe("EventPlugin.install 入参兜底", () => {
     }
 
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("manager 选项无效"),
+      expect.stringContaining("Invalid manager option"),
     );
   });
 
@@ -569,7 +569,7 @@ describe("异常安全的形状守卫", () => {
 
     expect(() => EventPlugin.install(app as any)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("app 参数无效"),
+      expect.stringContaining("invalid app argument"),
     );
   });
 
@@ -729,6 +729,6 @@ describe("warnDev 自身健壮性", () => {
       throw new Error("warn down");
     });
 
-    expect(() => warnDev("console 抛错时的提示")).not.toThrow();
+    expect(() => warnDev("hint when console throws")).not.toThrow();
   });
 });

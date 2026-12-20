@@ -221,7 +221,7 @@ const off = session.on("invalid", (payload) => {
 | `unauthorized` | `refreshCooldownMs`，默认 10s | 只由 `unauthorized` 失败写入 |
 | `bootstrap` | 无 | 失败不写入认证冷却；`isCoolingDown("bootstrap")` 恒为 `false` |
 
-- 冷却期内再次调用 `refresh()` 会立即以 `Error`（带 `kind: "unknown"`，文案「登录已过期，请稍后重试」）拒绝；
+- 冷却期内再次调用 `refresh()` 会立即以 `Error`（带 `kind: "unknown"`，文案「Session expired, please try again later」）拒绝；
 - 并发刷新失败时按**所有参与原因**记录冷却，`refresh-failed.reason` 用 `+` 汇总（如 `"proactive+unauthorized"`）；`bootstrap+unauthorized` 并发失败仍记 unauthorized 冷却；
 - 任意一次刷新成功、重新登录（`login`）、跨 tab 同步到新 token 都会清空冷却；
 - `resetCooldown()` 可手动清除两种失败冷却（调试 / 立即重试）。

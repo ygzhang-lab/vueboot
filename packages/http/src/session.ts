@@ -70,7 +70,7 @@ const SESSION_EVENT_TYPES: ReadonlySet<SessionEventType> = new Set([
 /** 负数秒数是非法的有效期；非数字仍按「未提供」处理，保持既有兜底语义 */
 function assertNonNegativeSeconds(value: unknown, label: string): void {
   if (typeof value === "number" && Number.isFinite(value) && value < 0) {
-    throw new RangeError(`[session] ${label} 不能为负数`);
+    throw new RangeError(`[session] ${label} must not be negative`);
   }
 }
 
@@ -405,7 +405,7 @@ export class Session {
   constructor(options: SessionOptions = {}) {
     // 独立实例化时同样要防御 JS 调用方传 null / 非对象
     if (!options || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("[session] options 必须是对象");
+      throw new TypeError("[session] options must be an object");
     }
     // Proxy / 抛错 getter 在读取阶段统一转成文档化 TypeError。
     let opts: SessionOptions;
@@ -422,27 +422,27 @@ export class Session {
         refreshLockName: options.refreshLockName,
       };
     } catch {
-      throw new TypeError("[session] options 读取失败，请传普通对象");
+      throw new TypeError("[session] failed to read options; please pass a plain object");
     }
     const storage = opts.storage ?? null;
     if (storage !== null && !isStorageAdapter(storage)) {
-      throw new TypeError("[session] storage 必须实现 read / write");
+      throw new TypeError("[session] storage must implement read / write");
     }
     if (opts.refresh !== undefined && typeof opts.refresh !== "function") {
-      throw new TypeError("[session] refresh 必须是函数");
+      throw new TypeError("[session] refresh must be a function");
     }
     if (
       opts.isRecoverableError !== undefined &&
       typeof opts.isRecoverableError !== "function"
     ) {
-      throw new TypeError("[session] isRecoverableError 必须是函数");
+      throw new TypeError("[session] isRecoverableError must be a function");
     }
     if (
       opts.refreshLockName !== undefined &&
       opts.refreshLockName !== false &&
       (typeof opts.refreshLockName !== "string" || !opts.refreshLockName)
     ) {
-      throw new TypeError("[session] refreshLockName 必须是非空字符串或 false");
+      throw new TypeError("[session] refreshLockName must be a non-empty string or false");
     }
     this.storage = storage;
     this.refreshImpl = opts.refresh;
@@ -718,7 +718,7 @@ export class Session {
   ): TokenSnapshot {
     if (this.disposed) throw new Error("[session] disposed");
     if (tokens === null || typeof tokens !== "object" || Array.isArray(tokens)) {
-      throw new TypeError("[session] tokens 必须是对象");
+      throw new TypeError("[session] tokens must be an object");
     }
     // 白名单字段快照：Proxy / 抛错 getter 在这里统一转成 TypeError
     let tokensCopy: AuthTokens;
@@ -733,7 +733,7 @@ export class Session {
         refreshExpiresAt: tokens.refreshExpiresAt,
       };
     } catch {
-      throw new TypeError("[session] tokens 读取失败，请传普通对象");
+      throw new TypeError("[session] failed to read tokens; please pass a plain object");
     }
     if (
       typeof tokensCopy.accessToken !== "string" ||
@@ -844,7 +844,7 @@ export class Session {
   updateTokens(partial: Partial<AuthTokens>, reason?: string): TokenSnapshot {
     // 参数类型优先于会话状态：匿名会话传 null 也应得到 TypeError
     if (!partial || typeof partial !== "object" || Array.isArray(partial)) {
-      throw new TypeError("[session] updateTokens 需要对象参数");
+      throw new TypeError("[session] updateTokens requires an object argument");
     }
     let partialCopy: Partial<AuthTokens>;
     try {
@@ -858,7 +858,7 @@ export class Session {
         refreshExpiresAt: partial.refreshExpiresAt,
       };
     } catch {
-      throw new TypeError("[session] updateTokens 参数读取失败，请传普通对象");
+      throw new TypeError("[session] failed to read updateTokens argument; please pass a plain object");
     }
     if (!this.state.accessToken) {
       throw new Error("[session] updateTokens requires existing token");
@@ -867,13 +867,13 @@ export class Session {
       partialCopy.accessToken !== undefined &&
       typeof partialCopy.accessToken !== "string"
     ) {
-      throw new TypeError("[session] updateTokens accessToken 必须是字符串");
+      throw new TypeError("[session] updateTokens accessToken must be a string");
     }
     if (
       partialCopy.tokenType !== undefined &&
       typeof partialCopy.tokenType !== "string"
     ) {
-      throw new TypeError("[session] updateTokens tokenType 必须是字符串");
+      throw new TypeError("[session] updateTokens tokenType must be a string");
     }
     const previous = this.state;
     const accessToken = partialCopy.accessToken ?? previous.accessToken;
@@ -966,12 +966,12 @@ export class Session {
       resolvedReason !== "bootstrap" &&
       this.isCoolingDown(resolvedReason)
     ) {
-      throw refreshError("unknown", "登录已过期，请稍后重试");
+      throw refreshError("unknown", "Session expired, please try again later");
     }
 
     const refreshImpl = this.refreshImpl;
     if (!refreshImpl) {
-      throw refreshError("unknown", "未配置刷新回调");
+      throw refreshError("unknown", "No refresh handler is configured");
     }
     // cookie 模式下刷新凭据只走 httpOnly cookie
     const refreshToken = this.cookieMode
@@ -1026,12 +1026,12 @@ export class Session {
     // 落盘策略下 refreshToken 已过期时不再发起无意义请求，直接按会话失效处理。
     // cookie 模式以浏览器 cookie 为准，本地过期时间可能不可靠，不做本地拦截。
     if (!this.cookieMode && this.isRefreshTokenExpired()) {
-      throw refreshError("unknown", "登录凭证已过期，请重新登录");
+      throw refreshError("unknown", "Refresh token has expired, please log in again");
     }
     // 落盘策略下没有 refreshToken 时刷新没有意义；放在 inflight 内，
     // 并发调用共享同一次失败，避免重复派发 invalid
     if (!refreshToken && !this.cookieMode) {
-      throw refreshError("unknown", "登录状态已失效，请重新登录");
+      throw refreshError("unknown", "Session is no longer valid, please log in again");
     }
     const tokens = await this.withTimeout((signal) =>
       refreshImpl(refreshToken, signal, resolvedReason),
@@ -1243,7 +1243,7 @@ export class Session {
       const timer = setTimeout(() => {
         this.refreshTimer = null;
         controller.abort();
-        reject(refreshError("timeout", "刷新登录状态超时，请稍后重试"));
+        reject(refreshError("timeout", "Refresh timed out, please try again later"));
       }, this.refreshTimeoutMs);
       this.refreshTimer = timer;
       (timer as unknown as { unref?: () => void }).unref?.();
@@ -1415,10 +1415,10 @@ export class Session {
    */
   on(type: SessionEventType, listener: Listener): () => void {
     if (!SESSION_EVENT_TYPES.has(type)) {
-      throw new TypeError("[session] 未知的会话事件类型");
+      throw new TypeError("[session] unknown session event type");
     }
     if (typeof listener !== "function") {
-      throw new TypeError("[session] listener 必须是函数");
+      throw new TypeError("[session] listener must be a function");
     }
     let set = this.listeners.get(type);
     if (!set) {
@@ -1457,7 +1457,7 @@ export class Session {
    */
   subscribeView(listener: ViewListener): () => void {
     if (typeof listener !== "function") {
-      throw new TypeError("[session] subscribeView listener 必须是函数");
+      throw new TypeError("[session] subscribeView listener must be a function");
     }
     if (this.disposed) return () => {};
     this.viewListeners.add(listener);

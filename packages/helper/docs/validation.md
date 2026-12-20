@@ -12,8 +12,8 @@
 | --- | --- | --- |
 | `assertString` | `typeof val === "string"`；`allowEmpty: false` 时拒绝空串 | 非字符串 `TypeError`；空串 `RangeError` |
 | `assertNumber` | 有限 `number`（或 `coerce: true` 时的严格 JSON 数字字符串） | 非数字 / 非法字符串 `TypeError`；`NaN` / `±Infinity` / 溢出字符串 `RangeError` |
-| `assertInteger` | 有限整数（`Number.isInteger`，不要求安全整数范围；`coerce: true` 时按 JSON 数字字符串转换后判断） | 非数字 / 非法字符串 `TypeError`（`必须是整数`）；非有限 `RangeError`（`必须是有限数字`）；有限非整数 `RangeError`（`必须是整数`） |
-| `assertScope` | `val` 属于 `scope` 允许值数组（元素为有限数字或字符串；`coerce: true` 时有限 JSON 数字字符串归一化为数字后比较） | `val` / `scope` 元素类型不符或 `scope` 非数组 `TypeError`；非有限 `RangeError`；不在范围内 `RangeError`（`value 必须在 scope 中`） |
+| `assertInteger` | 有限整数（`Number.isInteger`，不要求安全整数范围；`coerce: true` 时按 JSON 数字字符串转换后判断） | 非数字 / 非法字符串 `TypeError`（`must be an integer`）；非有限 `RangeError`（`must be a finite number`）；有限非整数 `RangeError`（`must be an integer`） |
+| `assertScope` | `val` 属于 `scope` 允许值数组（元素为有限数字或字符串；`coerce: true` 时有限 JSON 数字字符串归一化为数字后比较） | `val` / `scope` 元素类型不符或 `scope` 非数组 `TypeError`；非有限 `RangeError`；不在范围内 `RangeError`（`value must be in scope`） |
 | `assertRangeNumber(min, max)` | 两侧都是有限数字（或 `coerce: true` 时的严格 JSON 数字字符串）且 `min <= max` | 非数字 / 非法字符串 `TypeError`；非有限或 `min > max` `RangeError` |
 | `assertPrecision` | `0..100` 的整数（`coerce: true` 时接受严格 JSON 数字字符串） | 非数字 / 非法字符串 `TypeError`；越界 / 小数 / 非有限 `RangeError` |
 | `assertArray` | `Array.isArray(val)`；`allowEmpty: false` 时拒绝空数组 | 非数组 `TypeError`；空数组 `RangeError` |
@@ -22,9 +22,9 @@
 
 ### 数值断言收紧与 `coerce`（`0.10.0` 新增）
 
-- **有限数值与整数**：`assertNumber` / `assertToNumber` 只接受有限 `number`，`NaN` / `±Infinity` 抛 `RangeError`（`必须是有限数字`）；`assertInteger` / `assertToInteger` 在其基础上要求 `Number.isInteger` 为 `true`（`1.5` 抛 `RangeError 必须是整数`；不要求安全整数范围，`1e20` 按 JS 语义通过）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界也必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，消息 `min 和 max 必须是有效数字`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
+- **有限数值与整数**：`assertNumber` / `assertToNumber` 只接受有限 `number`，`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；`assertInteger` / `assertToInteger` 在其基础上要求 `Number.isInteger` 为 `true`（`1.5` 抛 `RangeError must be an integer`；不要求安全整数范围，`1e20` 按 JS 语义通过）；`assertRangeNumber` / `assertToRangeNumber` 的区间边界也必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，消息 `min and max must be finite numbers`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
 - **`coerce` 选项**（`NumberAssertOptions`）：默认 `false` 严格模式，字符串数值抛 `TypeError`；仅布尔 `true` 生效，按严格 JSON 数字文法接受字符串：接受 `"18"` / `"3.14"` / `"-1e3"` / `"1e3"` / `"-0"`；拒绝 `0x10` / `0b101` / `Infinity` / `NaN` / `1_000` / `+1` / `.5` / `5.` / 空串 / 前后空白 / `01`。转换结果必须是有限数字，`"1e999"` 抛 `RangeError`。
-- `assertNumber("18", { coerce: true })` 只校验不改变原变量，且明确传 `{ coerce: true }` 时返回 `void`（不收窄类型）；`assertInteger("42", { coerce: true })` 同理。需要转换后的数字请使用 `assertToNumber` / `assertToInteger` / `assertToRangeNumber` / `assertToPrecision`。`coerce: true` 的整数断言按转换后数值判断：`"42"` / `"1e2"` / `"3.0"` 通过，`"3.5"` 抛 `RangeError`，`"1e999"` 抛 `RangeError 必须是有限数字`。
+- `assertNumber("18", { coerce: true })` 只校验不改变原变量，且明确传 `{ coerce: true }` 时返回 `void`（不收窄类型）；`assertInteger("42", { coerce: true })` 同理。需要转换后的数字请使用 `assertToNumber` / `assertToInteger` / `assertToRangeNumber` / `assertToPrecision`。`coerce: true` 的整数断言按转换后数值判断：`"42"` / `"1e2"` / `"3.0"` 通过，`"3.5"` 抛 `RangeError`，`"1e999"` 抛 `RangeError must be a finite number`。
 
 ### `assertScope` / `assertToScope`（`0.10.0` 新增）
 
@@ -34,7 +34,7 @@
 import { assertScope, assertToScope } from "@vueboot/helper";
 
 assertScope("a", ["a", "b"]); // 通过
-assertScope(1, ["1"]); // RangeError: [helper] value 必须在 scope 中（严格模式不跨类型匹配）
+assertScope(1, ["1"]); // RangeError: [helper] value must be in scope（严格模式不跨类型匹配）
 assertScope("18", [18], { coerce: true }); // 通过（有限 JSON 数字字符串归一化为数字比较）
 assertToScope("18", [18], { coerce: true }); // 18 —— 返回归一化后的值
 assertToScope("a", ["a", "b"]); // "a"
@@ -42,8 +42,8 @@ assertToScope("ok", ["ok"], { coerce: true }); // "ok" —— 非 JSON 字符串
 ```
 
 - 严格模式（默认 `coerce: false`）按原始类型与值匹配：`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`；
-- `coerce: true` 时 `val` 与 `scope` 中符合严格 JSON 数字文法的有限字符串先归一化为数字再比较（`"18"` / `18`、`"3.14"` / `3.14`、`"1e3"` / `1000` 互通）；`"0x10"` / `"01"` 等非 JSON 字符串保持字符串比较；`"1e999"` 溢出抛 `RangeError`（`必须是有限数字` / `scope 元素必须是有限数字`）；
-- `val` 或 `scope` 元素类型不符（非数字 / 字符串）抛 `TypeError`；`scope` 非数组（含已撤销 Proxy / 数组代理读取 `length` 抛错）抛 `TypeError scope 必须是数组`；元素读取抛错按非法 scope 元素抛 `TypeError`；数值非有限抛 `RangeError`；
+- `coerce: true` 时 `val` 与 `scope` 中符合严格 JSON 数字文法的有限字符串先归一化为数字再比较（`"18"` / `18`、`"3.14"` / `3.14`、`"1e3"` / `1000` 互通）；`"0x10"` / `"01"` 等非 JSON 字符串保持字符串比较；`"1e999"` 溢出抛 `RangeError`（`must be a finite number` / `scope elements must be finite numbers`）；
+- `val` 或 `scope` 元素类型不符（非数字 / 字符串）抛 `TypeError`；`scope` 非数组（含已撤销 Proxy / 数组代理读取 `length` 抛错）抛 `TypeError scope must be an array`；元素读取抛错按非法 scope 元素抛 `TypeError`；数值非有限抛 `RangeError`；
 - `assertToScope` 严格模式返回原值（保持 `T` 类型），`coerce: true` 时返回归一化后的 `number | string`；`assertScope` 通过后把 `val` 收窄为 `number | string`。
 
 ### 断言并返回目标值：`assertTo*` 包装函数（`0.10.0` 新增）
@@ -56,7 +56,7 @@ assertToScope("ok", ["ok"], { coerce: true }); // "ok" —— 非 JSON 字符串
 | `assertToNumber(val, options?)` | `assertNumber` | `number` | 有限数字；`coerce: true` 时返回转换后的数字 |
 | `assertToInteger(val, options?)` | `assertInteger` | `number` | 有限整数；`coerce: true` 时返回转换后的整数 |
 | `assertToScope(val, scope, options?)` | `assertScope` | `number \| string` | 严格模式返回原值；`coerce: true` 时返回归一化后的值（有限 JSON 数字字符串转数字） |
-| `assertToRangeNumber(value, min, max, options?)` | `assertRangeNumber` + 数值校验 | `number` | 先校验区间合法与 `value` 为有限数字，再校验 `min <= value <= max`；非有限抛 `RangeError 必须是有限数字`，越界抛 `RangeError value 必须在 min 和 max 之间`；`coerce: true` 时返回转换后的数字 |
+| `assertToRangeNumber(value, min, max, options?)` | `assertRangeNumber` + 数值校验 | `number` | 先校验区间合法与 `value` 为有限数字，再校验 `min <= value <= max`；非有限抛 `RangeError must be a finite number`，越界抛 `RangeError value must be between min and max`；`coerce: true` 时返回转换后的数字 |
 | `assertToPrecision(precision, options?)` | `assertPrecision` | `number` | 校验 `0..100` 整数；`coerce: true` 时返回转换后的数字 |
 | `assertToArray(val, options?)` | `assertArray` | `unknown[]` | `allowEmpty` 规则同 `assertArray` |
 | `assertToRecord<T>(val, options?)` | `assertRecord` | `T` | 运行时只校验普通对象，不校验 `T` 字段 |
@@ -75,16 +75,16 @@ const count = assertToInteger(payload.count, { from: "user.count", coerce: true 
 const page = assertToRangeNumber(query.page, 1, 100, { from: "query.page", coerce: true });
 const user = assertToRecord<{ id: number }>(payload.data);
 
-assertToRangeNumber(101, 1, 100); // RangeError: [helper] value 必须在 min 和 max 之间
-assertToRangeNumber(Number.NaN, 1, 100); // RangeError: [helper] 必须是有限数字
-assertToInteger(1.5); // RangeError: [helper] 必须是整数
+assertToRangeNumber(101, 1, 100); // RangeError: [helper] value must be between min and max
+assertToRangeNumber(Number.NaN, 1, 100); // RangeError: [helper] must be a finite number
+assertToInteger(1.5); // RangeError: [helper] must be an integer
 ```
 
-`assertToRangeNumber` 的失败消息：非数字 / 非法 JSON 数字字符串 `value` → `[helper] …必须是数字`；非有限 `value` → `[helper] …必须是有限数字`；越界 → `[helper] …value 必须在 min 和 max 之间`；`min` / `max` 非法沿用 `assertRangeNumber` 的消息。`options` 支持 `from` / `message`（`assertTo*` 均与对应断言一致），`allowEmpty` 仅布尔 `false` 生效，`coerce` 仅布尔 `true` 生效。
+`assertToRangeNumber` 的失败消息：非数字 / 非法 JSON 数字字符串 `value` → `[helper] … must be a number`；非有限 `value` → `[helper] … must be a finite number`；越界 → `[helper] … value must be between min and max`；`min` / `max` 非法沿用 `assertRangeNumber` 的消息。`options` 支持 `from` / `message`（`assertTo*` 均与对应断言一致），`allowEmpty` 仅布尔 `false` 生效，`coerce` 仅布尔 `true` 生效。
 
 ### 选项 `{ from, message, allowEmpty, coerce }`
 
-- `from`：调用来源路径，例如 `"createUser.payload"`；非空时拼进消息 `[helper] createUser.payload: 必须是普通对象`。
+- `from`：调用来源路径，例如 `"createUser.payload"`；非空时拼进消息 `[helper] createUser.payload: must be a plain object`。
 - `message`：覆盖正文，前缀 `[helper]` 与 `from` 保留。
 - `allowEmpty`：默认 `true`；只有布尔 `false` 才拒绝空值。非布尔值（`null`、`0`、`""` 等）按 `true` 处理。
 - `coerce`（数值断言专用，`NumberAssertOptions`，`0.10.0` 新增）：默认 `false` 严格模式，仅布尔 `true` 生效；开启后允许把严格 JSON 数字字面量字符串转为数字，文法规则见下文「数值断言收紧与 `coerce`」。
@@ -96,9 +96,9 @@ assertToInteger(1.5); // RangeError: [helper] 必须是整数
 import { assertRecord, assertRecordArray } from "@vueboot/helper";
 
 assertRecord(payload, { from: "createUser.payload" });
-// TypeError: [helper] createUser.payload: 必须是普通对象
+// TypeError: [helper] createUser.payload: must be a plain object
 assertRecordArray(list, { from: "createUser.list", allowEmpty: false });
-// RangeError；元素非法时：[helper] createUser.list[1]: 必须是普通对象
+// RangeError；元素非法时：[helper] createUser.list[1]: must be a plain object
 ```
 
 类型收窄：

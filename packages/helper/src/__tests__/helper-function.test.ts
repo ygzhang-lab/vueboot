@@ -169,10 +169,10 @@ describe("throttle", () => {
       );
     }
     expect(() => debounce(null as unknown as () => void)).toThrow(
-      "[helper] debounce: fn 必须是函数",
+      "[helper] debounce: fn must be a function",
     );
     expect(() => throttle(null as unknown as () => void)).toThrow(
-      "[helper] throttle: fn 必须是函数",
+      "[helper] throttle: fn must be a function",
     );
   });
 

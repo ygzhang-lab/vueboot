@@ -86,15 +86,15 @@ export function randomString(
   chars = DEFAULT_RANDOM_CHARS,
 ): string {
   if (!Number.isInteger(length) || length < 1) {
-    throw new RangeError("[helper] randomString: length 必须是正整数");
+    throw new RangeError("[helper] randomString: length must be a positive integer");
   }
   if (typeof chars !== "string") {
-    throw new TypeError("[helper] randomString: chars 必须是字符串");
+    throw new TypeError("[helper] randomString: chars must be a string");
   }
   // 按 Unicode 码点切分，避免从代理对中间取到半个字符
   const charsArray = Array.from(chars);
   if (charsArray.length < 2) {
-    throw new RangeError("[helper] randomString: chars 至少需要 2 个字符");
+    throw new RangeError("[helper] randomString: chars must contain at least 2 characters");
   }
 
   const source = createRandomSource();
@@ -125,7 +125,7 @@ export function randomString(
  */
 export function randomInteger(length: number): number {
   if (!Number.isInteger(length) || length < 1 || length > 15) {
-    throw new RangeError("[helper] randomInteger: length 必须是 1 到 15 的整数");
+    throw new RangeError("[helper] randomInteger: length must be an integer between 1 and 15");
   }
 
   const source = createRandomSource();
@@ -153,15 +153,15 @@ export function randomInteger(length: number): number {
  */
 export function randomIntegerWith(min: number, max: number): number {
   if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) {
-    throw new RangeError("[helper] randomIntegerWith: min 与 max 必须是安全整数");
+    throw new RangeError("[helper] randomIntegerWith: min and max must be safe integers");
   }
   if (min > max) {
-    throw new RangeError("[helper] randomIntegerWith: min 不能大于 max");
+    throw new RangeError("[helper] randomIntegerWith: min must not be greater than max");
   }
 
   const size = max - min + 1;
   if (!Number.isSafeInteger(size) || size < 1) {
-    throw new RangeError("[helper] randomIntegerWith: 随机区间过大");
+    throw new RangeError("[helper] randomIntegerWith: random range is too large");
   }
   return min + createRandomSource().index(size);
 }
@@ -185,17 +185,17 @@ export function randomIntegerWith(min: number, max: number): number {
  */
 export function randomFloatWith(min: number, max: number, precision = 2): number {
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
-    throw new RangeError("[helper] randomFloatWith: min 与 max 必须是有限数字");
+    throw new RangeError("[helper] randomFloatWith: min and max must be finite numbers");
   }
   if (min > max) {
-    throw new RangeError("[helper] randomFloatWith: min 不能大于 max");
+    throw new RangeError("[helper] randomFloatWith: min must not be greater than max");
   }
   assertPrecision(precision);
 
   if (min === max) return min;
   const span = max - min;
   if (!Number.isFinite(span)) {
-    throw new RangeError("[helper] randomFloatWith: 随机区间过大");
+    throw new RangeError("[helper] randomFloatWith: random range is too large");
   }
 
   const value = min + createRandomSource().fraction() * span;

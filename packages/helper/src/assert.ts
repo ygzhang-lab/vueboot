@@ -157,13 +157,13 @@ function parseRangeBounds(
     (!minParsed.ok && minParsed.kind === "type") ||
     (!maxParsed.ok && maxParsed.kind === "type")
   ) {
-    throw new TypeError(context("min 和 max 必须是数字", options));
+    throw new TypeError(context("min and max must be numbers", options));
   }
   if (!minParsed.ok || !maxParsed.ok) {
-    throw new RangeError(context("min 和 max 必须是有效数字", options));
+    throw new RangeError(context("min and max must be finite numbers", options));
   }
   if (minParsed.value > maxParsed.value) {
-    throw new RangeError(context("min 不能大于 max", options));
+    throw new RangeError(context("min must not be greater than max", options));
   }
   return { min: minParsed.value, max: maxParsed.value };
 }
@@ -180,12 +180,12 @@ function parseIntegerInput(
   const parsed = parseNumberInput(value, isCoerce(options));
   if (!parsed.ok) {
     if (parsed.kind === "non-finite") {
-      throw new RangeError(context("必须是有限数字", options));
+      throw new RangeError(context("must be a finite number", options));
     }
-    throw new TypeError(context("必须是整数", options));
+    throw new TypeError(context("must be an integer", options));
   }
   if (!Number.isInteger(parsed.value)) {
-    throw new RangeError(context("必须是整数", options));
+    throw new RangeError(context("must be an integer", options));
   }
   return parsed.value;
 }
@@ -222,14 +222,14 @@ function parseScopeValues(
   options: AssertOptions | null | undefined,
 ): (number | string)[] {
   if (!isArraySafe(scope)) {
-    throw new TypeError(context("scope 必须是数组", options));
+    throw new TypeError(context("scope must be an array", options));
   }
   let length: number;
   try {
     length = scope.length;
   } catch {
     // length getter 抛错的数组代理：按非数组处理
-    throw new TypeError(context("scope 必须是数组", options));
+    throw new TypeError(context("scope must be an array", options));
   }
   const result: (number | string)[] = [];
   for (let i = 0; i < length; i += 1) {
@@ -238,14 +238,14 @@ function parseScopeValues(
       item = scope[i];
     } catch {
       // 元素读取抛错的数组代理：按非法 scope 元素处理
-      throw new TypeError(context("scope 元素必须是数字或字符串", options));
+      throw new TypeError(context("scope elements must be numbers or strings", options));
     }
     result.push(
       normalizeScopeValue(
         item,
         options,
-        "scope 元素必须是数字或字符串",
-        "scope 元素必须是有限数字",
+        "scope elements must be numbers or strings",
+        "scope elements must be finite numbers",
       ),
     );
   }
@@ -262,11 +262,11 @@ function assertScopeValue(
   const normalizedVal = normalizeScopeValue(
     val,
     options,
-    "必须是数字或字符串",
-    "必须是有限数字",
+    "must be a number or string",
+    "must be a finite number",
   );
   if (!normalizedScope.includes(normalizedVal)) {
-    throw new RangeError(context("value 必须在 scope 中", options));
+    throw new RangeError(context("value must be in scope", options));
   }
   return normalizedVal;
 }
@@ -278,7 +278,7 @@ function parsePrecisionInput(
 ): number {
   const parsed = parseNumberInput(precision, isCoerce(options));
   if (!parsed.ok && parsed.kind === "type") {
-    throw new TypeError(context("precision 必须是数字", options));
+    throw new TypeError(context("precision must be a number", options));
   }
   if (
     !parsed.ok ||
@@ -287,7 +287,7 @@ function parsePrecisionInput(
     parsed.value > 100
   ) {
     throw new RangeError(
-      context("precision 必须是 0 到 100 之间的整数", options),
+      context("precision must be an integer between 0 and 100", options),
     );
   }
   return parsed.value;
@@ -304,10 +304,10 @@ export function assertString(
   options: AllowEmptyOptions = {},
 ): asserts val is string {
   if (typeof val !== "string") {
-    throw new TypeError(context("必须是字符串", options));
+    throw new TypeError(context("must be a string", options));
   }
   if (!allowsEmpty(options) && val.length === 0) {
-    throw new RangeError(context("字符串不能为空", options));
+    throw new RangeError(context("string must not be empty", options));
   }
 }
 
@@ -315,7 +315,7 @@ export function assertString(
  * 断言值是有限 `number`（排除 `NaN` / `±Infinity`）。
  *
  * 默认严格模式：非 `number` 抛 `TypeError`，`NaN` / `±Infinity` 抛 `RangeError`
- * （消息 `必须是有限数字`）。`options.coerce: true` 时额外接受严格 JSON 数字
+ * （消息 `must be a finite number`）。`options.coerce: true` 时额外接受严格 JSON 数字
  * 字符串（如 `"18"`、`"3.14"`、`"-1e3"`）：只校验不修改原变量，需要转换后的
  * 数字请使用 `assertToNumber`；此时函数不把变量收窄为 `number`。
  *
@@ -340,14 +340,14 @@ export function assertNumber(
   val: unknown,
   options: NumberAssertOptions = {},
 ): void {
-  parseFiniteNumber(val, options, "必须是数字", "必须是有限数字");
+  parseFiniteNumber(val, options, "must be a number", "must be a finite number");
 }
 
 /**
  * 断言值是有限整数（`Number.isInteger` 为 `true`，自 `0.10.0` 新增）。
  *
- * 默认严格模式：非 `number` 抛 `TypeError`（`必须是整数`），`NaN` / `±Infinity`
- * 抛 `RangeError`（`必须是有限数字`），带小数的数字抛 `RangeError`（`必须是整数`）。
+ * 默认严格模式：非 `number` 抛 `TypeError`（`must be an integer`），`NaN` / `±Infinity`
+ * 抛 `RangeError`（`must be a finite number`），带小数的数字抛 `RangeError`（`must be an integer`）。
  * `options.coerce: true` 时接受严格 JSON 数字字符串并按其转换后的数值判断是否为整数
  * （`"42"`、`"1e2"`、`"3.0"` 通过，`"3.5"` 抛 `RangeError`，`"0x10"` 抛 `TypeError`）；
  * 此时不修改原变量，需要转换后的数字请使用 `assertToInteger`。
@@ -419,7 +419,7 @@ export function assertPrecision(
  * @param scope 允许值数组，元素必须是有限数字或字符串
  * @param options 断言选项（`from` / `message` / `coerce`）
  * @throws {TypeError} `val` 或 `scope` 元素不是数字 / 字符串，或 `scope` 不是数组（含数组代理读取抛错）
- * @throws {RangeError} 数值非有限，或 `val` 不在 `scope` 中（消息 `value 必须在 scope 中`）
+ * @throws {RangeError} 数值非有限，或 `val` 不在 `scope` 中（消息 `value must be in scope`）
  */
 export function assertScope(
   val: unknown,
@@ -440,10 +440,10 @@ export function assertArray(
   options: AllowEmptyOptions = {},
 ): asserts val is unknown[] {
   if (!isArraySafe(val)) {
-    throw new TypeError(context("必须是数组", options));
+    throw new TypeError(context("must be an array", options));
   }
   if (!allowsEmpty(options) && val.length === 0) {
-    throw new RangeError(context("数组不能为空", options));
+    throw new RangeError(context("array must not be empty", options));
   }
 }
 
@@ -458,7 +458,7 @@ export function assertRecord<T = Record<string, unknown>>(
   options: AllowEmptyOptions = {},
 ): asserts val is T {
   if (!isPlainObject(val)) {
-    throw new TypeError(context("必须是普通对象", options));
+    throw new TypeError(context("must be a plain object", options));
   }
   if (!allowsEmpty(options)) {
     let keyCount: number;
@@ -466,10 +466,10 @@ export function assertRecord<T = Record<string, unknown>>(
       keyCount = Object.keys(val).length;
     } catch {
       // ownKeys / getOwnPropertyDescriptor 抛错的 Proxy：按非普通对象处理
-      throw new TypeError(context("必须是普通对象", options));
+      throw new TypeError(context("must be a plain object", options));
     }
     if (keyCount === 0) {
-      throw new RangeError(context("对象不能为空", options));
+      throw new RangeError(context("object must not be empty", options));
     }
   }
 }
@@ -486,18 +486,18 @@ export function assertRecordArray<T = Record<string, unknown>>(
   options: AllowEmptyOptions = {},
 ): asserts val is T[] {
   if (!isArraySafe(val)) {
-    throw new TypeError(context("必须是数组", options));
+    throw new TypeError(context("must be an array", options));
   }
   let length: number;
   try {
     length = val.length;
   } catch {
     // length getter 抛错的数组代理：按非数组处理
-    throw new TypeError(context("必须是数组", options));
+    throw new TypeError(context("must be an array", options));
   }
   if (length === 0) {
     if (allowsEmpty(options)) return;
-    throw new RangeError(context("数组不能为空", options));
+    throw new RangeError(context("array must not be empty", options));
   }
   const rawFrom = readOption(options, "from");
   const from = typeof rawFrom === "string" ? rawFrom.trim() : "";
@@ -510,7 +510,7 @@ export function assertRecordArray<T = Record<string, unknown>>(
       item = val[i];
     } catch {
       // 元素读取抛错的数组代理：按元素非法处理，不向外抛原生错误
-      throw new TypeError(context("必须是普通对象", { from: elementFrom, message }));
+      throw new TypeError(context("must be a plain object", { from: elementFrom, message }));
     }
     assertRecord<T>(item, { from: elementFrom, message });
   }
@@ -530,7 +530,7 @@ export function assertRecordArray<T = Record<string, unknown>>(
  *
  * @example
  * assertToString("hello"); // "hello"
- * assertToString(1, { from: "name" }); // TypeError: [helper] name: 必须是字符串
+ * assertToString(1, { from: "name" }); // TypeError: [helper] name: must be a string
  */
 export function assertToString(
   val: unknown,
@@ -556,22 +556,22 @@ export function assertToString(
  * @example
  * assertToNumber(1); // 1
  * assertToNumber("18", { coerce: true }); // 18
- * assertToNumber("0x10", { coerce: true }); // TypeError: [helper] 必须是数字
- * assertToNumber(Number.NaN); // RangeError: [helper] 必须是有限数字
+ * assertToNumber("0x10", { coerce: true }); // TypeError: [helper] must be a number
+ * assertToNumber(Number.NaN); // RangeError: [helper] must be a finite number
  */
 export function assertToNumber(
   val: unknown,
   options: NumberAssertOptions = {},
 ): number {
-  return parseFiniteNumber(val, options, "必须是数字", "必须是有限数字");
+  return parseFiniteNumber(val, options, "must be a number", "must be a finite number");
 }
 
 /**
  * 断言值是有限整数并返回该整数（自 `0.10.0` 新增）。
  *
  * 校验规则与错误消息同 `assertInteger`：非数字 / 非法 JSON 数字字符串抛 `TypeError`
- * （`必须是整数`），非有限值抛 `RangeError`（`必须是有限数字`），非整数抛 `RangeError`
- * （`必须是整数`）。`coerce: true` 时接受严格 JSON 数字字符串并返回转换后的整数。
+ * （`must be an integer`），非有限值抛 `RangeError`（`must be a finite number`），非整数抛 `RangeError`
+ * （`must be an integer`）。`coerce: true` 时接受严格 JSON 数字字符串并返回转换后的整数。
  *
  * @param val 待断言的值
  * @param options 断言选项（`from` / `message` / `coerce`）
@@ -582,7 +582,7 @@ export function assertToNumber(
  * @example
  * assertToInteger(42); // 42
  * assertToInteger("42", { coerce: true }); // 42
- * assertToInteger(1.5); // RangeError: [helper] 必须是整数
+ * assertToInteger(1.5); // RangeError: [helper] must be an integer
  */
 export function assertToInteger(
   val: unknown,
@@ -609,7 +609,7 @@ export function assertToInteger(
  * @example
  * assertToRangeNumber(5, 1, 10); // 5
  * assertToRangeNumber("5", 1, 10, { coerce: true }); // 5
- * assertToRangeNumber(11, 1, 10); // RangeError: [helper] value 必须在 min 和 max 之间
+ * assertToRangeNumber(11, 1, 10); // RangeError: [helper] value must be between min and max
  */
 export function assertToRangeNumber(
   value: unknown,
@@ -621,11 +621,11 @@ export function assertToRangeNumber(
   const parsedValue = parseFiniteNumber(
     value,
     options,
-    "必须是数字",
-    "必须是有限数字",
+    "must be a number",
+    "must be a finite number",
   );
   if (!(parsedValue >= bounds.min && parsedValue <= bounds.max)) {
-    throw new RangeError(context("value 必须在 min 和 max 之间", options));
+    throw new RangeError(context("value must be between min and max", options));
   }
   return parsedValue;
 }
@@ -665,12 +665,12 @@ export function assertToPrecision(
  * @param options 断言选项（`from` / `message` / `coerce`）
  * @returns 通过断言的 value（严格模式为原值；`coerce: true` 时为归一化后的值）
  * @throws {TypeError} `val` 或 `scope` 元素不是数字 / 字符串，或 `scope` 不是数组（含数组代理读取抛错）
- * @throws {RangeError} 数值非有限，或 `val` 不在 `scope` 中（消息 `value 必须在 scope 中`）
+ * @throws {RangeError} 数值非有限，或 `val` 不在 `scope` 中（消息 `value must be in scope`）
  *
  * @example
  * assertToScope("a", ["a", "b"]); // "a"
  * assertToScope("18", [18], { coerce: true }); // 18
- * assertToScope("c", ["a", "b"]); // RangeError: [helper] value 必须在 scope 中
+ * assertToScope("c", ["a", "b"]); // RangeError: [helper] value must be in scope
  */
 export function assertToScope<T extends number | string>(
   val: T,
@@ -703,7 +703,7 @@ export function assertToScope(
  *
  * @example
  * assertToArray([1, 2]); // [1, 2]
- * assertToArray({}); // TypeError: [helper] 必须是数组
+ * assertToArray({}); // TypeError: [helper] must be an array
  */
 export function assertToArray(
   val: unknown,

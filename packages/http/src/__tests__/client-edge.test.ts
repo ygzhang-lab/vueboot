@@ -1003,7 +1003,7 @@ describe("开发期 origin 警告", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const text = String(warn.mock.calls[0]?.[0]);
     expect(text).toContain("[@vueboot/http]");
-    expect(text).toContain("无法解析出 origin");
+    expect(text).toContain("origin cannot be resolved");
     // 旧文案已废弃，这里断言其片段不再出现
     expect(text).not.toContain("请求基准 origin");
   });
@@ -1044,7 +1044,7 @@ describe("开发期 origin 警告", () => {
 
     expect(auth).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("跨域绝对 URL 未注入认证头");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("Cross-origin absolute URL did not receive auth headers");
   });
 
   it("NODE_ENV=production 时不输出任何开发期警告", async () => {
@@ -1776,7 +1776,7 @@ describe("createHttp 入参校验", () => {
       },
     });
     expect(invalid({ ...base, headers: hostileHeaders })).toThrow(
-      "headers 读取失败",
+      "failed to read headers",
     );
 
     const hostileStorage = new Proxy(

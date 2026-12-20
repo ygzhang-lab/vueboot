@@ -523,8 +523,8 @@ function warnIgnoredOptions(): void {
   const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
   if (meta.env?.DEV !== true) return;
   console.warn(
-    "[@vueboot/composables] setupEnvironment() 在首次 useEnvironment() 之后调用，" +
-      "配置已被忽略；请在应用入口最先调用 setupEnvironment(options)。",
+    "[@vueboot/composables] setupEnvironment() was called after the first useEnvironment(): " +
+      "options were ignored. Call setupEnvironment(options) first at the application entry.",
   );
 }
 
@@ -631,6 +631,6 @@ let state: EnvironmentState | undefined;
  */
 export function useEnvironment(): EnvironmentState {
   ensureEnvironment();
-  if (!state) throw new Error("useEnvironment 初始化失败：环境状态未创建");
+  if (!state) throw new Error("useEnvironment initialization failed: environment state was not created");
   return state;
 }

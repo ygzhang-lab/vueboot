@@ -131,8 +131,8 @@ MapperQuery(api).keys("id", ["data", "id"]).required().integer();
 ```
 
 - 所有候选失败时**终结调用**抛 `MapperError`，`api` 恒为 `undefined`，恰好一条 issue。
-- issue 的 `path` 是首个候选路径（如 `id`），未声明候选时为 `<query>`；候选列表只出现在 `message` 中，如 `字段缺失（尝试 id / data.id）` / `类型不符（尝试 id / data.id）`；未声明任何候选时 `message` 为 `字段缺失（未声明候选键）`。
-- 候选只有缺失或空白字符串时归类为「字段缺失」，存在非空白但不匹配的值时归类为「类型不符」；空白串是否算有效值仍由终结器决定（`string()` 默认接受空白串，除非 `emptyAsInvalid: true`）。
+- issue 的 `path` 是首个候选路径（如 `id`），未声明候选时为 `<query>`；候选列表只出现在 `message` 中，如 `field missing (tried id / data.id)` / `type mismatch (tried id / data.id)`；未声明任何候选时 `message` 为 `field missing (no candidate keys declared)`。
+- 候选只有缺失或空白字符串时归类为 `field missing`，存在非空白但不匹配的值时归类为 `type mismatch`；空白串是否算有效值仍由终结器决定（`string()` 默认接受空白串，除非 `emptyAsInvalid: true`）。
 - 终结器带默认值时依然抛错：`required` 优先，默认值不能掩盖必填。
 - `exists()` 是谓词，不受 `required` 影响。
 - 链式一次只取一个值，不做跨字段聚合；需要聚合全部错误时用 [3.2 声明式实体映射](#32-声明式实体映射mapperdefine)。
@@ -244,15 +244,15 @@ try {
 } catch (error) {
   if (error instanceof MapperError) {
     error.api; // "card/list"
-    error.issues; // [{ path: "notices[0].id", message: "字段缺失（尝试 notice_id / noticeId）" }]
+    error.issues; // [{ path: "notices[0].id", message: "field missing (tried notice_id / noticeId)" }]
   }
 }
 ```
 
 - 解析单次遍历，字段失败只记录 issue 不中断，最后一次性抛出 `MapperError`；`issues` 按字段表 `Object.keys()` 顺序（数组按元素顺序）。
-- issue 的 `path` 用点号连接字段，数组元素带下标：`notices[0].id`；`required` 失败文案带候选列表：`字段缺失（尝试 a / b）` / `类型不符（尝试 ...）`；数组元素的 `required` 失败只有 `字段缺失` / `类型不符`。
-- `source` 不是普通对象时只产生一条顶层 issue：`path = "<root>"`、`message = "不是普通对象"`；空字段表在对象源上返回 `{}`。
-- `MapperError.message` 形如 `[api:card/list] notices[0].id: 字段缺失（尝试 notice_id / noticeId）; ...`；`api` 非字符串按 `undefined` 处理，`api` 为空串时 `error.api === ""` 且不加前缀。
+- issue 的 `path` 用点号连接字段，数组元素带下标：`notices[0].id`；`required` 失败文案带候选列表：`field missing (tried a / b)` / `type mismatch (tried ...)`；数组元素的 `required` 失败只有 `field missing` / `type mismatch`。
+- `source` 不是普通对象时只产生一条顶层 issue：`path = "<root>"`、`message = "not a plain object"`；空字段表在对象源上返回 `{}`。
+- `MapperError.message` 形如 `[api:card/list] notices[0].id: field missing (tried notice_id / noticeId); ...`；`api` 非字符串按 `undefined` 处理，`api` 为空串时 `error.api === ""` 且不加前缀。
 - 本包不导出 `ApiMappingError`、`safeParse`、`parseList`，也不认识业务错误类型。批量列表守卫与业务错误包装属于应用层，写一个薄桥接即可：
 
 ```ts

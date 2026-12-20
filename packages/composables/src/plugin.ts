@@ -48,7 +48,7 @@ function warnInvalidApp(): void {
   const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
   if (meta.env?.DEV !== true) return;
   console.warn(
-    "[@vueboot/composables] ComposablesPlugin 安装失败：app 参数无效，已跳过安装。",
+    "[@vueboot/composables] ComposablesPlugin install failed: invalid app argument; installation skipped.",
   );
 }
 

@@ -299,8 +299,8 @@ interface NormalizedError {
 - `raw` 是脱敏副本：axios 错误只保留 `isAxiosError` / `name` / `message` / `code` / `status` / `response.{ status, statusText, data }`，不会带出 `config.headers` 里的 Authorization；`raw.response.data` 保留供业务读取。
 - 归一化是幂等的，重放产生的新请求再次经过也不会重复包装。
 - 属性读取抛错的 Proxy / 抛错 getter 错误按 `kind: "unknown"` 兜底，不会让原始异常穿透归一化通道。
-- 二进制错误体（`Blob` / `ArrayBuffer` / TypedArray）会尝试解析 JSON 文案：`Blob` 只在 type 为空、含 `json` 或以 `text/` 开头时按文本处理；解析失败回退 `请求失败（status）`。
-- `toErrorText(error)` 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"操作失败，请稍后重试"`。
+- 二进制错误体（`Blob` / `ArrayBuffer` / TypedArray）会尝试解析 JSON 文案：`Blob` 只在 type 为空、含 `json` 或以 `text/` 开头时按文本处理；解析失败回退 `Request failed (status)`。
+- `toErrorText(error)` 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"Request failed, please try again later"`。
 
 ```ts
 import { toErrorText, type NormalizedError } from "@vueboot/http";
@@ -319,7 +319,7 @@ try {
 
 ### 取消请求
 
-请求级 `signal` 直接透传给 axios；被 `AbortController` 取消的请求以 `NormalizedError`（`kind: "canceled"`，`message: "请求已取消"`）拒绝，不会触发刷新 / 重放：
+请求级 `signal` 直接透传给 axios；被 `AbortController` 取消的请求以 `NormalizedError`（`kind: "canceled"`，`message: "Request canceled"`）拒绝，不会触发刷新 / 重放：
 
 ```ts
 let controller: AbortController | undefined;

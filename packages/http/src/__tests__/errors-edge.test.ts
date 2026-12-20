@@ -61,7 +61,7 @@ describe("HTTP 错误文案提取", () => {
     ["message 非字符串", { message: 123 }],
   ])("%s 回退状态码文案", async (_name, body) => {
     const normalized = await normalize(httpError(config(), 418, body));
-    expect(normalized.message).toBe("请求失败（418）");
+    expect(normalized.message).toBe("Request failed (418)");
   });
 
   it("HTTP 401 信封中的业务码不会写入 code 字段", async () => {
@@ -88,7 +88,7 @@ describe("业务错误与未知错误", () => {
     expect(normalized).toMatchObject({
       kind: "business",
       code: "TOKEN_EXPIRED",
-      message: "业务处理失败",
+      message: "Business request failed",
     });
     expect(normalized.raw).toBe(error);
   });
@@ -102,10 +102,10 @@ describe("业务错误与未知错误", () => {
   });
 
   it("空 message 的 Error 与空字符串使用兜底文案", async () => {
-    expect((await normalize(new Error(""))).message).toBe("未知错误");
-    expect((await normalize("   ")).message).toBe("未知错误");
-    expect((await normalize(null)).message).toBe("未知错误");
-    expect((await normalize(undefined)).message).toBe("未知错误");
+    expect((await normalize(new Error(""))).message).toBe("Unknown error");
+    expect((await normalize("   ")).message).toBe("Unknown error");
+    expect((await normalize(null)).message).toBe("Unknown error");
+    expect((await normalize(undefined)).message).toBe("Unknown error");
   });
 
   it("属性读取抛错的 Proxy 错误归一化为 unknown 而不中断归一化", async () => {
@@ -121,7 +121,7 @@ describe("业务错误与未知错误", () => {
     const normalized = await normalize(hostile);
 
     expect(normalized.kind).toBe("unknown");
-    expect(normalized.message).toBe("未知错误");
+    expect(normalized.message).toBe("Unknown error");
     expect(normalized.raw).toBe(hostile);
   });
 
@@ -135,7 +135,7 @@ describe("业务错误与未知错误", () => {
     const normalized = await normalize(hostile);
 
     expect(normalized.kind).toBe("unknown");
-    expect(normalized.message).toBe("未知错误");
+    expect(normalized.message).toBe("Unknown error");
   });
 
   it("业务错误的 config 不可枚举", async () => {
@@ -191,7 +191,7 @@ describe("超时 / 取消 / 网络分类", () => {
     );
     expect(normalized).toMatchObject({
       kind: "canceled",
-      message: "请求已取消",
+      message: "Request canceled",
     });
   });
 
@@ -201,7 +201,7 @@ describe("超时 / 取消 / 网络分类", () => {
     );
     expect(normalized).toMatchObject({
       kind: "network",
-      message: "网络异常，请检查连接",
+      message: "Network error, please check your connection",
     });
     expect(normalized.status).toBeUndefined();
   });
@@ -231,7 +231,7 @@ describe("二进制错误体", () => {
   it("Blob 读取失败时回退状态码", async () => {
     const blob = new BrokenBlob(["x"], { type: "application/json" });
     const normalized = await normalize(httpError(config(), 500, blob));
-    expect(normalized.message).toBe("请求失败（500）");
+    expect(normalized.message).toBe("Request failed (500)");
   });
 
   it("TypedArray 形式的 JSON 错误体可解析", async () => {
@@ -248,14 +248,14 @@ describe("二进制错误体", () => {
     structuredClone(buffer, { transfer: [buffer] });
 
     const normalized = await normalize(httpError(config(), 500, buffer));
-    expect(normalized.message).toBe("请求失败（500）");
+    expect(normalized.message).toBe("Request failed (500)");
   });
 
   it("空二进制内容回退状态码", async () => {
     const normalized = await normalize(
       httpError(config(), 400, new ArrayBuffer(0)),
     );
-    expect(normalized.message).toBe("请求失败（400）");
+    expect(normalized.message).toBe("Request failed (400)");
   });
 
   it("TextDecoder 解码抛错时保持原始错误体并回退状态码", async () => {
@@ -270,19 +270,19 @@ describe("二进制错误体", () => {
     const normalized = await normalize(
       httpError(config(), 500, new ArrayBuffer(8)),
     );
-    expect(normalized.message).toBe("请求失败（500）");
+    expect(normalized.message).toBe("Request failed (500)");
   });
 });
 
 describe("toErrorText 边界", () => {
   it.each([
     [{ kind: "http", message: "无权限", raw: null }, "无权限"],
-    [{ message: "   " }, "操作失败，请稍后重试"],
-    [{ message: "" }, "操作失败，请稍后重试"],
-    [new Error(""), "操作失败，请稍后重试"],
-    [{}, "操作失败，请稍后重试"],
-    [undefined, "操作失败，请稍后重试"],
-    [42, "操作失败，请稍后重试"],
+    [{ message: "   " }, "Request failed, please try again later"],
+    [{ message: "" }, "Request failed, please try again later"],
+    [new Error(""), "Request failed, please try again later"],
+    [{}, "Request failed, please try again later"],
+    [undefined, "Request failed, please try again later"],
+    [42, "Request failed, please try again later"],
   ])("%# → %s", (error, expected) => {
     expect(toErrorText(error)).toBe(expected);
   });

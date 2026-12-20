@@ -116,7 +116,7 @@ describe("Session 状态与事件", () => {
     session.on("invalid", invalid);
 
     await expect(session.refresh("unauthorized")).rejects.toThrow(
-      "登录凭证已过期",
+      "Refresh token has expired",
     );
 
     expect(refresh).not.toHaveBeenCalled();
@@ -512,7 +512,7 @@ describe("Session 刷新编排", () => {
     session.on("invalid", invalid);
 
     await expect(session.refresh("unauthorized")).rejects.toThrow(
-      "登录状态已失效",
+      "Session is no longer valid",
     );
 
     expect(invalid).toHaveBeenCalledTimes(1);
@@ -546,7 +546,7 @@ describe("Session 刷新编排", () => {
 
     await expect(session.refresh("unauthorized")).rejects.toThrow("refresh failed");
     await expect(session.refresh("unauthorized")).rejects.toThrow(
-      "登录已过期",
+      "Session expired",
     );
 
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -579,7 +579,7 @@ describe("Session 刷新编排", () => {
     });
     session.login({ accessToken: "a", refreshToken: "r", expiresIn: 3_600 });
 
-    await expect(session.refresh("proactive")).rejects.toThrow("刷新登录状态超时");
+    await expect(session.refresh("proactive")).rejects.toThrow("Refresh timed out");
     expect(seen[0]?.aborted).toBe(true);
   });
 });

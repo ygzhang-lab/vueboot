@@ -89,7 +89,7 @@ function toFailureContext(
     message:
       error instanceof Error && error.message
         ? error.message
-        : "请求失败",
+        : "Request failed",
     data: business ? error.raw : axiosError.response?.data,
     config,
   };
@@ -120,7 +120,7 @@ export function createJwtRequestInterceptor(
       // 只在实际会携带凭据时提示：匿名 / 公开请求被跳过是预期行为
       if (!isAbsoluteRequestUrl(config.baseURL) && session.getAccessToken()) {
         warnDev(
-          "跨域绝对 URL 未注入认证头：baseURL 不是绝对地址，基准 origin 只能来自 location。请为 instance 设置绝对 baseURL，或确认目标可信后开启 allowCrossOriginAuth。",
+          "Cross-origin absolute URL did not receive auth headers: baseURL is not absolute, so the reference origin can only come from location. Set an absolute baseURL on the instance, or enable allowCrossOriginAuth once the target is trusted.",
         );
       }
       return config;

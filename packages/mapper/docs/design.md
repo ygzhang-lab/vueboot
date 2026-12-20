@@ -54,9 +54,9 @@
 
 声明式 `parse()` 单次遍历字段表，每个 `required` 字段失败只记录 issue 不中断，最后一次性抛 `MapperError`；`issues` 带完整路径（点号 + 数组下标如 `notices[0].id`）。链式 `required()` 一次只取一个值，失败立即抛只含一条 issue 的 `MapperError`。
 
-本包只回答**「结构与类型对不对」**：字段表、候选路径、`required` / `optional` / `default`、`emptyAsInvalid`、`MapperError.issues`。**「这个接口怎么报错 / 怎么展示」** 属于应用层：`ApiMappingError`、业务级文案定制、源字段标注、HTTP 状态、顶层列表守卫与 `parseEntity` / `parseList` 桥接都不在本包内，也不应下沉进来。`MapperError` 已提供 `api` 前缀能力与内置的固定中文失败原因（`字段缺失` / `类型不符` / `不是普通对象` 等，供结构排错，不做业务文案定制），业务包装不要反向依赖本包之外的业务错误类型。
+本包只回答**「结构与类型对不对」**：字段表、候选路径、`required` / `optional` / `default`、`emptyAsInvalid`、`MapperError.issues`。**「这个接口怎么报错 / 怎么展示」** 属于应用层：`ApiMappingError`、业务级文案定制、源字段标注、HTTP 状态、顶层列表守卫与 `parseEntity` / `parseList` 桥接都不在本包内，也不应下沉进来。`MapperError` 已提供 `api` 前缀能力与内置的固定英文失败原因（`field missing` / `type mismatch` / `not a plain object` 等，供结构排错，不做业务文案定制），业务包装不要反向依赖本包之外的业务错误类型。
 
-`MapperError` 只做**结构化归一**（脏 `api` / `issues` 归一为 `undefined` / `[]` / 合法条目），不做业务错误类型映射，也不做敏感信息脱敏：本包自动产生的 issue 仅含字段路径与固定中文原因，不包含原始字段值；调用方自行构造时传入的 `api` / `issues` 会原样进入 `message`。
+`MapperError` 只做**结构化归一**（脏 `api` / `issues` 归一为 `undefined` / `[]` / 合法条目），不做业务错误类型映射，也不做敏感信息脱敏：本包自动产生的 issue 仅含字段路径与固定英文原因，不包含原始字段值；调用方自行构造时传入的 `api` / `issues` 会原样进入 `message`。
 
 本包**无事件、无拦截器、无存储、无生命周期清理**：纯函数、无全局状态 / 单例，不需要 `dispose` 或清理，也不访问 DOM / `window` / 浏览器存储。
 

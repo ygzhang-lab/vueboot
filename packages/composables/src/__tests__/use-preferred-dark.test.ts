@@ -20,7 +20,7 @@ describe("usePreferredDark 系统暗色偏好", () => {
     const scope = effectScope();
     try {
       const dark = scope.run(() => usePreferredDark());
-      if (!dark) throw new Error("usePreferredDark 未返回值");
+      if (!dark) throw new Error("usePreferredDark did not return a value");
 
       expect(isRef(dark)).toBe(true);
       expect(dark.value).toBe(false);
@@ -33,7 +33,7 @@ describe("usePreferredDark 系统暗色偏好", () => {
     const scope = effectScope();
     try {
       const dark = scope.run(() => usePreferredDark());
-      if (!dark) throw new Error("usePreferredDark 未返回值");
+      if (!dark) throw new Error("usePreferredDark did not return a value");
 
       dom.fireMediaQuery(true);
       await nextTick();
@@ -53,7 +53,7 @@ describe("usePreferredDark 系统暗色偏好", () => {
       // 每个实例各自持有一个 MediaQueryList，只派发最后一个会漏掉前一个
       const first = scope.run(() => usePreferredDark());
       const second = scope.run(() => usePreferredDark());
-      if (!first || !second) throw new Error("usePreferredDark 未返回值");
+      if (!first || !second) throw new Error("usePreferredDark did not return a value");
 
       expect(first.value).toBe(false);
       expect(second.value).toBe(false);
@@ -77,7 +77,7 @@ describe("usePreferredDark 系统暗色偏好", () => {
       const query = scope.run(() =>
         useMediaQuery("(prefers-color-scheme: dark)"),
       );
-      if (!query) throw new Error("useMediaQuery 未返回值");
+      if (!query) throw new Error("useMediaQuery did not return a value");
 
       expect(query.value).toBe(false);
     } finally {

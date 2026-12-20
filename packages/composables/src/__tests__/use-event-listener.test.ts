@@ -76,7 +76,7 @@ describe("useEventListener 事件监听", () => {
   it("target.addEventListener 抛错时降级为 noop，不向外抛", () => {
     const target = {
       addEventListener: () => {
-        throw new Error("受限 WebView");
+        throw new Error("restricted WebView");
       },
       removeEventListener: () => undefined,
     } as unknown as EventTarget;

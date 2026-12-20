@@ -505,7 +505,10 @@ describe("Proxy / 抛错 getter 形状异常加固", () => {
     const err = mapperErrorOf(() =>
       Mapper.define({ a: Mapper.string() }).parse(source),
     );
-    expect(err.issues[0]).toEqual({ path: "<root>", message: "不是普通对象" });
+    expect(err.issues[0]).toEqual({
+      path: "<root>",
+      message: "not a plain object",
+    });
   });
 
   it("源对象属性 getter 抛错时声明式按缺失处理", () => {
@@ -519,7 +522,7 @@ describe("Proxy / 抛错 getter 形状异常加固", () => {
     const requiredShape = Mapper.define({ id: Mapper.integer().required() });
     expect(
       mapperErrorOf(() => requiredShape.parse(source)).issues[0]?.message,
-    ).toContain("字段缺失");
+    ).toContain("field missing");
   });
 
   it("revoked Proxy 作为 options 时按未传选项处理，不抛原生异常", () => {

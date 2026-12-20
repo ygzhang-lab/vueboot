@@ -55,7 +55,7 @@ describe("setupHttp 装配校验", () => {
     ];
     for (const value of invalid) {
       expect(() => setupHttp(value as AxiosInstance)).toThrow(TypeError);
-      expect(() => setupHttp(value as AxiosInstance)).toThrow(/axios 实例/);
+      expect(() => setupHttp(value as AxiosInstance)).toThrow(/valid axios instance/);
     }
 
     // 默认实例仍可正常使用
@@ -368,7 +368,7 @@ describe("useSyncHttp 请求转发", () => {
     // 装配校验后方法被删除：调用必须走 rejected Promise 而不是同步抛错
     delete methods.get;
 
-    await expect(sync.get("/x")).rejects.toThrow(/缺少方法 get/);
+    await expect(sync.get("/x")).rejects.toThrow(/missing method get/);
     expect(sync.pendingCount).toBe(0);
   });
 

@@ -62,26 +62,26 @@ parseNumberInput(value, coerce):
 3. 其余 → { ok:false, kind:"type" }
 parseFiniteNumber / parseRangeBounds / parsePrecisionInput 按各断言文案抛 TypeError / RangeError
 parseIntegerInput(value, options):
-1. parseNumberInput；non-finite → RangeError("必须是有限数字")；type → TypeError("必须是整数")
-2. !Number.isInteger(value) → RangeError("必须是整数")（按 Number.isInteger，不要求安全整数范围）
+1. parseNumberInput；non-finite → RangeError("must be a finite number")；type → TypeError("must be an integer")
+2. !Number.isInteger(value) → RangeError("must be an integer")（按 Number.isInteger，不要求安全整数范围）
 assertScopeValue(val, scope, options):
-1. parseScopeValues(scope)：isArraySafe 为 false 或 length 读取抛错 → TypeError("scope 必须是数组")
-   逐项读取（元素读取抛错 → TypeError("scope 元素必须是数字或字符串")）
-   normalizeScopeValue：字符串在 coerce 且匹配 JSON 数字文法时转有限数字（溢出 → RangeError("scope 元素必须是有限数字")）；
-   数值必须有限（否则 RangeError("scope 元素必须是有限数字")）；其它类型 → TypeError("scope 元素必须是数字或字符串")
-2. normalizeScopeValue(val)：同一规则，错误文案为 "必须是数字或字符串" / "必须是有限数字"
-3. includes(normalizedVal) 为 false → RangeError("value 必须在 scope 中")
+1. parseScopeValues(scope)：isArraySafe 为 false 或 length 读取抛错 → TypeError("scope must be an array")
+   逐项读取（元素读取抛错 → TypeError("scope elements must be numbers or strings")）
+   normalizeScopeValue：字符串在 coerce 且匹配 JSON 数字文法时转有限数字（溢出 → RangeError("scope elements must be finite numbers")）；
+   数值必须有限（否则 RangeError("scope elements must be finite numbers")）；其它类型 → TypeError("scope elements must be numbers or strings")
+2. normalizeScopeValue(val)：同一规则，错误文案为 "must be a number or string" / "must be a finite number"
+3. includes(normalizedVal) 为 false → RangeError("value must be in scope")
    （scope 全量校验先于 val，因此 scope 非法时优先抛 scope 错误）
 assertRecord(val, { allowEmpty:false }):
 1. isPlainObject(val) 为 false → TypeError
-2. Object.keys(val)（try/catch；抛错 → TypeError "必须是普通对象"）
+2. Object.keys(val)（try/catch；抛错 → TypeError "must be a plain object"）
 3. 键数 === 0 → RangeError
 assertRecordArray(val, options):
-1. isArraySafe(val) 为 false → TypeError "必须是数组"
-2. val.length（try/catch；抛错 → TypeError "必须是数组"）
+1. isArraySafe(val) 为 false → TypeError "must be an array"
+2. val.length（try/catch；抛错 → TypeError "must be an array"）
 3. 空数组 → allowEmpty 决定返回或 RangeError
 4. 读取并 trim from；读取 message（非字符串按 undefined，交给 context 处理）
-5. 逐元素读取 val[i]（try/catch；抛错 → TypeError "必须是普通对象"）→ assertRecord(element, { from: from ? `${from}[${i}]` : "", message })
+5. 逐元素读取 val[i]（try/catch；抛错 → TypeError "must be a plain object"）→ assertRecord(element, { from: from ? `${from}[${i}]` : "", message })
 ```
 
 - `assertRecordArray` 的 `allowEmpty` 只约束数组本身，不得把 options 原样下传到元素断言；传 `from` 时元素错误消息用 `from[index]` 定位，`message` 同时作用于数组级与元素级错误。
@@ -145,16 +145,16 @@ adjustLightness / adjustSaturation:
 - **纯函数例外**：`debounce` / `throttle` 返回的闭包内部持有计时器状态，随机函数的同一输入不保证同一输出；这是有意设计。模块本身仍无求值副作用，不新增其它有状态 / 非确定性函数。
 - **错误**：断言类型不符抛 `TypeError`，长度 / 范围 / 精度 / 非有限数值不符抛 `RangeError`；`assertRangeNumber` 的 `min` / `max` 非数字、`assertPrecision` 的 `precision` 非数字抛 `TypeError`；`allowEmpty: false` 时空字符串 / 空数组 / 空对象抛 `RangeError`；`NaN` 与 `min > max` 使用不同消息；消息前缀固定 `[helper]`，不定义业务错误类型、不做本地化。`allowEmpty` 只有布尔 `false` 才拒绝空值；`coerce` 只有布尔 `true` 才启用。
 - **数值断言收紧与 `coerce`（`0.10.0`）**：
-  - `assertNumber` / `assertToNumber` 只接受有限 `number`：非数字抛 `TypeError`（`必须是数字`），`NaN` / `±Infinity` 抛 `RangeError`（`必须是有限数字`）；不得再把 `NaN` / `±Infinity` 视为通过。
-  - `assertInteger` / `assertToInteger`：有限且满足 `Number.isInteger`（不要求安全整数范围，`1e20` 按 JS 语义通过）；非数字 / 非法 JSON 数字字符串抛 `TypeError`（`必须是整数`），`NaN` / `±Infinity` / 溢出字符串抛 `RangeError`（`必须是有限数字`），有限非整数抛 `RangeError`（`必须是整数`）；`coerce: true` 时按转换后数值判断（`"3.0"` 通过、`"3.5"` 抛 `RangeError`）。
-  - `assertRangeNumber` / `assertToRangeNumber` 的区间边界必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，沿用消息 `min 和 max 必须是有效数字`）；`assertPrecision` 的非有限值归入 `RangeError`（`precision 必须是 0 到 100 之间的整数`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
+  - `assertNumber` / `assertToNumber` 只接受有限 `number`：非数字抛 `TypeError`（`must be a number`），`NaN` / `±Infinity` 抛 `RangeError`（`must be a finite number`）；不得再把 `NaN` / `±Infinity` 视为通过。
+  - `assertInteger` / `assertToInteger`：有限且满足 `Number.isInteger`（不要求安全整数范围，`1e20` 按 JS 语义通过）；非数字 / 非法 JSON 数字字符串抛 `TypeError`（`must be an integer`），`NaN` / `±Infinity` / 溢出字符串抛 `RangeError`（`must be a finite number`），有限非整数抛 `RangeError`（`must be an integer`）；`coerce: true` 时按转换后数值判断（`"3.0"` 通过、`"3.5"` 抛 `RangeError`）。
+  - `assertRangeNumber` / `assertToRangeNumber` 的区间边界必须是有限数字（`NaN` / `±Infinity` 抛 `RangeError`，沿用消息 `min and max must be finite numbers`）；`assertPrecision` 的非有限值归入 `RangeError`（`precision must be an integer between 0 and 100`）。`rangeClamp` / `inRange` 复用 `assertRangeNumber`，因此非有限边界同样抛 `RangeError`。
   - `NumberAssertOptions.coerce` 默认 `false`（严格模式，字符串抛 `TypeError`）；仅布尔 `true` 生效；只接受严格 JSON 数字文法 `^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`（无前后空白、无前导零、不接受 `+1` / `.5` / `5.` / `0x` / `1_000` / `Infinity` / `NaN` / 空串）；字符串非法抛 `TypeError`；转换结果必须有限，`"1e999"` 归入非有限 `RangeError`。
   - `assertRangeNumber` / `assertToRangeNumber` 的 `min` / `max` 类型放宽为 `number | string`，`assertPrecision` / `assertToPrecision` 的 `precision` 放宽为 `number | string`；开启 `coerce` 时校验使用转换后的数值比较大小。
   - `assertNumber` / `assertInteger` 重载：默认严格模式 `asserts val is number`；明确传 `{ coerce: true }` 时返回 `void` 不收窄变量类型（运行时未修改原字符串变量）；其他 `NumberAssertOptions` 变量走 `void` 重载。需要转换后的数字必须使用 `assertToNumber` / `assertToInteger` / `assertToRangeNumber` / `assertToPrecision`。
 - **断言签名**：统一为 `(val, options?: AssertOptions)`（字符串 / 数组 / 对象断言使用 `AllowEmptyOptions`；数值断言使用 `NumberAssertOptions`；`assertRangeNumber` 为 `(min, max, options?)`；`assertPrecision` 为 `(precision, options?)`），不得退回多位置参数；`options` 非对象或 `from` / `message` 不是字符串时忽略该字段，`allowEmpty` 非布尔值按 `true` 处理，`coerce` 非布尔值按 `false` 处理，不得抛原生错误。
 - **断言类型收窄**：`assertString` / `assertNumber`（严格模式）/ `assertInteger`（严格模式）/ `assertScope` / `assertArray` / `assertRecord` / `assertRecordArray` 返回 `asserts val is T`，不得退化为 `void`；`assertScope` 收窄为 `number | string`（`coerce` 只影响内部比较与 `assertToScope` 返回值，不改变原变量类型，收窄仍安全）；泛型 `T` 只影响类型层，运行时只校验文档描述的结构，不得声称校验了 `T` 的字段。
-- **成员范围断言 `assertScope` / `assertToScope`（`0.10.0` 新增）**：`val` 与 `scope` 成员只接受有限数字或字符串；严格模式按原始类型与值比较（`1` 不匹配 `"1"`），`coerce: true` 时有限 JSON 数字字符串归一化为数字再比较，非 JSON 字符串保持字符串，溢出字符串抛 `RangeError`；`scope` 全量校验先于 `val`；`assertToScope` 严格模式返回原值（泛型 `T`），`coerce: true` 时返回归一化值；不在 `scope` 中抛 `RangeError("[helper] value 必须在 scope 中")`。不得把 `scope` 改成 `Set`/对象或跳过元素校验。
-- **断言返回包装（`0.10.0` 新增）**：`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 必须内部复用对应断言的校验逻辑（内部辅助函数或源断言，不得另写一套规则），失败时错误类型、消息与选项处理与源断言完全一致；非数值包装返回原值 / 原引用且不做类型转换，数值包装在严格模式返回原有限数字、在 `coerce: true` 且入参为 JSON 数字字符串时返回转换后的 `number`（`assertToScope` 按上述成员归一化规则返回）。`assertToRangeNumber(value, min, max, options?)` 语义为校验有限数字值在闭区间内并返回：先校验区间边界（有限数字、`min <= max`，`coerce` 时转换字符串），再校验 `value` 为有限数字（`coerce` 时转换），最后校验 `min <= value <= max`；非有限 `value` 抛 `RangeError("[helper] 必须是有限数字")`，越界抛 `RangeError("[helper] value 必须在 min 和 max 之间")`（带 `from` / `message` 按统一规则拼接 / 覆盖）。
+- **成员范围断言 `assertScope` / `assertToScope`（`0.10.0` 新增）**：`val` 与 `scope` 成员只接受有限数字或字符串；严格模式按原始类型与值比较（`1` 不匹配 `"1"`），`coerce: true` 时有限 JSON 数字字符串归一化为数字再比较，非 JSON 字符串保持字符串，溢出字符串抛 `RangeError`；`scope` 全量校验先于 `val`；`assertToScope` 严格模式返回原值（泛型 `T`），`coerce: true` 时返回归一化值；不在 `scope` 中抛 `RangeError("[helper] value must be in scope")`。不得把 `scope` 改成 `Set`/对象或跳过元素校验。
+- **断言返回包装（`0.10.0` 新增）**：`assertToString` / `assertToNumber` / `assertToInteger` / `assertToScope` / `assertToRangeNumber` / `assertToPrecision` / `assertToArray` / `assertToRecord` / `assertToRecordArray` 必须内部复用对应断言的校验逻辑（内部辅助函数或源断言，不得另写一套规则），失败时错误类型、消息与选项处理与源断言完全一致；非数值包装返回原值 / 原引用且不做类型转换，数值包装在严格模式返回原有限数字、在 `coerce: true` 且入参为 JSON 数字字符串时返回转换后的 `number`（`assertToScope` 按上述成员归一化规则返回）。`assertToRangeNumber(value, min, max, options?)` 语义为校验有限数字值在闭区间内并返回：先校验区间边界（有限数字、`min <= max`，`coerce` 时转换字符串），再校验 `value` 为有限数字（`coerce` 时转换），最后校验 `min <= value <= max`；非有限 `value` 抛 `RangeError("[helper] must be a finite number")`，越界抛 `RangeError("[helper] value must be between min and max")`（带 `from` / `message` 按统一规则拼接 / 覆盖）。
 - **`assertRecordArray` 的 `allowEmpty` 只约束数组本身**：不得把 options 原样下传到元素断言；传 `from` 时元素错误消息用 `from[index]` 定位，`message` 同时作用于数组级与元素级错误。
 - **`isEmpty` 的空值定义**：`null` / `undefined`、空字符串（长度 0，不 trim）、空数组、空 `Map` / `Set`（含跨 realm，按标签识别）、普通对象（复用 `isPlainObject`，含跨 realm 与 `Object.create(null)`）无自有可枚举字符串键为空；空白字符串、`0`、`NaN`、`false`、`Date`、函数、class 实例、`arguments`、非普通对象都不为空。不得为了「顺手」加上 trim 或真假值判断。
 - **`isNumeric`**：只接受有限 `number` 与十进制数字字符串（先 trim，可带符号、小数、科学计数法）；`0x` / `0b` / `0o` 前缀、布尔、数组、`null`、`BigInt` 一律 `false`。十六进制请用 `isHex` / `parseInteger`。

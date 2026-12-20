@@ -235,7 +235,7 @@ describe("required 候选中的空白字符串", () => {
 
     const message =
       mapperErrorOf(() => shape.parse({ a: "   " })).issues[0]?.message ?? "";
-    expect(message).toContain("字段缺失");
+    expect(message).toContain("field missing");
     expect(message).toContain("a / b");
   });
 });
@@ -250,8 +250,8 @@ describe("array 元素字段的 required / optional / default", () => {
       shape.parse({ list: [null, "x"] }),
     ).issues;
     expect(issues.map((issue) => issue.path)).toEqual(["list[0]", "list[1]"]);
-    expect(issues[0]?.message).toContain("字段缺失");
-    expect(issues[1]?.message).toContain("类型不符");
+    expect(issues[0]?.message).toContain("field missing");
+    expect(issues[1]?.message).toContain("type mismatch");
   });
 
   it("required 元素为空白字符串时归类为字段缺失", () => {
@@ -261,7 +261,7 @@ describe("array 元素字段的 required / optional / default", () => {
 
     expect(
       mapperErrorOf(() => shape.parse({ list: ["   "] })).issues[0]?.message,
-    ).toContain("字段缺失");
+    ).toContain("field missing");
   });
 
   it("optional 元素缺失为 undefined，不影响其他元素", () => {

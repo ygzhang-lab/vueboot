@@ -108,7 +108,7 @@ describe("默认信封解码", () => {
       unwrap(response({ code: 5000, message: "   " })),
     )) as Error;
 
-    expect(error.message).toBe("业务处理失败");
+    expect(error.message).toBe("Business request failed");
   });
 
   it("data 为 null 时保留 null，缺省时为 undefined", async () => {

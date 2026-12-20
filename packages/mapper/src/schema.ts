@@ -58,7 +58,7 @@ export class Schema<S extends FieldMap> {
    * @throws {TypeError} `fields` 不是普通对象，或含非字段描述符的条目
    */
   constructor(fields: S) {
-    assertFieldMap(fields, "字段表");
+    assertFieldMap(fields, "fields");
     this.fields = fields;
   }
 
@@ -99,14 +99,14 @@ function assertFieldMap(
   name: string,
 ): asserts value is FieldMap {
   if (!isPlainRecord(value)) {
-    throw new TypeError(`[mapper] ${name} 必须是普通对象字段表`);
+    throw new TypeError(`[mapper] ${name} must be a plain object field map`);
   }
   let keys: string[];
   try {
     keys = Object.keys(value);
   } catch {
     // Proxy 的 ownKeys / getOwnPropertyDescriptor trap 抛错按非法字段表处理
-    throw new TypeError(`[mapper] ${name} 必须是普通对象字段表`);
+    throw new TypeError(`[mapper] ${name} must be a plain object field map`);
   }
   for (const key of keys) {
     let field: unknown;
@@ -118,7 +118,7 @@ function assertFieldMap(
     }
     if (!isField(field)) {
       throw new TypeError(
-        `[mapper] ${name} 的字段 "${key}" 必须由 Mapper 字段构造器创建`,
+        `[mapper] field "${key}" of ${name} must be created by a Mapper field builder`,
       );
     }
   }
@@ -152,7 +152,7 @@ function parseDirect<T>(
       (typeof raw === "string" && raw.trim() === "");
     ctx.issues.push({
       path: ctx.path,
-      message: missing ? "字段缺失" : "类型不符",
+      message: missing ? "field missing" : "type mismatch",
     });
     return undefined;
   }
@@ -179,7 +179,7 @@ function resolveField<T>(
     const raw = resolvePath(source, path);
     if (raw === undefined || raw === null) continue;
     // 空白字符串仍是合法值（是否判定为空由字段的 emptyAsInvalid 决定），
-    // 这里只用于把 required 的错误归类成「字段缺失」而不是「类型不符」
+    // 这里只用于把 required 的错误归类成 "field missing" 而不是 "type mismatch"
     if (!(typeof raw === "string" && raw.trim() === "")) sawValue = true;
     const ctx: ParseContext = { path: displayPath, issues };
     const parsed = core.parse(raw, ctx);
@@ -192,7 +192,7 @@ function resolveField<T>(
   if (config.mode === "required") {
     issues.push({
       path: displayPath,
-      message: `${sawValue ? "类型不符" : "字段缺失"}（尝试 ${describePaths(paths)}）`,
+      message: `${sawValue ? "type mismatch" : "field missing"} (tried ${describePaths(paths)})`,
     });
     return undefined;
   }
@@ -209,7 +209,7 @@ function parseShape<S extends FieldMap>(
   if (!isPlainRecord(source)) {
     issues.push({
       path: parentPath || "<root>",
-      message: "不是普通对象",
+      message: "not a plain object",
     });
     return {} as ShapeOutput<S>;
   }
@@ -242,7 +242,7 @@ export function arrayCore(
   item?: Field<unknown> | null,
 ): FieldCore<unknown[]> {
   if (item !== undefined && item !== null && !isField(item)) {
-    throw new TypeError("[mapper] array() 的元素必须是 Mapper 字段");
+    throw new TypeError("[mapper] array() item must be a Mapper field");
   }
   return {
     parse(raw, ctx) {

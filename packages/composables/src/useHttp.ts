@@ -253,7 +253,7 @@ export function setupHttp(instance: AxiosInstance | null): void {
   }
   if (!isAxiosInstanceLike(instance)) {
     throw new TypeError(
-      "[@vueboot/composables] setupHttp：instance 必须是包含 request/get/post 等请求方法的 axios 实例",
+      "[@vueboot/composables] setupHttp: instance must be a valid axios instance with request/get/post methods",
     );
   }
   defaultInstance = instance;
@@ -314,7 +314,7 @@ function sanitizeOptions(
   if (raw.instance !== undefined && raw.instance !== null) {
     if (!isAxiosInstanceLike(raw.instance)) {
       throw new TypeError(
-        "[@vueboot/composables] useHttp：options.instance 不是合法的 axios 实例",
+        "[@vueboot/composables] useHttp: options.instance is not a valid axios instance",
       );
     }
     instance = raw.instance;
@@ -322,7 +322,7 @@ function sanitizeOptions(
     instance = defaultInstance;
     if (!instance) {
       throw new TypeError(
-        "[@vueboot/composables] useHttp：没有可用的 axios 实例，请先调用 setupHttp(instance) 或传入 options.instance",
+        "[@vueboot/composables] useHttp: no available axios instance; call setupHttp(instance) first or pass options.instance",
       );
     }
   }
@@ -632,7 +632,7 @@ function dispatch<T>(
     const fn = (runtime.instance as unknown as Record<string, unknown>)[method];
     if (typeof fn !== "function") {
       throw new TypeError(
-        `[@vueboot/composables] axios 实例缺少方法 ${method}`,
+        `[@vueboot/composables] axios instance is missing method ${method}`,
       );
     }
     const args = buildInvokeArgs(method, url, data, hasData, config);

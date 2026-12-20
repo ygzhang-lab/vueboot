@@ -158,17 +158,17 @@ export function normalizeKeys(
   candidates: readonly KeysInput[],
 ): PathSegments[] {
   if (!isArrayValue(candidates) || candidates.length === 0) {
-    throw new Error("keys() 至少需要一个候选键或路径");
+    throw new Error("keys() requires at least one candidate key or path");
   }
   return candidates.map((candidate) => {
     if (typeof candidate === "string") return [candidate];
     if (!isArrayValue(candidate)) {
       throw new TypeError(
-        "[mapper] keys() 的候选必须是字符串或字符串数组",
+        "[mapper] keys() candidates must be a string or an array of strings",
       );
     }
     if (candidate.length === 0) {
-      throw new Error("keys() 不接受空数组候选");
+      throw new Error("keys() does not accept empty array candidates");
     }
     for (const segment of candidate) {
       if (typeof segment === "string") continue;
@@ -181,7 +181,7 @@ export function normalizeKeys(
         continue;
       }
       throw new TypeError(
-        "[mapper] keys() 的路径段必须是字符串或非负整数",
+        "[mapper] keys() path segments must be strings or non-negative integers",
       );
     }
     return [...candidate];
@@ -196,7 +196,7 @@ export function normalizeKeys(
  */
 export function optionObject<T extends object>(value: unknown): Partial<T> {
   if (isArrayValue(value)) {
-    throw new TypeError("[mapper] options 必须是普通对象");
+    throw new TypeError("[mapper] options must be a plain object");
   }
   if (value === null || typeof value !== "object") return {};
   // 浅拷贝到无原型对象：Proxy / 抛错 getter 在读取阶段一次性消化，
@@ -238,13 +238,15 @@ export function normalizeMap<T>(map: unknown): readonly MapperMapFn<T>[] {
     for (const item of map) {
       if (typeof item !== "function") {
         throw new TypeError(
-          "[mapper] map 选项必须是转换函数或转换函数数组",
+          "[mapper] map option must be a transform function or an array of transform functions",
         );
       }
     }
     return map as readonly MapperMapFn<T>[];
   }
-  throw new TypeError("[mapper] map 选项必须是转换函数或转换函数数组");
+  throw new TypeError(
+    "[mapper] map option must be a transform function or an array of transform functions",
+  );
 }
 
 /** 字符串终结器 / 字段的兜底值：非字符串回退空串 */
@@ -283,7 +285,7 @@ function resolveRoundMode(
   if (value === undefined) return fallback;
   if (!ROUND_MODES.has(value as RoundMode)) {
     throw new TypeError(
-      "[mapper] roundMode 必须是 trunc / floor / ceil / round",
+      "[mapper] roundMode must be one of \"trunc\", \"floor\", \"ceil\", \"round\"",
     );
   }
   return value as RoundMode;
@@ -315,10 +317,12 @@ export function resolveFloatRounding(options: unknown): FloatRounding {
     return { precision: undefined, roundMode: mode };
   }
   if (typeof precision !== "number") {
-    throw new TypeError("[mapper] precision 必须是数字");
+    throw new TypeError("[mapper] precision must be a number");
   }
   if (!Number.isInteger(precision) || precision < 0 || precision > 100) {
-    throw new RangeError("[mapper] precision 必须是 0 到 100 之间的整数");
+    throw new RangeError(
+      "[mapper] precision must be an integer between 0 and 100",
+    );
   }
   return { precision, roundMode: mode };
 }
@@ -409,18 +413,18 @@ export function assertOneOfAllowed<T extends string | number>(
   defaultVal: T,
 ): void {
   if (!isArrayValue(allowed)) {
-    throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
+    throw new TypeError("[mapper] oneOf() allowed must be an array");
   }
   for (const value of allowed) {
     if (typeof value !== "string" && typeof value !== "number") {
       throw new TypeError(
-        "[mapper] oneOf() 的 allowed 只能包含字符串或数字",
+        "[mapper] oneOf() allowed must contain only strings or numbers",
       );
     }
   }
   if (!(allowed as readonly unknown[]).includes(defaultVal)) {
     throw new TypeError(
-      "[mapper] oneOf() 的 defaultVal 必须位于 allowed 白名单内",
+      "[mapper] oneOf() defaultVal must be included in allowed",
     );
   }
 }

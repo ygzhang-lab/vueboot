@@ -87,9 +87,9 @@ const schema = Mapper.define({
 
 - `record(fields)` 只接受普通对象（原型 `Object.prototype` 或 `null`）；数组、`Date`、`Map`、`Set`、class 实例视为类型不符，源字段按 `required` 报错或回退默认值。
 - `array(item)` 只接受数组，不校验类数组 / 字符串 / 普通对象；逐项用 `item` 解析（`parseDirect`），错误路径为 `字段名[下标]`，嵌套字段为 `字段名[下标].子字段`。
-- 数组元素字段的 `required` 失败文案只有 `字段缺失` / `类型不符`（不带 `尝试 ...` 候选列表）；字段表里的 `required` 失败文案带候选列表。
+- 数组元素字段的 `required` 失败文案只有 `field missing` / `type mismatch`（不带 `tried ...` 候选列表）；字段表里的 `required` 失败文案带候选列表。
 - 数组元素支持 `optional()`（缺失为 `undefined`，保留位置）、`default()`（使用元素字段默认值）与 `map()`（命中值与默认值遵循字段 `map` 规则）。
-- 嵌套 `record` 的源字段类型不符时，若 `record` 字段本身非必填则回退默认值 `{}`，`required` 则记录一条 issue（`类型不符`）；`record` 内部的字段错误路径带外层字段前缀（如 `banner.title`）。
+- 嵌套 `record` 的源字段类型不符时，若 `record` 字段本身非必填则回退默认值 `{}`，`required` 则记录一条 issue（`type mismatch`）；`record` 内部的字段错误路径带外层字段前缀（如 `banner.title`）。
 
 ## 错误聚合与 `MapperError`
 
@@ -102,15 +102,15 @@ try {
   if (error instanceof MapperError) {
     error.api; // "card/list"
     error.issues; // 全部失败项
-    error.message; // "[api:card/list] notices[0].id: 字段缺失（尝试 notice_id / noticeId）"
+    error.message; // "[api:card/list] notices[0].id: field missing (tried notice_id / noticeId)"
   }
 }
 ```
 
 - **单次遍历聚合**：`required` 字段失败只记录 issue 不中断，所有字段解析完后若有 issue 一次性抛 `MapperError`。
 - **issue 形状**：`{ path: string, message: string }`；`path` 用点号连接字段，数组元素带下标（如 `notices[0].id`）；`issues` 顺序按字段表 `Object.keys(fields)` 顺序（普通属性声明顺序，整数键按数值升序），数组元素按元素顺序。
-- **失败归类**：字段路径缺失、值为 `null` / `undefined`、以及只有空白字符串时归类为 `字段缺失`；存在非空白值但 core 解析失败归类为 `类型不符`。顶层 `source` 不是普通对象时单独报 `不是普通对象`（见下条）。字段表错误文案带 `（尝试 a / b）`，数组元素错误文案不带。
-- **顶层源校验**：`source` 不是普通对象（含数组、`Date`、class 实例、Proxy 读取原型抛错或 revoked Proxy）时只产生一条 issue：`path = "<root>"`、`message = "不是普通对象"`，不再逐个字段报缺失；空字段表在对象源上返回 `{}`，在非对象源上仍报顶层错误。
+- **失败归类**：字段路径缺失、值为 `null` / `undefined`、以及只有空白字符串时归类为 `field missing`；存在非空白值但 core 解析失败归类为 `type mismatch`。顶层 `source` 不是普通对象时单独报 `not a plain object`（见下条）。字段表错误文案带 `(tried a / b)`，数组元素错误文案不带。
+- **顶层源校验**：`source` 不是普通对象（含数组、`Date`、class 实例、Proxy 读取原型抛错或 revoked Proxy）时只产生一条 issue：`path = "<root>"`、`message = "not a plain object"`，不再逐个字段报缺失；空字段表在对象源上返回 `{}`，在非对象源上仍报顶层错误。
 - **`MapperError` 入参归一**：`api` 非字符串（含 `null`）按 `undefined`；`api` 为空串时 `error.api === ""` 且不加 `[api:...]` 前缀；`issues` 非数组按 `[]`；每个条目归一化为 `{ path: string, message: string }`，非对象条目 / 非字符串属性 / 属性读取抛错 getter / revoked Proxy 条目按属性归一为 `""`（另一属性若可读仍保留）。
 - **职责边界**：本包不导出 `ApiMappingError`、`safeParse`、`parseList`，也不认识业务错误类型。应用层捕获 `MapperError` 后转成自己的错误类型与文案，列表守卫与 `parseEntity` / `parseList` 桥接放在应用层（示例见 [README 3.2.3](../README.md#323-错误聚合与业务层桥接)）。
 

@@ -31,7 +31,7 @@ afterAll(async () => {
 /** 首次读取返回 0，之后走 dom-stub 原有 getter（保留 getInnerWidthReads 计数） */
 function makeWidthUnavailableWhenRuntimeCreated(): void {
   const descriptor = Object.getOwnPropertyDescriptor(dom.window, "innerWidth");
-  if (!descriptor?.get) throw new Error("dom-stub 的 innerWidth 应带 getter");
+  if (!descriptor?.get) throw new Error("dom-stub innerWidth should have a getter");
   const readWidth = descriptor.get;
   let reads = 0;
   Object.defineProperty(dom.window, "innerWidth", {

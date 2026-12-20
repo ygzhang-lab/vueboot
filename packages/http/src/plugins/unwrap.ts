@@ -154,14 +154,14 @@ export function createUnwrapInterceptor(
     }
     if (!isResponseCode(envelope.code)) {
       throw new Error(
-        "[response-unwrap] 适配函数返回的 code 必须是数字或字符串",
+        "[response-unwrap] adapter must return a numeric or string code",
       );
     }
     if (!isSuccess(envelope.code)) {
       const message =
         typeof envelope.message === "string" && envelope.message.trim()
           ? envelope.message
-          : "业务处理失败";
+          : "Business request failed";
       const error = new Error(message);
       Object.assign(error, {
         __business__: true,

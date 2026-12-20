@@ -14,7 +14,7 @@ export function mapperErrorOf(run: () => unknown): MapperError {
     threw = true;
   }
   if (!threw) {
-    throw new Error("期望抛出 MapperError，但调用成功");
+    throw new Error("expected MapperError, but the call succeeded");
   }
   if (!(thrown instanceof MapperError)) {
     throw thrown;

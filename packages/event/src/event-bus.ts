@@ -133,11 +133,11 @@ export function useEventManager(): EventManager<any> {
     if (injected) {
       // provide 了但值残缺：直接返回会在调用点抛 TypeError，回退并提示
       warnDev(
-        'EventManager provide 值无效（缺少 on / once / off / emit），已回退到全局实例；请检查 app.provide(EVENT_MANAGER_KEY, manager)。',
+        'Invalid EventManager provide value (missing on / once / off / emit); falling back to the global instance. Check app.provide(EVENT_MANAGER_KEY, manager).',
       )
     } else {
       warnDev(
-        'EventManager 未被 provide，已回退到全局实例；多 app / SSR 场景请在 mount 前 app.use(EventPlugin)。',
+        'EventManager was not provided; falling back to the global instance. For multi-app / SSR, call app.use(EventPlugin) before mount.',
       )
     }
   }
@@ -156,7 +156,7 @@ function resolveManager<T extends object>(
   }
   if (isEventManagerLike(manager)) return manager
   warnDev(
-    'useEvent / useEventOnce 的 manager 参数无效（缺少 on / once / off / emit），已回退到当前活跃实例。',
+    'Invalid manager argument for useEvent / useEventOnce (missing on / once / off / emit); falling back to the active instance.',
   )
   return useEventManager() as EventManager<T>
 }
@@ -195,7 +195,7 @@ export function useEvent<
     onScopeDispose(off)
   } else {
     warnDev(
-      'useEvent 在 EffectScope 之外调用，监听不会随组件卸载自动清理；请在 setup 同步阶段调用，组件外请使用 eventBus.on 或手动调用返回的 off()。',
+      'useEvent was called outside an EffectScope, so the listener will not be cleaned up on component unmount. Call it synchronously in setup, or use eventBus.on / call the returned off() manually outside components.',
     )
   }
   return off
@@ -228,7 +228,7 @@ export function useEventOnce<
     onScopeDispose(off)
   } else {
     warnDev(
-      'useEventOnce 在 EffectScope 之外调用，监听不会随组件卸载自动清理；请在 setup 同步阶段调用，组件外请使用 eventBus.once 或手动调用返回的 off()。',
+      'useEventOnce was called outside an EffectScope, so the listener will not be cleaned up on component unmount. Call it synchronously in setup, or use eventBus.once / call the returned off() manually outside components.',
     )
   }
   return off

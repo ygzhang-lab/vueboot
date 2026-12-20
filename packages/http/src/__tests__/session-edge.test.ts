@@ -312,7 +312,7 @@ describe("水合竞态与恢复", () => {
     const session = track(new Session({ refreshTimeoutMs: 0 }));
 
     await expect(session.refresh("proactive")).rejects.toThrow(
-      "未配置刷新回调",
+      "No refresh handler is configured",
     );
   });
 });
@@ -400,7 +400,7 @@ describe("刷新失败与冷却", () => {
 
     await expect(session.refresh("unauthorized")).rejects.toThrow("down");
     await expect(session.refresh("unauthorized")).rejects.toThrow(
-      "登录已过期",
+      "Session expired",
     );
     expect(refresh).toHaveBeenCalledTimes(1);
 
@@ -504,7 +504,7 @@ describe("刷新失败与冷却", () => {
     session.on("refresh-failed", (payload) => payloads.push(payload));
 
     await expect(session.refresh("unauthorized")).rejects.toThrow(
-      "刷新登录状态超时",
+      "Refresh timed out",
     );
 
     expect(signals[0]?.aborted).toBe(true);
@@ -1198,7 +1198,7 @@ describe("Session 入参校验与数值兜底", () => {
 
     const refreshing = session.refresh("unauthorized");
     const assertion = expect(refreshing).rejects.toThrow(
-      "刷新登录状态超时",
+      "Refresh timed out",
     );
     await vi.advanceTimersByTimeAsync(10_000);
     await assertion;

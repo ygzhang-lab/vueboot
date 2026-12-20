@@ -76,8 +76,8 @@ function warnComponentScope(): void {
   if (warnedComponentScope) return;
   warnedComponentScope = true;
   console.warn(
-    "[@vueboot/composables] useColorMode() 在组件作用域内调用：组件卸载后持久化与 <html> 同步都会停止，" +
-      "请在模块或应用级作用域创建实例。",
+    "[@vueboot/composables] useColorMode() was called inside a component scope: persistence and <html> synchronization will stop after the component unmounts. " +
+      "Create the instance in a module or app-level scope.",
   );
 }
 

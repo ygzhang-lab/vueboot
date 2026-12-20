@@ -139,7 +139,7 @@ export class FieldImpl<T> implements Field<T> {
 
   map<U>(fn: (value: T) => U): Field<U> {
     if (typeof fn !== "function") {
-      throw new TypeError("[mapper] map() 需要一个转换函数");
+      throw new TypeError("[mapper] map() requires a transform function");
     }
     const transforms = [
       ...this.config.transforms,
@@ -265,7 +265,7 @@ export function oneOfCore<T extends string | number>(
   allowed: readonly T[],
 ): FieldCore<T> {
   if (!isArrayValue(allowed)) {
-    throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
+    throw new TypeError("[mapper] oneOf() allowed must be an array");
   }
   return {
     parse(raw) {

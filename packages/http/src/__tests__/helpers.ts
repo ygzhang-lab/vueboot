@@ -117,7 +117,7 @@ export function createFakeLockManager() {
         typeof optionsOrCallback === "function"
           ? optionsOrCallback
           : maybeCallback;
-      if (!callback) throw new TypeError("缺少锁回调");
+      if (!callback) throw new TypeError("missing lock callback");
       const options =
         typeof optionsOrCallback === "function" ? undefined : optionsOrCallback;
       const previous = tails.get(name) ?? Promise.resolve();

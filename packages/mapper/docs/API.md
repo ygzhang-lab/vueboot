@@ -181,10 +181,10 @@ MapperQuery(api).keys("id", ["data", "id"]).required().integer();
 
 - 所有候选都缺失或类型不符时，**终结调用**抛 `MapperError`；`api` 为 `undefined`，恰好一条 issue。
 - issue 的 `path` 是首个候选路径用点号连接（如 `id`、`list.0.id`），未声明候选时为 `<query>`；
-  声明了候选时 `message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`，候选列表（`a / data.a`）只出现在 `message`；
-  未声明候选时 `message` 为 `字段缺失（未声明候选键）`。
+  声明了候选时 `message` 为 `field missing (tried ...)` / `type mismatch (tried ...)`，候选列表（`a / data.a`）只出现在 `message`；
+  未声明候选时 `message` 为 `field missing (no candidate keys declared)`。
 - 候选无法解析时，任一候选读到非 `null` / 非 `undefined` 且非纯空白字符串的值即记为「见过值」（`sawValue`）；
-  全部失败时 `sawValue` 为真归类为「类型不符」，否则为「字段缺失」（含未声明候选）。
+  全部失败时 `sawValue` 为真归类为 `type mismatch`，否则为 `field missing`（含未声明候选）。
   空白串是否算有效值仍由终结器决定：`string()` 默认接受空白串（除非 `emptyAsInvalid`），
   该归类只在终结器解析失败时生效。
 - 终结器带默认值时依然抛错：`required` 优先，默认值不能掩盖必填；`required` 抛错时跳过 `map`（也不校验 `map` 合法性）。
@@ -196,7 +196,7 @@ try {
   MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().integer();
 } catch (error) {
   if (error instanceof MapperError) {
-    error.issues; // [{ path: "cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
+    error.issues; // [{ path: "cardId", message: "field missing (tried cardId / data.cardId)" }]
   }
 }
 ```
@@ -333,7 +333,7 @@ interface Field<T> {
 - `map` 会立即对**当时的**默认值执行一次（转换函数抛错会在此刻原样抛出），之后 `.default(v)` 传入的是当前输出域的值，不会再被 transforms 处理。
 - `Field` 是**类型导出**（`import type { Field }`）；运行时用 `Mapper.xxx()` 构造。
 - 声明式字段的 `required` 失败 issue 的 `path` 是字段名路径（父路径 + 字段名，如 `banner.title`），不是候选路径；
-  候选列表只出现在 `message`（`字段缺失/类型不符（尝试 ...）`）。数组元素直接解析、不按 `.keys()` 取路径，详见 [边界条件](#边界条件)。
+  候选列表只出现在 `message`（`field missing / type mismatch (tried ...)`）。数组元素直接解析、不按 `.keys()` 取路径，详见 [边界条件](#边界条件)。
 
 ## 类型转换规则
 
@@ -493,10 +493,10 @@ const card = Mapper.define({
 const entity = card.parse(raw, { api: "card/list" });
 ```
 
-- `source` 不是普通对象时（`null` / 原始值 / 数组 / `Date` / class 实例 / revoked Proxy / `getPrototypeOf` trap 抛错的 Proxy），只产生一条 issue：`path = "<root>"`、`message = "不是普通对象"`，并返回 `{}`；即使字段表为空也抛 `MapperError`。
+- `source` 不是普通对象时（`null` / 原始值 / 数组 / `Date` / class 实例 / revoked Proxy / `getPrototypeOf` trap 抛错的 Proxy），只产生一条 issue：`path = "<root>"`、`message = "not a plain object"`，并返回 `{}`；即使字段表为空也抛 `MapperError`。
 - 解析**单次遍历**，`required` 字段失败只记录 issue 不中断，最后一次性抛出。
-- 字段表 `required` 失败文案：`字段缺失（尝试 a / b）` 或 `类型不符（尝试 ...）`；
-  数组元素由 `parseDirect` 直接解析，文案只有 `字段缺失` / `类型不符`（无候选列表）。
+- 字段表 `required` 失败文案：`field missing (tried a / b)` 或 `type mismatch (tried ...)`；
+  数组元素由 `parseDirect` 直接解析，文案只有 `field missing` / `type mismatch`（无候选列表）。
 - `optional` 缺失的结果键**存在**，值为 `undefined`。
 - 输出对象用 `Object.defineProperty` 写入字段，字段名是 `__proto__` 时仍作为普通自有属性保存。
 - 字段表按 `Object.keys()` 遍历：Symbol 键字段被忽略；`Schema` 持有构造时的 `fields` 引用**不复制**，构造后修改原字段表会绕开构造期校验（请勿在定义后改写）。
@@ -517,7 +517,7 @@ const entity = card.parse(raw, { api: "card/list" });
 ```text
 1. optionObject(options)：数组抛 TypeError；null / 非对象 / Proxy / 抛错 getter / revoked Proxy 按空选项
 2. parseShape(fields, source, "")：
-   - source 不是普通对象 → 记录一条 issue { path: "<root>", message: "不是普通对象" }，返回 {}
+   - source 不是普通对象 → 记录一条 issue { path: "<root>", message: "not a plain object" }，返回 {}
    - 按 Object.keys(fields) 顺序逐字段 resolveField：
        候选路径 = config.paths 为空 ? [[字段名]] : config.paths
        对每个候选依次 resolvePath(source, path)（只读自有属性；危险 key / 数组非下标 / 抛错按不可达）
@@ -530,7 +530,7 @@ const entity = card.parse(raw, { api: "card/list" });
 ```
 
 - 数组元素由 `parseDirect(field, entry, ctx)` 直接解析，不经过 `resolvePath`，路径为 `${ctx.path}[${index}]`：
-  `core.parse` 命中后执行 transforms；缺失时 `required` 记录 `字段缺失` / `类型不符`（无候选列表），`optional` 返回 `undefined`，`default` 返回默认值。
+  `core.parse` 命中后执行 transforms；缺失时 `required` 记录 `field missing` / `type mismatch`（无候选列表），`optional` 返回 `undefined`，`default` 返回默认值。
 - 嵌套 `record(fields)` 命中普通对象后递归调用 `parseShape(fields, raw, ctx.path, ctx.issues)`。
 
 ### 链式 `MapperQuery`
@@ -582,7 +582,7 @@ MapperQuery(source) → 空 paths；.keys(...) 校验并追加候选（不可变
 - 自 `0.5.0` 起：`issues` 非数组（含 `null` / 原始值）按 `[]`、`api` 非字符串（含 `null` / 数字）按 `undefined`；条目含 `null` 时也能安全格式化。
 - 自 `0.6.1` 起：`issues` 中的每个条目都归一化为 `{ path: string, message: string }`，非对象条目或非字符串字段变为空串；`api` 为空字符串 `""` 时保留空串但不加 `[api:...]` 前缀。
 - 本次补丁起：`issues` 自身为 revoked Proxy 时按 `[]` 处理；条目属性读取抛错（抛错 getter / Proxy / revoked Proxy）时按空串归一，不再透出原生异常；`issues` 是归一化后的新数组副本。
-- **不做业务错误映射或敏感信息脱敏**：本包不提供 `ApiMappingError`、错误码、HTTP 状态或日志；`MapperError` 的 `message` 由 `[api:...]` + `path` + `message` 拼接，不做字段脱敏。本包自动产生的 `issues` 只含字段路径与固定中文原因，不包含原始字段值；调用方自行构造 `MapperError` 时，传入 `api` / `issues` 的内容会原样进入 `message`，敏感信息需由调用方自行处理。
+- **不做业务错误映射或敏感信息脱敏**：本包不提供 `ApiMappingError`、错误码、HTTP 状态或日志；`MapperError` 的 `message` 由 `[api:...]` + `path` + `message` 拼接，不做字段脱敏。本包自动产生的 `issues` 只含字段路径与固定英文原因，不包含原始字段值；调用方自行构造 `MapperError` 时，传入 `api` / `issues` 的内容会原样进入 `message`，敏感信息需由调用方自行处理。
 
 ```ts
 class MapperError extends Error {
@@ -603,18 +603,18 @@ try {
 } catch (error) {
   if (error instanceof MapperError) {
     error.api; // "card/list"
-    error.issues; // [{ path: "notices[0].id", message: "字段缺失（尝试 notice_id / noticeId）" }]
+    error.issues; // [{ path: "notices[0].id", message: "field missing (tried notice_id / noticeId)" }]
   }
 }
 ```
 
-- `message` 形如 `[api:card/list] notices[0].id: 字段缺失（尝试 notice_id / noticeId）; ...`；`path` 用点号连接字段，数组元素带下标：`notices[0].id`；空 `issues` 时 `message` 为空串（若 `api` 非空则为 `[api:...] `）。
+- `message` 形如 `[api:card/list] notices[0].id: field missing (tried notice_id / noticeId); ...`；`path` 用点号连接字段，数组元素带下标：`notices[0].id`；空 `issues` 时 `message` 为空串（若 `api` 非空则为 `[api:...] `）。
 - `issues` 顺序即 `Object.keys(fields)` 遍历顺序（整数键按数值升序，其余按声明顺序；数组元素按下标顺序）；空对象字段表不会抛错，但源不是普通对象时仍会抛 `<root>` 错误。
 - issue 文案形状汇总：
-  - 字段表 `required`：`字段缺失（尝试 a / b）` / `类型不符（尝试 a / b）`；
-  - 数组元素 `required`：`字段缺失` / `类型不符`（无候选列表）；
-  - 顶层非普通对象：`path: "<root>"`、`message: "不是普通对象"`；
-  - 链式 `required`：`path` 为首个候选路径（数字下标用点号连接，如 `list.0.id`）或 `<query>`，`message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`，未声明候选时为 `字段缺失（未声明候选键）`。
+  - 字段表 `required`：`field missing (tried a / b)` / `type mismatch (tried a / b)`；
+  - 数组元素 `required`：`field missing` / `type mismatch`（无候选列表）；
+  - 顶层非普通对象：`path: "<root>"`、`message: "not a plain object"`；
+  - 链式 `required`：`path` 为首个候选路径（数字下标用点号连接，如 `list.0.id`）或 `<query>`，`message` 为 `field missing (tried ...)` / `type mismatch (tried ...)`，未声明候选时为 `field missing (no candidate keys declared)`。
 - `MapperError` 的构造函数运行时接受脏入参，但 TypeScript 签名仍为 `constructor(api: string | undefined, issues: readonly MapperIssue[])`，未做放宽（见 [边界条件](#边界条件)）。
 
 ## 类型导出
@@ -671,8 +671,8 @@ import type {
 
 | 入口 / 场景 | 非法输入 | 行为 | 版本 |
 | --- | --- | --- | --- |
-| `.keys()` / `Field.keys()` | 无参数 | `Error`（`keys() 至少需要一个候选键或路径`） | 0.3.0 |
-| `.keys()` / `Field.keys()` | 空数组候选 `[]` | `Error`（`keys() 不接受空数组候选`），不是 `TypeError` | 0.3.0 |
+| `.keys()` / `Field.keys()` | 无参数 | `Error`（`keys() requires at least one candidate key or path`） | 0.3.0 |
+| `.keys()` / `Field.keys()` | 空数组候选 `[]` | `Error`（`keys() does not accept empty array candidates`），不是 `TypeError` | 0.3.0 |
 | `.keys()` / `Field.keys()` | 候选非 `string` / `string[]`（`null`、数字、对象、函数、revoked Proxy 等） | `TypeError` | 0.5.0（revoked Proxy：本次补丁） |
 | `.keys()` / `Field.keys()` | 路径段非 `string` / 非负整数（`-1`、`1.5`、`NaN`、`Infinity`、布尔、对象、`null`） | `TypeError` | 0.5.0 |
 | `options`（终结器 / 构造器 / `parse()`） | 数组 | `TypeError` | 0.6.1 |
@@ -692,7 +692,7 @@ import type {
 | `Mapper.array(item)` | `item` 既非省略 / `null`，也不是本包字段描述符（含 revoked Proxy / `getPrototypeOf` 抛错 Proxy） | `TypeError` | 0.5.0（`isField` 异常安全：本次补丁） |
 | `Mapper.array(null)` / `Mapper.record(null)` | `null` | 等价于省略（只校验容器类型） | 0.6.1 |
 | `MapperError(api, issues)` | `api` 非字符串；`issues` 非数组 / 含非法条目 / 条目读取抛错 / revoked Proxy | 结构归一（见 [错误](#错误)） | 0.5.0 / 0.6.1 / 本次补丁 |
-| `Schema.parse` 的 `source` | 非普通对象（含 revoked Proxy / 数组 / `Date`） | 抛 `MapperError`，单条 issue `{ path: "<root>", message: "不是普通对象" }` | 0.3.0（revoked Proxy 归入非普通对象：本次补丁） |
+| `Schema.parse` 的 `source` | 非普通对象（含 revoked Proxy / 数组 / `Date`） | 抛 `MapperError`，单条 issue `{ path: "<root>", message: "not a plain object" }` | 0.3.0（revoked Proxy 归入非普通对象：本次补丁） |
 | `source` 路径取值 | 危险 key / 数组非下标 / 自有属性检查或属性读取抛错（getter / Proxy / revoked Proxy） | 按不可达（`undefined`），继续下一候选 / 兜底 | 0.3.0（读取抛错兜底：本次补丁） |
 | 必填缺失 / 类型不符 | 声明式字段失败 / 链式 `required()` 失败 | 抛 `MapperError`（声明式聚合全部；链式单条） | 0.3.0（链式 `required`：0.4.1） |
 | `defaultVal` / 默认值 | 类型不符 / 非有限数字 / 非数组 / 非普通对象 | 按 [默认值归一化](#默认值归一化) 回退零值；`oneOf` 抛 `TypeError` | 0.5.0 |
@@ -738,7 +738,7 @@ import type {
 
 ## 与业务层 `ApiMappingError` 的边界
 
-本包**不导出** `ApiMappingError`，也不提供 `safeParse` / `parseList` 等桥接。`MapperError` 只提供结构化 `api` + `issues` 与内置固定中文失败原因（`字段缺失` / `类型不符` / `不是普通对象`，用于结构排错，不可定制）；业务错误类型、业务码、业务文案与国际化、源字段标注、顶层列表守卫都属于使用方应用层。本包同样不做业务错误类型映射与敏感信息脱敏：`MapperError` 仅做结构归一，不包含原始字段值，也不对调用方传入的 `api` / `issues` 内容做脱敏。
+本包**不导出** `ApiMappingError`，也不提供 `safeParse` / `parseList` 等桥接。`MapperError` 只提供结构化 `api` + `issues` 与内置固定英文失败原因（`field missing` / `type mismatch` / `not a plain object`，用于结构排错，不可定制）；业务错误类型、业务码、业务文案与国际化、源字段标注、顶层列表守卫都属于使用方应用层。本包同样不做业务错误类型映射与敏感信息脱敏：`MapperError` 仅做结构归一，不包含原始字段值，也不对调用方传入的 `api` / `issues` 内容做脱敏。
 
 | 能力                                                            | `@vueboot/mapper` | 使用方应用层 |
 | --------------------------------------------------------------- | ----------------- | ------------ |

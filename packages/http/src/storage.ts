@@ -55,7 +55,7 @@ export const jsonTokenSerializer: JsonTokenSerializer = {
     // JSON.stringify 对 undefined / 函数 / Symbol 返回 undefined（而非字符串），
     // 违反 serialize 的 string 契约；显式抛错，避免 undefined 流入存储层。
     if (typeof text !== "string") {
-      throw new TypeError("[http] token serializer 无法序列化该值");
+      throw new TypeError("[http] token serializer cannot serialize this value");
     }
     return text;
   },

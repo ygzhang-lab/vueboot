@@ -41,7 +41,7 @@
 1. optionObject(options)：null / 非对象 / Proxy / 读取抛错 / revoked Proxy 按空选项；数组抛 TypeError
 2. parseShape(fields, source, "")：
    - source 不是普通对象（含 Proxy getPrototypeOf 抛错 / revoked Proxy）
-     → 仅记录一条 issue { path: "<root>", message: "不是普通对象" }，返回 {}
+     → 仅记录一条 issue { path: "<root>", message: "not a plain object" }，返回 {}
    - 按 Object.keys(fields) 顺序逐字段：
      resolveField(field, key, source, parentPath, issues)
        - 候选路径：config.paths 为空时用 [[字段名]]
@@ -50,14 +50,14 @@
        - core.parse(raw, ctx) 返回 INVALID → 继续下一候选
        - 命中：按声明顺序执行 config.transforms，返回结果
        - 全部失败：
-           required → 记录 { path: displayPath, message: "字段缺失/类型不符（尝试 ...）" }
+           required → 记录 { path: displayPath, message: "field missing / type mismatch (tried ...)" }
            optional → undefined
            default → config.defaultVal
        - 字段遍历完后用 Object.defineProperty 写入输出对象（含 "__proto__" 字段名）
 3. issues 非空 → 抛 MapperError(api, issues)；否则返回输出对象
 ```
 
-- 数组元素不经过 `resolvePath`，由 `parseDirect(field, entry, ctx)` 直接解析：`path = "${ctx.path}[${index}]"`；元素字段的 `.keys()` 被忽略；缺失时 required 文案只有 `字段缺失` / `类型不符`（无候选列表）；可选 / 默认 / map 规则与字段一致。
+- 数组元素不经过 `resolvePath`，由 `parseDirect(field, entry, ctx)` 直接解析：`path = "${ctx.path}[${index}]"`；元素字段的 `.keys()` 被忽略；缺失时 required 文案只有 `field missing` / `type mismatch`（无候选列表）；可选 / 默认 / map 规则与字段一致。
 - 嵌套 `record(fields)` 内部调用 `parseShape(fields, raw, ctx.path, ctx.issues)`；`array(item)` 用 `parseDirect` 逐项解析。
 - `Schema` 持有构造时的 `fields` 引用不复制；构造后修改原对象会绕开构造期校验，文档已提醒避免。
 - Symbol 键字段被 `Object.keys(fields)` 忽略；`parse(source, { api: "" })` 保留 `api === ""` 但不加 `[api:...]` 前缀。
@@ -81,8 +81,8 @@
 ```
 
 - `map` 在终结器解析（含 `abs` / `roundMode` / `precision`）之后执行，兜底值也执行；`required` 抛错时跳过（也不校验 map 合法性）；函数异常原样抛出。
-- 链式未声明候选（paths 为空）时普通终结器仍对 `defaultVal` 执行 map；`required` 失败时 issue `path = "<query>"`、`message = "字段缺失（未声明候选键）"`。
-- 失败归类：`sawValue` 仅用于 `required` 错误的 `字段缺失` / `类型不符` 文案；空白字符串不算 `sawValue`。
+- 链式未声明候选（paths 为空）时普通终结器仍对 `defaultVal` 执行 map；`required` 失败时 issue `path = "<query>"`、`message = "field missing (no candidate keys declared)"`。
+- 失败归类：`sawValue` 仅用于 `required` 错误的 `field missing` / `type mismatch` 文案；空白字符串不算 `sawValue`。
 - 链式 `path` 用 `path.join(".")`，数字下标路径因此是 `list.0.id`（与声明式 `list[0].id` 不同，已文档化）。
 
 ### `Field.map(fn)` 与默认值归一化
@@ -133,7 +133,7 @@
   多次解析缺失返回同一兜底引用。不带元素字段 / 字段表的 `array()` / `record()` 返回源引用，不复制。
 - **oneOf**：`defaultVal` 必须在白名单内，否则构造时抛 `TypeError`；白名单只能含字符串 / 数字。
 - **错误**：`.parse()` 一次遍历聚合全部 issue 后抛 `MapperError`；`path` 用点号 + 数组下标。
-  顶层非普通对象源只报 `{ path: "<root>", message: "不是普通对象" }`。
+  顶层非普通对象源只报 `{ path: "<root>", message: "not a plain object" }`。
   `issues` 顺序按 `Object.keys(fields)`（整数键按数值升序）。
   `MapperError` 只做结构归一，不做业务错误类型映射或敏感信息脱敏：自动产生的 issue 不含原始字段值，调用方传入的 `api` / `issues` 原样进入 `message`。
   `MapperError` 不认识业务层 `ApiMappingError`，业务包装不要反向依赖。

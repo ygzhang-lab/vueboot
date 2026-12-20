@@ -27,7 +27,7 @@ describe("useEnvironment 的 DOM 生命周期", () => {
   it("首次在组件 scope 内调用后，scope 停止不会冻结环境 watcher", async () => {
     const scope = effectScope();
     const env = scope.run(() => useEnvironment());
-    if (!env) throw new Error("useEnvironment 未返回值");
+    if (!env) throw new Error("useEnvironment did not return a value");
 
     await nextTick();
     expect(dom.html.dataset.theme).toBe("light");

@@ -44,7 +44,7 @@ MapperQuery(api).keys("nickname", "name", ["user", "displayName"]).string("匿�
 
 ## 终结器
 
-所有终结方法都按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`（省略时按类型取零值 `""` / `0` / `false` / `[]` / `{}`，`raw()` 为 `undefined`；`oneOf` 的 `defaultVal` 必填）。未声明任何候选时，普通终结器直接返回 `defaultVal`，`exists()` 返回 `false`，`required()` 在终结调用时抛 `MapperError`（`path = "<query>"`、`message = "字段缺失（未声明候选键）"`）。
+所有终结方法都按候选顺序遍历，返回第一个「可达且类型匹配」的值；全部失败时返回 `defaultVal`（省略时按类型取零值 `""` / `0` / `false` / `[]` / `{}`，`raw()` 为 `undefined`；`oneOf` 的 `defaultVal` 必填）。未声明任何候选时，普通终结器直接返回 `defaultVal`，`exists()` 返回 `false`，`required()` 在终结调用时抛 `MapperError`（`path = "<query>"`、`message = "field missing (no candidate keys declared)"`）。
 
 | 终结方法 | 匹配条件 | 默认 / 说明 |
 | --- | --- | --- |
@@ -70,8 +70,8 @@ MapperQuery(api).keys("id", ["data", "id"]).required().integer();
 ```
 
 - 所有候选都缺失或类型不符时，**终结调用**抛 `MapperError`；`api` 为 `undefined`，恰好一条 issue。
-- issue 的 `path` 是首个候选路径（如 `id`），未声明候选时为 `<query>`；`message` 为 `字段缺失（尝试 ...）` / `类型不符（尝试 ...）`，候选列表只出现在 `message`；未声明任何候选时 `message` 为 `字段缺失（未声明候选键）`。数字下标在 `path` 中同样以点号连接，如 `list.0.id`。
-- 候选无法解析时，若所有候选都缺失或只有空白字符串，归类为「字段缺失」；存在非空白但不匹配的值归类为「类型不符」。空白串是否算有效值仍由终结器决定：`string()` 默认接受空白串（除非 `emptyAsInvalid`），该归类只在终结器解析失败时生效。
+- issue 的 `path` 是首个候选路径（如 `id`），未声明候选时为 `<query>`；`message` 为 `field missing (tried ...)` / `type mismatch (tried ...)`，候选列表只出现在 `message`；未声明任何候选时 `message` 为 `field missing (no candidate keys declared)`。数字下标在 `path` 中同样以点号连接，如 `list.0.id`。
+- 候选无法解析时，若所有候选都缺失或只有空白字符串，归类为 `field missing`；存在非空白但不匹配的值归类为 `type mismatch`。空白串是否算有效值仍由终结器决定：`string()` 默认接受空白串（除非 `emptyAsInvalid`），该归类只在终结器解析失败时生效。
 - 终结器带默认值时依然抛错：`required` 优先，默认值不能掩盖必填。
 - `exists()` 是谓词，不受 `required()` 影响。
 - 链式一次只取一个值，不做跨字段聚合；需要聚合全部错误时使用声明式 [`Mapper.define()`](./schema.md)。
@@ -83,7 +83,7 @@ try {
   MapperQuery(payload).keys("cardId", ["data", "cardId"]).required().integer();
 } catch (error) {
   if (error instanceof MapperError) {
-    error.issues; // [{ path: "cardId", message: "字段缺失（尝试 cardId / data.cardId）" }]
+    error.issues; // [{ path: "cardId", message: "field missing (tried cardId / data.cardId)" }]
   }
 }
 ```

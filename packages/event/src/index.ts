@@ -95,7 +95,7 @@ export const EventPlugin = {
    */
   install(app: App, options: EventPluginOptions = {}) {
     if (!isAppLike(app)) {
-      warnDev('EventPlugin 安装失败：app 参数无效，已跳过安装。')
+      warnDev('EventPlugin install failed: invalid app argument; installation skipped.')
       return
     }
 
@@ -123,7 +123,7 @@ export const EventPlugin = {
     } else {
       // 非法 manager 若继续使用，会在 setLogger / provide 之后的调用点抛 TypeError
       warnDev(
-        'EventPlugin 的 manager 选项无效（缺少 on / once / off / emit），已回退到当前活跃实例。',
+        'Invalid manager option for EventPlugin (missing on / once / off / emit); falling back to the active instance.',
       )
       manager = getActiveEventManager()
     }
@@ -146,7 +146,7 @@ export const EventPlugin = {
         }
       } else {
         warnDev(
-          'EventPlugin 的 manager 缺少 setLogger 方法，已忽略 logger 选项。',
+          'EventPlugin manager is missing the setLogger method; ignoring the logger option.',
         )
       }
     }
@@ -156,13 +156,13 @@ export const EventPlugin = {
 
     if (!isBrowser && !isolate) {
       warnDev(
-        '检测到非浏览器环境：SSR / 多 app 请传入独立 manager 并设置 isolate: true，避免跨请求共享活跃实例。',
+        'Non-browser environment detected: for SSR / multi-app, pass a dedicated manager and set isolate: true to avoid sharing the active instance across requests.',
       )
     }
 
     if (isAppMounted(app)) {
       warnDev(
-        'EventPlugin 在 app.mount() 之后安装：已创建组件的监听可能注册在旧实例上，事件会静默丢失；请在 mount 之前 app.use(EventPlugin)。',
+        'EventPlugin was installed after app.mount(): listeners registered by mounted components may attach to the old instance and silently miss events. Call app.use(EventPlugin) before mount.',
       )
     }
 

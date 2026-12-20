@@ -42,7 +42,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // read-time writeDefaults：必须在返回前完成，useEnvironment 的回滚依赖这个时机
       expect(storage().getItem("t")).toBe("auto");
@@ -60,7 +60,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "existing", initialValue: "auto" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("dark");
       expect(storage().getItem("existing")).toBe("dark");
@@ -75,7 +75,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // 系统亮色：创建时立即写 light
       expect(dom.html.classList.contains("light")).toBe(true);
@@ -96,7 +96,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "plain", initialValue: "auto" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       mode.value = "dark";
       await nextTick();
@@ -123,7 +123,7 @@ describe("useColorMode 主题模式与持久化", () => {
           emitAuto: true,
         }),
       );
-      if (!plain || !raw) throw new Error("useColorMode 未返回值");
+      if (!plain || !raw) throw new Error("useColorMode did not return a value");
 
       expect(plain.value).toBe("light");
       expect(raw.value).toBe("auto");
@@ -138,7 +138,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
       expect(mode.value).toBe("auto");
 
       dom.fire("storage", {
@@ -170,7 +170,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       mode.value = "dark";
       await nextTick();
@@ -200,7 +200,7 @@ describe("useColorMode 主题模式与持久化", () => {
           initialValue: "purple" as "auto",
         }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("light");
       expect(storage().getItem("t")).toBe("auto");
@@ -217,7 +217,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "bad", initialValue: "auto" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // auto 在系统亮色下解析为 light
       expect(mode.value).toBe("light");
@@ -236,7 +236,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "plain", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // 绕过类型检查模拟 JS 调用方传入非法值
       (mode as { value: string }).value = "purple";
@@ -252,7 +252,7 @@ describe("useColorMode 主题模式与持久化", () => {
   it("getComputedStyle 抛错时主题仍生效且临时样式不残留", async () => {
     const originalGetComputedStyle = dom.window.getComputedStyle;
     dom.window.getComputedStyle = () => {
-      throw new Error("getComputedStyle 不可用");
+      throw new Error("getComputedStyle is unavailable");
     };
 
     const scope = effectScope();
@@ -260,7 +260,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       mode.value = "dark";
       await nextTick();
@@ -281,7 +281,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       const before = dom.createdStyles.length;
       mode.value = "dark";
@@ -308,7 +308,7 @@ describe("useColorMode 主题模式与持久化", () => {
           disableTransition: false,
         }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       const before = dom.createdStyles.length;
       mode.value = "dark";
@@ -333,7 +333,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(() => {
         mode.value = "dark";
@@ -366,7 +366,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "dark" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("dark");
       expect(dom.html.classList.contains("dark")).toBe(true);
@@ -389,7 +389,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("light");
       expect(dom.html.classList.contains("light")).toBe(true);
@@ -417,7 +417,7 @@ describe("useColorMode 主题模式与持久化", () => {
           storage: custom,
         }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // read-time writeDefaults 写入的是自定义 storage
       expect(map.get("t")).toBe("auto");
@@ -437,7 +437,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       dom.fire("storage", {
         key: "t",
@@ -483,7 +483,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "dark" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("dark");
       expect(dom.html.classList.contains("dark")).toBe(false);
@@ -503,7 +503,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("light");
       expect(dom.html.classList.contains("light")).toBe(true);
@@ -522,7 +522,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const scope = effectScope();
       try {
         const mode = scope.run(() => useColorMode(options as never));
-        if (!mode) throw new Error("useColorMode 未返回值");
+        if (!mode) throw new Error("useColorMode did not return a value");
         expect(mode.value).toBe("light");
       } finally {
         scope.stop();
@@ -542,7 +542,7 @@ describe("useColorMode 主题模式与持久化", () => {
     const scope = effectScope();
     try {
       const mode = scope.run(() => useColorMode(options as never));
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(mode.value).toBe("dark");
       // storageKey 不可用 → 回落默认 key，initialValue 仍被写回
@@ -562,7 +562,7 @@ describe("useColorMode 主题模式与持久化", () => {
             initialValue: "dark",
           }),
         );
-        if (!mode) throw new Error("useColorMode 未返回值");
+        if (!mode) throw new Error("useColorMode did not return a value");
         expect(storage().getItem("vueuse-color-scheme")).toBe("dark");
         storage().removeItem("vueuse-color-scheme");
       } finally {
@@ -589,7 +589,7 @@ describe("useColorMode 主题模式与持久化", () => {
             storage: storage as unknown as Storage,
           }),
         );
-        if (!mode) throw new Error("useColorMode 未返回值");
+        if (!mode) throw new Error("useColorMode did not return a value");
         expect(mode.value).toBe("dark");
         expect(dom.html.classList.contains("dark")).toBe(true);
       } finally {
@@ -609,7 +609,7 @@ describe("useColorMode 主题模式与持久化", () => {
           listenToStorageChanges: "no" as unknown as boolean,
         }),
       );
-      if (!enabled) throw new Error("useColorMode 未返回值");
+      if (!enabled) throw new Error("useColorMode did not return a value");
       dom.fire("storage", {
         key: "t",
         newValue: "dark",
@@ -625,7 +625,7 @@ describe("useColorMode 主题模式与持久化", () => {
           listenToStorageChanges: false,
         }),
       );
-      if (!disabled) throw new Error("useColorMode 未返回值");
+      if (!disabled) throw new Error("useColorMode did not return a value");
       dom.fire("storage", {
         key: "t",
         newValue: "light",
@@ -655,7 +655,7 @@ describe("useColorMode 主题模式与持久化", () => {
           storage: custom,
         }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
       expect(mode.value).toBe("dark");
     } finally {
       scope.stop();
@@ -683,7 +683,7 @@ describe("useColorMode 主题模式与持久化", () => {
           storage: custom,
         }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
       expect(mode.value).toBe("light");
 
       expect(() => {
@@ -703,7 +703,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "auto", emitAuto: true }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       // 外部事件先改内存（paused 回写），紧接着本地写入不同值
       dom.fire("storage", {
@@ -730,7 +730,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "dark" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
       expect(mode.value).toBe("dark");
       expect(dom.html.classList.contains("dark")).toBe(false);
     } finally {
@@ -774,7 +774,7 @@ describe("useColorMode 主题模式与持久化", () => {
       const mode = scope.run(() =>
         useColorMode({ storageKey: "t", initialValue: "light" }),
       );
-      if (!mode) throw new Error("useColorMode 未返回值");
+      if (!mode) throw new Error("useColorMode did not return a value");
 
       expect(() => {
         mode.value = "dark";
@@ -806,7 +806,7 @@ describe("useColorMode 主题模式与持久化", () => {
         const mode = scope.run(() =>
           useColorMode({ storageKey: "t", initialValue: "light", emitAuto: true }),
         );
-        if (!mode) throw new Error("useColorMode 未返回值");
+        if (!mode) throw new Error("useColorMode did not return a value");
 
         mode.value = "dark";
         await nextTick();

@@ -44,7 +44,7 @@ describe("错误归一化", () => {
 
   it("HTTP 错误无 message 时使用状态码兜底", async () => {
     const normalized = await normalize(httpError(config(), 500));
-    expect(normalized.message).toBe("请求失败（500）");
+    expect(normalized.message).toBe("Request failed (500)");
   });
 
   it("blob 错误体可解析出 JSON 后端文案", async () => {
@@ -67,7 +67,7 @@ describe("错误归一化", () => {
 
     const binary = new Uint8Array([0xff, 0x00, 0x01]).buffer;
     const fallback = await normalize(httpError(config(), 500, binary));
-    expect(fallback.message).toBe("请求失败（500）");
+    expect(fallback.message).toBe("Request failed (500)");
   });
 
   it("二进制错误体（图片）不会把乱码当文案", async () => {
@@ -75,7 +75,7 @@ describe("错误归一化", () => {
       type: "image/png",
     });
     const normalized = await normalize(httpError(config(), 400, image));
-    expect(normalized.message).toBe("请求失败（400）");
+    expect(normalized.message).toBe("Request failed (400)");
   });
 
   it("业务错误保留 code", async () => {
@@ -120,6 +120,6 @@ describe("错误归一化", () => {
       "无权限",
     );
     expect(toErrorText(new Error("boom"))).toBe("boom");
-    expect(toErrorText(null)).toBe("操作失败，请稍后重试");
+    expect(toErrorText(null)).toBe("Request failed, please try again later");
   });
 });

@@ -56,10 +56,10 @@ describe("required 与错误聚合", () => {
   it("类型不符与缺失在错误信息中可区分", () => {
     const card = Mapper.define({ id: Mapper.integer().required() });
     expect(mapperErrorOf(() => card.parse({ id: "abc" })).issues[0]?.message).toContain(
-      "类型不符",
+      "type mismatch",
     );
     expect(mapperErrorOf(() => card.parse({})).issues[0]?.message).toContain(
-      "字段缺失",
+      "field missing",
     );
   });
 });

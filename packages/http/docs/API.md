@@ -133,7 +133,7 @@ const { http, refreshHttp, session, dispose } = createHttp({ baseURL: "/api" });
 | --------------------- | -------------------------------------------------------------------------------- | ----- |
 | `createHttp`          | 唯一装配入口                                                                     | 0.3.0 |
 | `Session`             | 会话类；`createHttp` 产出的 `session` 与 `new Session(options)` 是同一个类       | 0.3.1 |
-| `toErrorText`         | 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"操作失败，请稍后重试"` | 0.3.0 |
+| `toErrorText`         | 把 `NormalizedError` / `Error` 归一化为可展示文案，兜底 `"Request failed, please try again later"` | 0.3.0 |
 | `jsonTokenSerializer` | 默认 token 序列化器（`JSON.stringify` / `JSON.parse`）；`deserialize` 接收任意值，非字符串返回 `undefined`；`serialize` 始终返回字符串，无法序列化的值抛 `TypeError`（自 `0.6.1` 起） | 0.3.0 |
 
 类型导出包括：`CreateHttpOptions`、`HttpClient`、`HttpInterceptorsOptions`、`RefreshInterceptorsOptions`、`SessionOptions`、`SessionRefresh`、`SessionEventType`、`SessionEventPayload`、`SessionView`、`RestoreResult`、`RestoreOptions`、`RestoreStatus`、`RestoreRefresh`、`RefreshTokenStatus`、`SessionStorageOptions`、`RefreshTokenStrategy`、`TokenSerializer`、`JsonTokenSerializer`、`AuthTokens`、`TokenSnapshot`、`TokenStatus`、`SessionStorage`、`AuthFailure`、`RefreshContext`、`RefreshHandler`、`RefreshReason`、`RefreshWhen`、`ResponseCode`、`ResponseEnvelopeMeta`、`NormalizedError`、`HttpLogger`、`HttpLogData`、`ResponseUnwrapOptions`、`ApiEnvelope`、`ApiEnvelopeAdapter`、`ApiEnvelopeFields`、`EnvelopeFieldKeys`、`ApiKeyOptions`、`ApiKeyTransport`、`RequestFulfilled`、`RequestRejected`、`RequestInterceptor`、`RequestInterceptorSpec`、`ResponseFulfilled`、`ResponseRejected`、`ResponseInterceptor`、`ResponseInterceptorSpec`。
@@ -513,7 +513,7 @@ refresh: async ({ http, refreshToken, signal, reason }) => {
 | `unauthorized`  | `refreshCooldownMs`，默认 10s  | 只由 `unauthorized` 失败写入                               |
 | `bootstrap`     | 无                             | 失败不写入认证冷却（`0.7.0`）；本身可绕过冷却重试          |
 
-- 冷却期内再次调用 `refresh()` 会立即以 `Error`（`kind: "unknown"`，文案「登录已过期，请稍后重试」）拒绝；`bootstrap` 可绕过冷却。
+- 冷却期内再次调用 `refresh()` 会立即以 `Error`（`kind: "unknown"`，文案「Session expired, please try again later」）拒绝；`bootstrap` 可绕过冷却。
 - 并发刷新共享同一次请求，失败时按**所有参与原因**记录冷却，`refresh-failed` 的 `reason` 用 `+` 汇总（如 `proactive+unauthorized`，顺序取决于调用 / 加入顺序）。纯 `bootstrap` 失败不再影响 `unauthorized` 刷新；`bootstrap+unauthorized` 并发失败仍记 unauthorized 冷却。
 - `session.refresh()` 成功、显式 `login`（或 `setTokens` 以 `login` 事件写入）、跨 tab 同步到新 token 都会清空冷却；`clear()` / `logout()` 与以 `refresh` 事件写入的手动 `setTokens` 不重置冷却。
 - 是否派发 `invalid`：`unauthorized` 视为服务端权威失效，只要本地还有 token 就派发；`proactive` / `bootstrap` 只在 accessToken 已不可用时（`isAccessTokenValid()` 为 `false`）且本地仍有 token 时才派发，避免网络抖动把仍可用的会话踢下线。本地已无任何 token 时不派发。业务可用 payload 的 `recoverable` 决定是否软登出（`0.7.0`）。
@@ -722,7 +722,7 @@ interface NormalizedError {
 | `business` | HTTP 2xx 但业务码失败（由 `unwrap` 抛出的 `__business__` 错误） |
 | `unknown`  | 非 axios 错误，或拦截器 / 插槽内部错误                          |
 
-`raw` 是脱敏副本：axios 错误只保留 `isAxiosError` / `name` / `message` / `code` / `status` / `response.{ status, statusText, data }`，不会带出 `config.headers` 里的 Authorization；`raw.response.data` 保留供业务读取。归一化是幂等的，重放产生的新请求再次经过也不会重复包装。属性读取抛错的外部错误（Proxy / 抛错 getter）按 `kind: "unknown"` 兜底，消息无法读取时为 `"未知错误"`，不会让原生属性读取异常穿透归一化通道。
+`raw` 是脱敏副本：axios 错误只保留 `isAxiosError` / `name` / `message` / `code` / `status` / `response.{ status, statusText, data }`，不会带出 `config.headers` 里的 Authorization；`raw.response.data` 保留供业务读取。归一化是幂等的，重放产生的新请求再次经过也不会重复包装。属性读取抛错的外部错误（Proxy / 抛错 getter）按 `kind: "unknown"` 兜底，消息无法读取时为 `"Unknown error"`，不会让原生属性读取异常穿透归一化通道。
 
 > **当前边界**：归一化对非 `Error` 对象的 `__business__` 标记判定未单独包裹 `try/catch`——若传入的是 `Error` 实例且其 `__business__` getter 抛错，该异常会透出归一化通道；`toErrorText(error)` 读取 `message` 时也未对 Proxy / 抛错 getter 做捕获，这类异常对象会原样抛出。普通对象、AxiosError 字段 getter、Proxy 抛错对象（无抛错 `has` / `getPrototypeOf`）均已按 `unknown` 兜底。此外，开启 `logger` 时失败分支构造日志数据会读取 `normalized.raw?.config`，若 `raw` 是抛错 Proxy 会在 logger 拦截器处抛错并覆盖 `NormalizedError`（详见 [AGENTS](../AGENTS.md)）。
 
@@ -740,7 +740,7 @@ interface NormalizedError {
 
 `responseType: "blob"` / `"arraybuffer"` 的 4xx / 5xx：
 
-- `Blob` 只在 type 为空、含 `json` 或以 `text/` 开头时被当作文本：能解析 JSON 就用其中的 `message` / `msg` / `MSG`，解析失败则用纯文本；图片等非文本 Blob 不参与，回退为 `请求失败（status）`。
+- `Blob` 只在 type 为空、含 `json` 或以 `text/` 开头时被当作文本：能解析 JSON 就用其中的 `message` / `msg` / `MSG`，解析失败则用纯文本；图片等非文本 Blob 不参与，回退为 `Request failed (status)`。
 - `ArrayBuffer` / TypedArray 用 `TextDecoder` 尝试解析 JSON，解析失败保持原始错误体。
 
 ---
@@ -815,7 +815,7 @@ http.get("https://trusted.example.com/x", { allowCrossOriginAuth: true }); // �
 - **静态 `headers` 不过滤 origin**：`options.headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
 - **开发期警告**：
   - 装配期提示配置缺陷：「`jwt !== false`、未开启实例级 `allowCrossOriginAuth`、`baseURL` 是绝对 / 协议相对地址且解析不出 origin」（相对 `baseURL` 在无 `location` 环境是正常配置，不提示）、「`jwt: false` 且未传 `apiKey`」、「显式 `refreshLockName` 且 `storage: false`」。
-  - 请求期仅在 JWT 请求段、JWT 启用且未 `skipAuth`、`allowCrossOriginAuth`（请求级优先于实例级）未放行、`isSameOriginRequest(config)` 为 `false`、`isAbsoluteRequestUrl(config.baseURL)` 为 `false` 且会话确有 accessToken 时提示「跨域绝对 URL 未注入认证头」。仅有 API Key 时跳过跨域不触发该警告。
+  - 请求期仅在 JWT 请求段、JWT 启用且未 `skipAuth`、`allowCrossOriginAuth`（请求级优先于实例级）未放行、`isSameOriginRequest(config)` 为 `false`、`isAbsoluteRequestUrl(config.baseURL)` 为 `false` 且会话确有 accessToken 时提示「`Cross-origin absolute URL did not receive auth headers`」。仅有 API Key 时跳过跨域不触发该警告。
   - 都在非生产构建输出一次（同文案去重），不改变注入行为。
 - **持久化**：`strategy: "same"`（默认）会把 refreshToken 明文写入 `localStorage`，默认有效期 30 天。部署环境存在 XSS / 第三方脚本时，优先使用 `strategy: "omit"` + httpOnly cookie。持久化快照必须当作**不可信输入**：同源脚本可以改写它。
 - **CSRF**：`cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护；使用 cookie 方案时需由后端 / 网关约定 `SameSite`、双提交 token 或 `Origin` 校验。

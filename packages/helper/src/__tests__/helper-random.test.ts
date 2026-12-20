@@ -275,7 +275,7 @@ describe("randomIntegerWith", () => {
   it("拒绝非法边界与过大区间", () => {
     expect(() => randomIntegerWith(10, 1)).toThrow(RangeError);
     expect(() => randomIntegerWith(10, 1)).toThrow(
-      "[helper] randomIntegerWith: min 不能大于 max",
+      "[helper] randomIntegerWith: min must not be greater than max",
     );
     expect(() => randomIntegerWith(1.5, 3)).toThrow(RangeError);
     expect(() => randomIntegerWith(Number.NaN, 3)).toThrow(RangeError);
@@ -340,7 +340,7 @@ describe("randomFloatWith", () => {
   it("拒绝非法边界、过大区间与非法精度", () => {
     expect(() => randomFloatWith(2, 1)).toThrow(RangeError);
     expect(() => randomFloatWith(2, 1)).toThrow(
-      "[helper] randomFloatWith: min 不能大于 max",
+      "[helper] randomFloatWith: min must not be greater than max",
     );
     expect(() => randomFloatWith(Number.NaN, 1)).toThrow(RangeError);
     expect(() => randomFloatWith(0, Number.POSITIVE_INFINITY)).toThrow(RangeError);

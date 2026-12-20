@@ -37,15 +37,15 @@ describe("assertString", () => {
   it("消息包含来源路径", () => {
     expect(() =>
       assertString(1, { from: "createUser.name" }),
-    ).toThrow("[helper] createUser.name: 必须是字符串");
+    ).toThrow("[helper] createUser.name: must be a string");
   });
 
   it("message 覆盖消息正文，前缀与来源保留", () => {
     expect(() =>
-      assertString(1, { from: "createUser.name", message: "必须是名称字符串" }),
-    ).toThrow("[helper] createUser.name: 必须是名称字符串");
-    expect(() => assertString(1, { message: "自定义消息" })).toThrow(
-      "[helper] 自定义消息",
+      assertString(1, { from: "createUser.name", message: "name must be a string" }),
+    ).toThrow("[helper] createUser.name: name must be a string");
+    expect(() => assertString(1, { message: "custom message" })).toThrow(
+      "[helper] custom message",
     );
   });
 });
@@ -56,7 +56,7 @@ describe("assertNumber", () => {
     expect(() => assertNumber(0)).not.toThrow();
     expect(() => assertNumber(-1.5)).not.toThrow();
     expect(() => assertNumber(Number.NaN)).toThrow(RangeError);
-    expect(() => assertNumber(Number.NaN)).toThrow("[helper] 必须是有限数字");
+    expect(() => assertNumber(Number.NaN)).toThrow("[helper] must be a finite number");
     expect(() => assertNumber(Number.POSITIVE_INFINITY)).toThrow(RangeError);
     expect(() => assertNumber(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
     expect(() => assertNumber("1")).toThrow(TypeError);
@@ -96,7 +96,7 @@ describe("assertNumber", () => {
     }
     expect(() => assertNumber("1e999", { coerce: true })).toThrow(RangeError);
     expect(() => assertNumber("04", { coerce: true, from: "age" })).toThrow(
-      "[helper] age: 必须是数字",
+      "[helper] age: must be a number",
     );
 
     // coerce 只有布尔 true 生效，非布尔按严格模式处理
@@ -132,21 +132,21 @@ describe("assertInteger", () => {
     expect(() => assertInteger(1e20)).not.toThrow();
 
     expect(() => assertInteger(1.5)).toThrow(RangeError);
-    expect(() => assertInteger(1.5)).toThrow("[helper] 必须是整数");
+    expect(() => assertInteger(1.5)).toThrow("[helper] must be an integer");
     expect(() => assertInteger(Number.NaN)).toThrow(RangeError);
-    expect(() => assertInteger(Number.NaN)).toThrow("[helper] 必须是有限数字");
+    expect(() => assertInteger(Number.NaN)).toThrow("[helper] must be a finite number");
     expect(() => assertInteger(Number.POSITIVE_INFINITY)).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertInteger("42")).toThrow(TypeError);
-    expect(() => assertInteger("42")).toThrow("[helper] 必须是整数");
+    expect(() => assertInteger("42")).toThrow("[helper] must be an integer");
     expect(() => assertInteger(null)).toThrow(TypeError);
     expect(() =>
-      assertInteger(1.5, { from: "page", message: "必须是整数页码" }),
-    ).toThrow("[helper] page: 必须是整数页码");
+      assertInteger(1.5, { from: "page", message: "page must be an integer" }),
+    ).toThrow("[helper] page: page must be an integer");
     expect(() =>
       assertInteger(1.5, { from: "page" }),
-    ).toThrow("[helper] page: 必须是整数");
+    ).toThrow("[helper] page: must be an integer");
   });
 
   it("coerce: true 接受 JSON 数字字符串并按其数值判断整数", () => {
@@ -158,10 +158,10 @@ describe("assertInteger", () => {
 
     expect(() => assertInteger("3.5", { coerce: true })).toThrow(RangeError);
     expect(() => assertInteger("3.5", { coerce: true })).toThrow(
-      "[helper] 必须是整数",
+      "[helper] must be an integer",
     );
     expect(() => assertInteger("1e999", { coerce: true })).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     for (const value of ["0x10", "0b101", "+1", ".5", "5.", "", " 42", "01"]) {
       expect(() => assertInteger(value, { coerce: true })).toThrow(TypeError);
@@ -190,7 +190,7 @@ describe("assertScope / assertToScope", () => {
 
     // 严格模式不跨类型匹配
     expect(() => assertScope(1, ["1"])).toThrow(RangeError);
-    expect(() => assertScope(1, ["1"])).toThrow("[helper] value 必须在 scope 中");
+    expect(() => assertScope(1, ["1"])).toThrow("[helper] value must be in scope");
     expect(() => assertScope("1", [1])).toThrow(RangeError);
     expect(() => assertScope("A", ["a"])).toThrow(RangeError);
     expect(() => assertScope("a", [])).toThrow(RangeError);
@@ -199,43 +199,43 @@ describe("assertScope / assertToScope", () => {
   it("失败消息支持 from / message 覆盖", () => {
     expect(() =>
       assertScope("c", ["a", "b"], { from: "query.type" }),
-    ).toThrow("[helper] query.type: value 必须在 scope 中");
+    ).toThrow("[helper] query.type: value must be in scope");
     expect(() =>
-      assertScope("c", ["a", "b"], { message: "不支持的取值" }),
-    ).toThrow("[helper] 不支持的取值");
+      assertScope("c", ["a", "b"], { message: "unsupported value" }),
+    ).toThrow("[helper] unsupported value");
   });
 
   it("非法 val 与 scope 抛出约定 TypeError / RangeError", () => {
     expect(() => assertScope(null, ["a"])).toThrow(TypeError);
     expect(() => assertScope(null, ["a"])).toThrow(
-      "[helper] 必须是数字或字符串",
+      "[helper] must be a number or string",
     );
     expect(() => assertScope(true, [1, 2])).toThrow(TypeError);
     expect(() => assertScope({}, ["a"])).toThrow(TypeError);
     expect(() => assertScope(Symbol("x"), ["a"])).toThrow(TypeError);
     expect(() => assertScope(Number.NaN, [1])).toThrow(RangeError);
     expect(() => assertScope(Number.NaN, [1])).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertScope(Number.POSITIVE_INFINITY, [1])).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
 
     expect(() =>
       assertScope("a", null as unknown as (number | string)[]),
-    ).toThrow("[helper] scope 必须是数组");
+    ).toThrow("[helper] scope must be an array");
     expect(() =>
       assertScope("a", "ab" as unknown as (number | string)[]),
-    ).toThrow("[helper] scope 必须是数组");
+    ).toThrow("[helper] scope must be an array");
     expect(() =>
       assertScope("a", [null] as unknown as (number | string)[]),
-    ).toThrow("[helper] scope 元素必须是数字或字符串");
+    ).toThrow("[helper] scope elements must be numbers or strings");
     expect(() =>
       assertScope("a", [true] as unknown as (number | string)[]),
-    ).toThrow("[helper] scope 元素必须是数字或字符串");
+    ).toThrow("[helper] scope elements must be numbers or strings");
     expect(() =>
       assertScope("a", [Number.NaN]),
-    ).toThrow("[helper] scope 元素必须是有限数字");
+    ).toThrow("[helper] scope elements must be finite numbers");
     expect(() =>
       assertScope("a", [Number.NEGATIVE_INFINITY]),
     ).toThrow(RangeError);
@@ -245,7 +245,7 @@ describe("assertScope / assertToScope", () => {
     const revoked = Proxy.revocable(["a"], {});
     revoked.revoke();
     expect(() => assertScope("a", revoked.proxy as unknown as string[])).toThrow(
-      "[helper] scope 必须是数组",
+      "[helper] scope must be an array",
     );
 
     const lengthThrows = new Proxy(["a"], {
@@ -256,7 +256,7 @@ describe("assertScope / assertToScope", () => {
     });
     expect(() =>
       assertScope("a", lengthThrows as unknown as string[]),
-    ).toThrow("[helper] scope 必须是数组");
+    ).toThrow("[helper] scope must be an array");
 
     const elementThrows = new Proxy(["a", "b"], {
       get(target, key, receiver) {
@@ -266,7 +266,7 @@ describe("assertScope / assertToScope", () => {
     });
     expect(() =>
       assertScope("a", elementThrows as unknown as string[]),
-    ).toThrow("[helper] scope 元素必须是数字或字符串");
+    ).toThrow("[helper] scope elements must be numbers or strings");
   });
 
   it("coerce: true 把有限 JSON 数字字符串归一化为数字后比较", () => {
@@ -288,10 +288,10 @@ describe("assertScope / assertToScope", () => {
     expect(assertToScope("ok", ["ok"], { coerce: true })).toBe("ok");
     // 溢出为 Infinity 的 JSON 数字字符串按非有限值拒绝
     expect(() => assertScope("1e999", [18], { coerce: true })).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertScope("18", ["1e999"], { coerce: true })).toThrow(
-      "[helper] scope 元素必须是有限数字",
+      "[helper] scope elements must be finite numbers",
     );
   });
 
@@ -319,23 +319,23 @@ describe("assertRangeNumber", () => {
     expect(() => assertRangeNumber(1, 1)).not.toThrow();
     expect(() => assertRangeNumber(2, 1)).toThrow(RangeError);
     expect(() => assertRangeNumber(2, 1, { from: "range" })).toThrow(
-      "[helper] range: min 不能大于 max",
+      "[helper] range: min must not be greater than max",
     );
   });
 
   it("非有限边界抛 RangeError，消息与 min > max 区分", () => {
     expect(() => assertRangeNumber(Number.NaN, 1)).toThrow(
-      "[helper] min 和 max 必须是有效数字",
+      "[helper] min and max must be finite numbers",
     );
     expect(() => assertRangeNumber(1, Number.NaN)).toThrow(
-      "[helper] min 和 max 必须是有效数字",
+      "[helper] min and max must be finite numbers",
     );
     expect(() => assertRangeNumber(0, Number.POSITIVE_INFINITY)).toThrow(
       RangeError,
     );
     expect(() =>
       assertRangeNumber(Number.NEGATIVE_INFINITY, 0, { from: "range" }),
-    ).toThrow("[helper] range: min 和 max 必须是有效数字");
+    ).toThrow("[helper] range: min and max must be finite numbers");
   });
 
   it("默认严格模式拒绝字符串边界，coerce: true 接受 JSON 数字字符串", () => {
@@ -348,7 +348,7 @@ describe("assertRangeNumber", () => {
     ).not.toThrow();
     expect(() =>
       assertRangeNumber("10", "2", { coerce: true }),
-    ).toThrow("[helper] min 不能大于 max");
+    ).toThrow("[helper] min must not be greater than max");
     expect(() =>
       assertRangeNumber("0x10", "10", { coerce: true }),
     ).toThrow(TypeError);
@@ -452,17 +452,17 @@ describe("assertRecordArray", () => {
 
   it("元素错误消息带下标", () => {
     expect(() => assertRecordArray([{ a: 1 }, 1], { from: "list" })).toThrow(
-      "[helper] list[1]: 必须是普通对象",
+      "[helper] list[1]: must be a plain object",
     );
     expect(() => assertRecordArray([1], { from: "createUser.list" })).toThrow(
-      "[helper] createUser.list[0]: 必须是普通对象",
+      "[helper] createUser.list[0]: must be a plain object",
     );
   });
 
   it("message 覆盖元素错误正文", () => {
     expect(() =>
-      assertRecordArray([1], { from: "list", message: "列表格式错误" }),
-    ).toThrow("[helper] list[0]: 列表格式错误");
+      assertRecordArray([1], { from: "list", message: "invalid list format" }),
+    ).toThrow("[helper] list[0]: invalid list format");
   });
 });
 
@@ -523,7 +523,7 @@ describe("入参兜底", () => {
     );
     expect(() =>
       assertRangeNumber(Symbol("min") as unknown as number, 1),
-    ).toThrow("[helper] min 和 max 必须是数字");
+    ).toThrow("[helper] min and max must be numbers");
   });
 
   it("options 传入非对象时仍保持 TypeError 与 [helper] 前缀", () => {
@@ -563,7 +563,7 @@ describe("入参兜底", () => {
 
     expect(() => assertString(1, revokedOptions)).toThrow(TypeError);
     expect(() => assertString(1, revokedOptions)).toThrow(
-      "[helper] 必须是字符串",
+      "[helper] must be a string",
     );
     expect(() => assertString("a", revokedOptions)).not.toThrow();
     expect(() => assertArray([], revokedOptions)).not.toThrow();
@@ -590,7 +590,7 @@ describe("入参兜底", () => {
     ) as unknown as { from?: string; message?: string; allowEmpty?: boolean };
 
     expect(() => assertString(1, throwingOptions)).toThrow(
-      "[helper] 必须是字符串",
+      "[helper] must be a string",
     );
     expect(() => assertArray([], throwingOptions)).not.toThrow();
   });
@@ -602,14 +602,14 @@ describe("入参兜底", () => {
       assertArray(revoked.proxy, Symbol("fn") as unknown as { from?: string }),
     ).toThrow(TypeError);
     expect(() => assertArray(revoked.proxy)).toThrow(
-      "[helper] 必须是数组",
+      "[helper] must be an array",
     );
     expect(() => assertRecordArray(revoked.proxy)).toThrow(
-      "[helper] 必须是数组",
+      "[helper] must be an array",
     );
     expect(() =>
       assertRecord(revoked.proxy, { allowEmpty: false }),
-    ).toThrow("[helper] 必须是普通对象");
+    ).toThrow("[helper] must be a plain object");
   });
 
   it("无法枚举键的普通对象代理在 allowEmpty:false 时抛 TypeError", () => {
@@ -625,7 +625,7 @@ describe("入参兜底", () => {
     expect(() => assertRecord(proxy)).not.toThrow();
     expect(() =>
       assertRecord(proxy, { allowEmpty: false, from: "payload" }),
-    ).toThrow("[helper] payload: 必须是普通对象");
+    ).toThrow("[helper] payload: must be a plain object");
     expect(() => assertRecord(proxy, { allowEmpty: false })).toThrow(TypeError);
   });
 
@@ -637,7 +637,7 @@ describe("入参兜底", () => {
       },
     });
     expect(() => assertRecordArray(lengthThrows)).toThrow(
-      "[helper] 必须是数组",
+      "[helper] must be an array",
     );
 
     const elementThrows = new Proxy([{ a: 1 }, { b: 2 }], {
@@ -648,18 +648,18 @@ describe("入参兜底", () => {
     });
     expect(() =>
       assertRecordArray(elementThrows, { from: " list " }),
-    ).toThrow("[helper] list[1]: 必须是普通对象");
+    ).toThrow("[helper] list[1]: must be a plain object");
     expect(() =>
       assertRecordArray(elementThrows, {
         from: "list",
-        message: "列表格式错误",
+        message: "invalid list format",
       }),
-    ).toThrow("[helper] list[1]: 列表格式错误");
+    ).toThrow("[helper] list[1]: invalid list format");
     expect(() =>
       assertRecordArray(elementThrows, {
         message: 123 as unknown as string,
       }),
-    ).toThrow("[helper] 必须是普通对象");
+    ).toThrow("[helper] must be a plain object");
   });
 
   it("assertRecordArray 的 options 为已撤销 Proxy 时仍按未传处理", () => {
@@ -668,7 +668,7 @@ describe("入参兜底", () => {
     expect(() => assertRecordArray([{}], revoked.proxy)).not.toThrow();
     expect(() =>
       assertRecordArray([1], revoked.proxy as unknown as { from?: string }),
-    ).toThrow("[helper] 必须是普通对象");
+    ).toThrow("[helper] must be a plain object");
   });
 });
 describe("断言返回包装函数 assertTo*", () => {
@@ -679,12 +679,12 @@ describe("断言返回包装函数 assertTo*", () => {
 
     expect(() => assertToString(1)).toThrow(TypeError);
     expect(() => assertToString(null, { from: "name" })).toThrow(
-      "[helper] name: 必须是字符串",
+      "[helper] name: must be a string",
     );
     expect(() => assertToString("", { allowEmpty: false })).toThrow(RangeError);
     expect(() =>
-      assertToString("", { allowEmpty: false, message: "名称不能为空" }),
-    ).toThrow("[helper] 名称不能为空");
+      assertToString("", { allowEmpty: false, message: "name must not be empty" }),
+    ).toThrow("[helper] name must not be empty");
   });
 
   it("assertToNumber 断言成功返回有限数字，coerce: true 返回转换后的数字", () => {
@@ -694,7 +694,7 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(() => assertToNumber(Number.POSITIVE_INFINITY)).toThrow(RangeError);
     expect(() => assertToNumber("1")).toThrow(TypeError);
     expect(() => assertToNumber(null, { from: "age" })).toThrow(
-      "[helper] age: 必须是数字",
+      "[helper] age: must be a number",
     );
 
     expect(assertToNumber("18", { coerce: true })).toBe(18);
@@ -711,20 +711,20 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(assertToInteger("-7", { coerce: true })).toBe(-7);
     expect(assertToInteger("1e2", { coerce: true })).toBe(100);
     expect(assertToInteger("3.0", { coerce: true })).toBe(3);
-    expect(() => assertToInteger(1.5)).toThrow("[helper] 必须是整数");
+    expect(() => assertToInteger(1.5)).toThrow("[helper] must be an integer");
     expect(() => assertToInteger(Number.NaN)).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertToInteger("3.5", { coerce: true })).toThrow(
-      "[helper] 必须是整数",
+      "[helper] must be an integer",
     );
     expect(() => assertToInteger("1e999", { coerce: true })).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertToInteger("0x10", { coerce: true })).toThrow(TypeError);
     expect(() =>
       assertToInteger("42", { from: "count" }),
-    ).toThrow("[helper] count: 必须是整数");
+    ).toThrow("[helper] count: must be an integer");
   });
 
   it("assertToRangeNumber 校验值在闭区间内并返回原数字", () => {
@@ -741,44 +741,44 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(() => assertToRangeNumber(null, 1, 10)).toThrow(TypeError);
     expect(() => assertToRangeNumber(0, 1, 10)).toThrow(RangeError);
     expect(() => assertToRangeNumber(11, 1, 10)).toThrow(
-      "[helper] value 必须在 min 和 max 之间",
+      "[helper] value must be between min and max",
     );
     expect(() => assertToRangeNumber(Number.NaN, 1, 10)).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertToRangeNumber(Number.POSITIVE_INFINITY, 1, 10)).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() => assertToRangeNumber("1e999", 1, 10, { coerce: true })).toThrow(
-      "[helper] 必须是有限数字",
+      "[helper] must be a finite number",
     );
     expect(() =>
       assertToRangeNumber(11, 1, 10, { from: "pagination.page" }),
-    ).toThrow("[helper] pagination.page: value 必须在 min 和 max 之间");
+    ).toThrow("[helper] pagination.page: value must be between min and max");
     expect(() =>
-      assertToRangeNumber(11, 1, 10, { message: "页码超出范围" }),
-    ).toThrow("[helper] 页码超出范围");
+      assertToRangeNumber(11, 1, 10, { message: "page out of range" }),
+    ).toThrow("[helper] page out of range");
 
     // 区间本身非法时先由区间校验抛错
     expect(() => assertToRangeNumber(5, "1" as unknown as number, 10)).toThrow(
       TypeError,
     );
     expect(() => assertToRangeNumber(5, Number.NaN, 10)).toThrow(
-      "[helper] min 和 max 必须是有效数字",
+      "[helper] min and max must be finite numbers",
     );
     expect(() => assertToRangeNumber(5, 0, Number.POSITIVE_INFINITY)).toThrow(
       RangeError,
     );
     expect(() => assertToRangeNumber(5, 10, 1)).toThrow(
-      "[helper] min 不能大于 max",
+      "[helper] min must not be greater than max",
     );
     // 区间非法优先于 value 类型错误
     expect(() => assertToRangeNumber("x", 10, 1)).toThrow(
-      "[helper] min 不能大于 max",
+      "[helper] min must not be greater than max",
     );
     expect(() =>
       assertToRangeNumber("5", "10", "1", { coerce: true }),
-    ).toThrow("[helper] min 不能大于 max");
+    ).toThrow("[helper] min must not be greater than max");
   });
 
   it("assertToPrecision 断言成功返回精度数字，coerce: true 返回转换后的数字", () => {
@@ -793,10 +793,10 @@ describe("断言返回包装函数 assertTo*", () => {
     );
     expect(() =>
       assertToPrecision("2" as unknown as number, { from: "format" }),
-    ).toThrow("[helper] format: precision 必须是数字");
+    ).toThrow("[helper] format: precision must be a number");
     expect(() =>
       assertToPrecision("0x2" as unknown as number, { coerce: true }),
-    ).toThrow("[helper] precision 必须是数字");
+    ).toThrow("[helper] precision must be a number");
   });
 
   it("assertToArray 断言成功返回原数组与引用，失败沿用 assertArray 错误", () => {
@@ -805,7 +805,7 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(() => assertToArray([], { allowEmpty: false })).toThrow(RangeError);
     expect(() => assertToArray({})).toThrow(TypeError);
     expect(() => assertToArray([], { allowEmpty: false, from: "ids" })).toThrow(
-      "[helper] ids: 数组不能为空",
+      "[helper] ids: array must not be empty",
     );
   });
 
@@ -819,7 +819,7 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(() => assertToRecord({}, { allowEmpty: false })).toThrow(RangeError);
     expect(() =>
       assertToRecord(null, { from: "createUser.payload" }),
-    ).toThrow("[helper] createUser.payload: 必须是普通对象");
+    ).toThrow("[helper] createUser.payload: must be a plain object");
   });
 
   it("assertToRecordArray 断言成功返回原数组与引用，支持泛型返回", () => {
@@ -828,7 +828,7 @@ describe("断言返回包装函数 assertTo*", () => {
     expect(records).toBe(list);
     expect(records[0]!.id).toBe(1);
     expect(() => assertToRecordArray([1], { from: "list" })).toThrow(
-      "[helper] list[0]: 必须是普通对象",
+      "[helper] list[0]: must be a plain object",
     );
     expect(() => assertToRecordArray([], { allowEmpty: false })).toThrow(
       RangeError,
@@ -840,15 +840,15 @@ describe("断言返回包装函数 assertTo*", () => {
     const revoked = Proxy.revocable({ from: "x" }, {});
     revoked.revoke();
     expect(() => assertToString(1, revoked.proxy)).toThrow(
-      "[helper] 必须是字符串",
+      "[helper] must be a string",
     );
     expect(() =>
       assertToArray(revoked.proxy as unknown as unknown[], {
         from: "items",
       }),
-    ).toThrow("[helper] items: 必须是数组");
+    ).toThrow("[helper] items: must be an array");
     expect(() => assertToRecord(revoked.proxy, { allowEmpty: false })).toThrow(
-      "[helper] 必须是普通对象",
+      "[helper] must be a plain object",
     );
   });
 });

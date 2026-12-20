@@ -301,14 +301,14 @@ class MapperInstance implements MapperQuery {
     return new MapperInstance(this.source, this.paths, true);
   }
 
-  private requiredError(kind: "字段缺失" | "类型不符"): MapperError {
+  private requiredError(kind: "field missing" | "type mismatch"): MapperError {
     const firstPath = this.paths[0];
     const issue: MapperIssue =
       firstPath === undefined
-        ? { path: "<query>", message: "字段缺失（未声明候选键）" }
+        ? { path: "<query>", message: "field missing (no candidate keys declared)" }
         : {
             path: firstPath.join("."),
-            message: `${kind}（尝试 ${describePaths(this.paths)}）`,
+            message: `${kind} (tried ${describePaths(this.paths)})`,
           };
     return new MapperError(undefined, [issue]);
   }
@@ -328,7 +328,7 @@ class MapperInstance implements MapperQuery {
     for (const path of this.paths) {
       const raw = resolvePath(this.source, path);
       // 空白字符串仍参与解析（是否有效由终结器决定），但 required 失败时
-      // 归类为「字段缺失」而不是「类型不符」，与声明式字段保持一致。
+      // 归类为 "field missing" 而不是 "type mismatch"，与声明式字段保持一致。
       if (
         raw !== undefined &&
         raw !== null &&
@@ -340,7 +340,7 @@ class MapperInstance implements MapperQuery {
       if (result !== INVALID) return this.applyMap(result, map);
     }
     if (this.isRequired) {
-      throw this.requiredError(sawValue ? "类型不符" : "字段缺失");
+      throw this.requiredError(sawValue ? "type mismatch" : "field missing");
     }
     return this.applyMap(defaultVal, map);
   }

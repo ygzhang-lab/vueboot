@@ -66,7 +66,7 @@ export function createRequestApp(App: Component) {
 1. 每个请求 `createEventManager()` + `isolate: true`；
 2. 组件内只用 `useEvent` / `useEventOnce` / `useEventManager`（走 inject）；
 3. **SSR 下禁止使用 `eventBus` 门面**；
-4. 非浏览器环境且未开 `isolate` 时，开发环境会输出 `检测到非浏览器环境` 警告；
+4. 非浏览器环境且未开 `isolate` 时，开发环境会输出 `Non-browser environment detected` 警告；
 5. 请求结束可按需调用 `manager.clear()` 兜底清理监听器。
 
 ## 类型化 manager 的跨模块共享

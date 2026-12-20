@@ -115,7 +115,7 @@ function readableMessage(error: unknown): string {
   } catch {
     /* Proxy / 抛错 getter：返回兜底文案 */
   }
-  return "未知错误";
+  return "Unknown error";
 }
 
 /** 安全读取 error.config（属性读取抛错时视为没有） */
@@ -144,7 +144,7 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     return {
       kind: "business",
       code: business.code,
-      message: business.message?.trim() ? business.message : "业务处理失败",
+      message: business.message?.trim() ? business.message : "Business request failed",
       config: business.config,
       raw: business.raw ?? business,
     };
@@ -173,7 +173,7 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     if (axiosError.code === "ERR_CANCELED") {
       return {
         kind: "canceled",
-        message: "请求已取消",
+        message: "Request canceled",
         config: axiosError.config,
         raw: safeAxiosRaw(axiosError),
       };
@@ -185,7 +185,7 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     ) {
       return {
         kind: "timeout",
-        message: "请求超时，请稍后重试",
+        message: "Request timed out, please try again later",
         config: axiosError.config,
         raw: safeAxiosRaw(axiosError),
       };
@@ -193,7 +193,7 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     if (!axiosError.response) {
       return {
         kind: "network",
-        message: "网络异常，请检查连接",
+        message: "Network error, please check your connection",
         config: axiosError.config,
         raw: safeAxiosRaw(axiosError),
       };
@@ -204,14 +204,14 @@ async function normalize(error: unknown): Promise<NormalizedError> {
     return {
       kind: "http",
       status,
-      message: pickServerMessage(body) ?? `请求失败（${status}）`,
+      message: pickServerMessage(body) ?? `Request failed (${status})`,
       config: axiosError.config,
       raw: safeAxiosRaw(axiosError),
     };
   } catch {
     return {
       kind: "unknown",
-      message: "未知错误",
+      message: "Unknown error",
       config: readConfig(error),
       raw: error,
     };
@@ -280,12 +280,12 @@ function pickServerMessage(data: unknown): string | undefined {
  * NormalizedError / Error → 可展示文案。
  *
  * @param error 任意错误值；`null` / 非对象 / 空文案会落到默认兜底
- * @returns 非空文案；无法提取时返回 `"操作失败，请稍后重试"`
+ * @returns 非空文案；无法提取时返回 `"Request failed, please try again later"`
  *
  * @example
  * ```ts
- * toErrorText(new Error("网络异常")); // "网络异常"
- * toErrorText(null); // "操作失败，请稍后重试"
+ * toErrorText(new Error("Network error")); // "Network error"
+ * toErrorText(null); // "Request failed, please try again later"
  * ```
  */
 export function toErrorText(error: unknown): string {
@@ -299,5 +299,5 @@ export function toErrorText(error: unknown): string {
     return normalized.message;
   }
   if (error instanceof Error && error.message.trim()) return error.message;
-  return "操作失败，请稍后重试";
+  return "Request failed, please try again later";
 }

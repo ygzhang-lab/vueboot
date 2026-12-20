@@ -20,7 +20,7 @@ export function debounce<T extends (...args: any[]) => any>(
   delay = 150,
 ): (...args: Parameters<T>) => void {
   if (typeof fn !== "function") {
-    throw new TypeError("[helper] debounce: fn 必须是函数");
+    throw new TypeError("[helper] debounce: fn must be a function");
   }
   const wait = normalizeDelay(delay, 150);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -45,7 +45,7 @@ export function throttle<T extends (...args: any[]) => any>(
   delay = 500,
 ): (...args: Parameters<T>) => void {
   if (typeof fn !== "function") {
-    throw new TypeError("[helper] throttle: fn 必须是函数");
+    throw new TypeError("[helper] throttle: fn must be a function");
   }
   const wait = normalizeDelay(delay, 500);
   // -Infinity 保证首次调用无论当前时间戳（含假定时器的 0）都走立即执行分支

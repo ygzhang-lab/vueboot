@@ -43,7 +43,7 @@ describe("detectTouchSupport 触屏能力探查", () => {
     vi.stubGlobal("navigator", { maxTouchPoints: 0 });
     vi.stubGlobal("window", {
       matchMedia: () => {
-        throw new Error("受限 WebView");
+        throw new Error("restricted WebView");
       },
     });
     expect(detectTouchSupport()).toBe(false);
@@ -56,7 +56,7 @@ describe("readAndroidVersionFromClientHints UA-CH Android 版本读取", () => {
       userAgentData: {
         platform: "Android",
         getHighEntropyValues: async () => {
-          throw new Error("权限被拒绝");
+          throw new Error("permission denied");
         },
       },
     });

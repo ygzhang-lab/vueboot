@@ -15,7 +15,7 @@ describe("链式 required", () => {
     );
     expect(err.api).toBeUndefined();
     expect(err.issues[0]?.path).toBe("id");
-    expect(err.issues[0]?.message).toBe("字段缺失（尝试 id / data.id）");
+    expect(err.issues[0]?.message).toBe("field missing (tried id / data.id)");
   });
 
   it("候选存在但类型不符时 message 为类型不符", () => {
@@ -23,7 +23,7 @@ describe("链式 required", () => {
       MapperQuery({ n: "18" }).keys("n").required().integer(),
     );
     expect(err.issues[0]?.path).toBe("n");
-    expect(err.issues[0]?.message).toBe("类型不符（尝试 n）");
+    expect(err.issues[0]?.message).toBe("type mismatch (tried n)");
   });
 
   it("任一候选命中即满足 required", () => {
@@ -44,21 +44,21 @@ describe("链式 required", () => {
   it("未声明候选键时 path 为 <query>", () => {
     const err = expectSingleIssue(() => MapperQuery({}).required().integer());
     expect(err.issues[0]?.path).toBe("<query>");
-    expect(err.issues[0]?.message).toBe("字段缺失（未声明候选键）");
+    expect(err.issues[0]?.message).toBe("field missing (no candidate keys declared)");
   });
 
   it("只有空白字符串候选时归类为字段缺失", () => {
     const err = expectSingleIssue(() =>
       MapperQuery({ id: "   " }).keys("id").required().integer(),
     );
-    expect(err.issues[0]?.message).toBe("字段缺失（尝试 id）");
+    expect(err.issues[0]?.message).toBe("field missing (tried id)");
   });
 
   it("空白字符串与非空类型不符同时出现时归类为类型不符", () => {
     const err = expectSingleIssue(() =>
       MapperQuery({ a: "   ", b: "x" }).keys("a", "b").required().integer(),
     );
-    expect(err.issues[0]?.message).toBe("类型不符（尝试 a / b）");
+    expect(err.issues[0]?.message).toBe("type mismatch (tried a / b)");
   });
 
   it("数字下标路径在 issue 中以点号连接", () => {

@@ -37,15 +37,21 @@ const router = createRouter({
     },
     {
       path: '/docs',
-      name: 'docs',
-      component: () => import('@/views/DocsView.vue'),
-      meta: { title: '包介绍' },
-    },
-    {
-      path: '/docs/:id',
-      name: 'package-doc',
-      component: () => import('@/views/PackageDocView.vue'),
-      meta: { title: '包介绍' },
+      component: () => import('@/views/DocsLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'docs',
+          component: () => import('@/views/DocsView.vue'),
+          meta: { title: '包介绍' },
+        },
+        {
+          path: ':id',
+          name: 'package-doc',
+          component: () => import('@/views/PackageDocView.vue'),
+          meta: { title: '包介绍' },
+        },
+      ],
     },
     {
       path: '/:pathMatch(.*)*',

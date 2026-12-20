@@ -16,6 +16,7 @@ import {
 } from "./types";
 import {
   INVALID,
+  isArrayValue,
   normalizeKeys,
   optionObject,
   resolveStringList,
@@ -157,9 +158,16 @@ export class FieldImpl<T> implements Field<T> {
   }
 }
 
-/** 运行时判断一个值是否是本包创建的字段描述符 */
+/**
+ * 运行时判断一个值是否是本包创建的字段描述符。
+ * revoked Proxy 会让 `instanceof` 抛原生 `TypeError`，这里按非字段处理。
+ */
 export function isField(value: unknown): value is Field<unknown> {
-  return value instanceof FieldImpl;
+  try {
+    return value instanceof FieldImpl;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -256,7 +264,7 @@ export function boolCore(options: MapperBoolOptions): FieldCore<boolean> {
 export function oneOfCore<T extends string | number>(
   allowed: readonly T[],
 ): FieldCore<T> {
-  if (!Array.isArray(allowed)) {
+  if (!isArrayValue(allowed)) {
     throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
   }
   return {

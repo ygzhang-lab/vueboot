@@ -1,5 +1,7 @@
 # @vueboot/mapper
 
+← [VueBoot](../../../README.md) · [Mapper 使用指南（README）](../README.md) · [Mapper 接口参考（API）](./API.md)
+
 ## 0.9.0
 
 No changes in this release.
@@ -8,7 +10,7 @@ No changes in this release.
 
 ### Minor Changes
 
-- ba9700d: `int()` / `Mapper.int()` 更名为 `integer()` / `Mapper.integer()`，旧名保留为废弃别名并在 `0.9.0` 移除。`integer()` 新增 `roundMode` 选项（默认 `trunc`），把浮点数按策略转为整数；`float()` / `Mapper.float()` 新增 `precision` / `roundMode` 精度选项。
+- ba9700d: `int()` / `Mapper.int()` 更名为 `integer()` / `Mapper.integer()`，旧名保留为废弃别名。原计划在 `0.9.0` 移除，但为免破坏性变更，`0.9.0` 实际仍保留该别名，移除留待后续版本。`integer()` 新增 `roundMode` 选项（默认 `trunc`），把浮点数按策略转为整数；`float()` / `Mapper.float()` 新增 `precision` / `roundMode` 精度选项。
 
 ## 0.7.0
 

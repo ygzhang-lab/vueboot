@@ -40,17 +40,34 @@ export function resolvePath(
 
   for (const segment of segments) {
     if (current === null || current === undefined) return undefined;
-    if (typeof current !== "object") return undefined;
-    if (typeof segment === "string" && FORBIDDEN_KEYS.has(segment))
+    try {
+      if (typeof current !== "object") return undefined;
+      if (typeof segment === "string" && FORBIDDEN_KEYS.has(segment))
+        return undefined;
+      if (isArrayValue(current) && !isIndexSegment(segment)) return undefined;
+      const container = current as Record<Segment, unknown>;
+      if (!Object.prototype.hasOwnProperty.call(container, segment))
+        return undefined;
+      current = container[segment];
+    } catch {
+      // Proxy / 抛错 getter / revoked Proxy 一律按不可达处理
       return undefined;
-    if (Array.isArray(current) && !isIndexSegment(segment)) return undefined;
-    const container = current as Record<Segment, unknown>;
-    if (!Object.prototype.hasOwnProperty.call(container, segment))
-      return undefined;
-    current = container[segment];
+    }
   }
 
   return current;
+}
+
+/**
+ * 异常安全的数组判断：revoked Proxy 会让 `Array.isArray` 抛 `TypeError`，
+ * 这里统一按「不是数组」处理，避免校验器自身抛原生异常。
+ */
+export function isArrayValue(value: unknown): value is unknown[] {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
 }
 
 /** 数组下标段：非负整数，或纯数字字符串（`"length"` 之类不属于 JSON 数据） */
@@ -80,11 +97,20 @@ export function toFiniteNumber(value: unknown): number | undefined {
 export function isPlainRecord(
   value: unknown,
 ): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    isArrayValue(value)
+  ) {
     return false;
   }
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  try {
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    // Proxy 的 getPrototypeOf trap 抛错时按非普通对象处理
+    return false;
+  }
 }
 
 /**
@@ -131,12 +157,12 @@ export function toBoolLoose(
 export function normalizeKeys(
   candidates: readonly KeysInput[],
 ): PathSegments[] {
-  if (!Array.isArray(candidates) || candidates.length === 0) {
+  if (!isArrayValue(candidates) || candidates.length === 0) {
     throw new Error("keys() 至少需要一个候选键或路径");
   }
   return candidates.map((candidate) => {
     if (typeof candidate === "string") return [candidate];
-    if (!Array.isArray(candidate)) {
+    if (!isArrayValue(candidate)) {
       throw new TypeError(
         "[mapper] keys() 的候选必须是字符串或字符串数组",
       );
@@ -169,7 +195,7 @@ export function normalizeKeys(
  * @throws {TypeError} 传入数组
  */
 export function optionObject<T extends object>(value: unknown): Partial<T> {
-  if (Array.isArray(value)) {
+  if (isArrayValue(value)) {
     throw new TypeError("[mapper] options 必须是普通对象");
   }
   if (value === null || typeof value !== "object") return {};
@@ -196,7 +222,7 @@ export function resolveStringList(
   value: unknown,
   fallback: readonly string[],
 ): readonly string[] {
-  return Array.isArray(value) ? (value as readonly string[]) : fallback;
+  return isArrayValue(value) ? (value as readonly string[]) : fallback;
 }
 
 /**
@@ -208,7 +234,7 @@ export function resolveStringList(
 export function normalizeMap<T>(map: unknown): readonly MapperMapFn<T>[] {
   if (map === undefined || map === null) return [];
   if (typeof map === "function") return [map as MapperMapFn<T>];
-  if (Array.isArray(map)) {
+  if (isArrayValue(map)) {
     for (const item of map) {
       if (typeof item !== "function") {
         throw new TypeError(
@@ -363,7 +389,7 @@ export function normalizeBooleanDefault(value: unknown): boolean {
 
 /** 数组终结器的兜底值：非数组回退空数组（保留原数组引用） */
 export function normalizeArrayDefault<T>(value: unknown): T[] {
-  return Array.isArray(value) ? (value as T[]) : [];
+  return isArrayValue(value) ? (value as T[]) : [];
 }
 
 /** 对象终结器 / 字段的兜底值：非普通对象回退空对象（保留原对象引用） */
@@ -382,7 +408,7 @@ export function assertOneOfAllowed<T extends string | number>(
   allowed: readonly T[],
   defaultVal: T,
 ): void {
-  if (!Array.isArray(allowed)) {
+  if (!isArrayValue(allowed)) {
     throw new TypeError("[mapper] oneOf() 的 allowed 必须是数组");
   }
   for (const value of allowed) {

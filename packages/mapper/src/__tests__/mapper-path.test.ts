@@ -2,9 +2,19 @@ import { describe, expect, it } from "vitest";
 import { MapperQuery } from "../index";
 
 describe("链式入口", () => {
-  it("MapperQuery 是唯一链式入口", () => {
+  it("按多级路径从源对象取值", () => {
     const source = { data: { name: "Tom" } };
     expect(MapperQuery(source).keys(["data", "name"]).string()).toBe("Tom");
+  });
+
+  it("源对象属性 getter 抛错时按不可达处理", () => {
+    const source = {
+      get name(): string {
+        throw new Error("source getter boom");
+      },
+    };
+    expect(MapperQuery(source).keys("name").string("兜底")).toBe("兜底");
+    expect(MapperQuery(source).keys("name").exists()).toBe(false);
   });
 });
 
@@ -103,5 +113,12 @@ describe("数组下标硬化", () => {
   it("下标可命中，越界回退默认值", () => {
     expect(MapperQuery(source).keys(["items", "0", "id"]).integer()).toBe(7);
     expect(MapperQuery(source).keys(["items", "9", "id"]).integer(-1)).toBe(-1);
+  });
+
+  it("前导零、负数与小数下标均不视为数组下标", () => {
+    const withProps = { items: Object.assign([{ id: 7 }], { "01": { id: 8 } }) };
+    expect(MapperQuery(withProps).keys(["items", "01"]).raw()).toBeUndefined();
+    expect(MapperQuery(source).keys(["items", "-1"]).integer(-1)).toBe(-1);
+    expect(MapperQuery(source).keys(["items", "1.0"]).integer(-1)).toBe(-1);
   });
 });

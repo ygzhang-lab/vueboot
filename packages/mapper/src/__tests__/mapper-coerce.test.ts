@@ -17,6 +17,8 @@ const FLOAT_REJECTS: readonly unknown[] = [
   "0o17",
   "Infinity",
   "NaN",
+  "1e400",
+  "-1e400",
   "1_000",
   "+1",
   ".5",
@@ -173,6 +175,13 @@ describe("bool 宽松转换", () => {
     expect(MapperQuery({ v: [] }).keys("v").bool(false)).toBe(true);
   });
 
+  it("valueOf 返回 null / undefined 时按 true 处理", () => {
+    const nullObject = { valueOf: () => null };
+    const undefinedObject = { valueOf: () => undefined };
+    expect(MapperQuery({ v: nullObject }).keys("v").bool(false)).toBe(true);
+    expect(MapperQuery({ v: undefinedObject }).keys("v").bool(false)).toBe(true);
+  });
+
   it("bigint 非零为 true、0n 为 false", () => {
     expect(MapperQuery({ v: 1n }).keys("v").bool(false)).toBe(true);
     expect(MapperQuery({ v: 0n }).keys("v").bool(true)).toBe(false);
@@ -212,6 +221,22 @@ describe("bool 宽松转换", () => {
     const options = { falseStrings: [...DEFAULT_FALSE_STRINGS, "nein"] };
     expect(MapperQuery({ v: "nein" }).keys("v").bool(true, options)).toBe(false);
     expect(MapperQuery({ v: "on" }).keys("v").bool(false, options)).toBe(true);
+  });
+
+  it("真假集合同时命中时以假集合为准", () => {
+    expect(
+      MapperQuery({ v: "both" })
+        .keys("v")
+        .bool(true, { trueStrings: ["both"], falseStrings: ["both"] }),
+    ).toBe(false);
+  });
+
+  it("自定义集合元素不做 trim / 小写归一化，按原值比对", () => {
+    expect(
+      MapperQuery({ v: "ko" })
+        .keys("v")
+        .bool(true, { trueStrings: [], falseStrings: ["KO"] }),
+    ).toBe(true);
   });
 });
 

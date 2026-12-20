@@ -1,21 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { MapperError, MapperQuery } from "../index";
+import { mapperErrorOf } from "./helpers";
 
-function catchIssue(run: () => unknown) {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(MapperError);
-    const err = error as MapperError;
-    expect(err.issues).toHaveLength(1);
-    return err;
-  }
-  expect.unreachable("应当抛出 MapperError");
+function expectSingleIssue(run: () => unknown): MapperError {
+  const err = mapperErrorOf(run);
+  expect(err.issues).toHaveLength(1);
+  return err;
 }
 
 describe("链式 required", () => {
   it("所有候选缺失时抛 MapperError，path 为首个候选路径", () => {
-    const err = catchIssue(() =>
+    const err = expectSingleIssue(() =>
       MapperQuery({}).keys("id", ["data", "id"]).required().integer(),
     );
     expect(err.api).toBeUndefined();
@@ -24,7 +19,7 @@ describe("链式 required", () => {
   });
 
   it("候选存在但类型不符时 message 为类型不符", () => {
-    const err = catchIssue(() =>
+    const err = expectSingleIssue(() =>
       MapperQuery({ n: "18" }).keys("n").required().integer(),
     );
     expect(err.issues[0]?.path).toBe("n");
@@ -47,16 +42,33 @@ describe("链式 required", () => {
   });
 
   it("未声明候选键时 path 为 <query>", () => {
-    const err = catchIssue(() => MapperQuery({}).required().integer());
+    const err = expectSingleIssue(() => MapperQuery({}).required().integer());
     expect(err.issues[0]?.path).toBe("<query>");
     expect(err.issues[0]?.message).toBe("字段缺失（未声明候选键）");
   });
 
   it("只有空白字符串候选时归类为字段缺失", () => {
-    const err = catchIssue(() =>
+    const err = expectSingleIssue(() =>
       MapperQuery({ id: "   " }).keys("id").required().integer(),
     );
     expect(err.issues[0]?.message).toBe("字段缺失（尝试 id）");
+  });
+
+  it("空白字符串与非空类型不符同时出现时归类为类型不符", () => {
+    const err = expectSingleIssue(() =>
+      MapperQuery({ a: "   ", b: "x" }).keys("a", "b").required().integer(),
+    );
+    expect(err.issues[0]?.message).toBe("类型不符（尝试 a / b）");
+  });
+
+  it("数字下标路径在 issue 中以点号连接", () => {
+    const err = expectSingleIssue(() =>
+      MapperQuery({ list: [{}] })
+        .keys(["list", 0, "id"] as never)
+        .required()
+        .string(),
+    );
+    expect(err.issues[0]?.path).toBe("list.0.id");
   });
 
   it("exists 不受 required 影响", () => {

@@ -37,8 +37,8 @@
   },
   "files": [
     "dist",
-    "README.md",
-    "API.md"
+    "docs",
+    "README.md"
   ],
   "scripts": {
     "build": "tsup",

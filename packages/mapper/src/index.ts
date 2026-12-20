@@ -131,9 +131,9 @@ export class Mapper {
    *
    * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`
    * @param options `boolean` 简写或 {@link MapperIntegerOptions}；
-   *   `true` 等价于 `{ coerce: true }`
+   *   `true` 等价于 `{ coerce: true }`；`null` / 非对象按默认选项，数组抛 `TypeError`
    * @returns 整数字段描述符
-   * @throws {TypeError} `roundMode` 不是四种策略之一
+   * @throws {TypeError} `options` 是数组，或 `roundMode` 不是四种策略之一
    *
    * @example
    * ```ts
@@ -162,9 +162,10 @@ export class Mapper {
    *   `true` 等价于 `{ coerce: true }`，数组抛 `TypeError`
    * @returns 整数字段描述符
    * @throws {TypeError} `options` 是数组，或 `roundMode` 不是四种策略之一
-   * @deprecated 自 `0.8.0` 起改用 {@link integer}；`int()` 将在 `0.9.0` 移除。
+   * @deprecated 自 `0.8.0` 起改用 {@link integer}；原计划在 `0.9.0` 移除，当前 `0.9.0`
+   *   仍保留该别名，后续版本再移除。
    */
-  // TODO(0.9.0): 移除 int 别名，同步删除文档与测试中的废弃标记。
+  // TODO(后续版本): 移除 int 别名（原计划 0.9.0，未执行以免破坏性变更），同步更新文档与测试。
   static int(
     defaultVal = 0,
     options: MapperIntegerOptions | boolean = false,
@@ -179,7 +180,7 @@ export class Mapper {
    *   并同样按 `options.precision` / `options.roundMode` 舍入
    * @param options `boolean` 简写或 {@link MapperFloatOptions}
    * @returns 数字字段描述符
-   * @throws {TypeError} `precision` 不是数字，或 `roundMode` 不是四种策略之一
+   * @throws {TypeError} `options` 是数组，`precision` 不是数字，或 `roundMode` 不是四种策略之一
    * @throws {RangeError} `precision` 不是 `0..100` 的整数
    */
   static float(
@@ -206,8 +207,10 @@ export class Mapper {
    * 与 {@link float} 的区别：不接受 `precision` / `roundMode`，始终保留全部小数。
    *
    * @param defaultVal 缺失时的兜底值，默认 `0`；非有限数字回退 `0`
-   * @param options `boolean` 简写或 {@link MapperNumberOptions}
+   * @param options `boolean` 简写或 {@link MapperNumberOptions}；`null` / 非对象按默认选项，
+   *   数组抛 `TypeError`
    * @returns 数字字段描述符
+   * @throws {TypeError} `options` 是数组
    */
   static number(
     defaultVal = 0,
@@ -224,8 +227,10 @@ export class Mapper {
    * 布尔字段（签名与链式 `.bool()` 一致）。
    *
    * @param defaultVal 缺失时的兜底值，默认 `false`；非布尔回退 `false`
-   * @param options 自定义真假字符串集合，见 {@link MapperBoolOptions}
+   * @param options 自定义真假字符串集合，见 {@link MapperBoolOptions}；`null` / 非对象
+   *   按默认集合，数组抛 `TypeError`
    * @returns 布尔字段描述符
+   * @throws {TypeError} `options` 是数组
    */
   static bool(
     defaultVal = false,

@@ -46,9 +46,6 @@ jobs:
           VITE_ENABLE_MOCK: '1'
           VITE_BASE_PATH: /vueboot/
 
-      # GitHub Pages 无服务端回退，把首页复制为 404 以支持 history 路由直接刷新
-      - run: cp dist/index.html dist/404.html
-
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5

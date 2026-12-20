@@ -21,7 +21,7 @@ VueBoot 1.0.x 的移动端骨架示例：Vite 7 + Vue 3（Composition API）+ Vu
 五个 `@vueboot/*` 包均从 npm 安装（`^1.0.0`），不使用 monorepo 内的 workspace 软链。
 
 在线 Demo：<https://ygzhang-lab.github.io/vueboot/>（演示账号 `demo` / `vueboot`）。
-底部「文档」入口内置包介绍页（`/docs`）与五个子包介绍页（`/docs/:id`，如 `/docs/http`），
+底部「文档」入口内置包介绍页（`#/docs`）与五个子包介绍页（`#/docs/:id`，如 `#/docs/http`），
 内容与各包 README 保持同步，并链接到 GitHub 完整文档与 npm 页面。
 
 ## 快速开始
@@ -32,7 +32,7 @@ pnpm install
 pnpm dev
 ```
 
-- 开发地址：<http://localhost:5174>
+- 开发地址：<http://localhost:5174>（hash 路由，如 `http://localhost:5174/#/docs`）
 - 演示账号：`demo` / `vueboot`
 - 其他命令：`pnpm test`、`pnpm build`、`pnpm preview`、`pnpm typecheck`
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Mapper, MapperError, MapperQuery, Schema } from "../index";
 import type { Field } from "../index";
+import { mapperErrorOf, revokedProxy } from "./helpers";
 
 describe("MapperQuery source 任意值", () => {
   it("null / undefined / 原始值作为 source 时按不可达处理", () => {
@@ -266,24 +267,26 @@ describe("Schema.parse 选项兜底", () => {
 
   it("api 非字符串时按未提供处理", () => {
     const shape = Mapper.define({ id: Mapper.int().required() });
-    try {
-      shape.parse({}, { api: 123 } as never);
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      expect(error).toBeInstanceOf(MapperError);
-      expect((error as MapperError).api).toBeUndefined();
-    }
+    const err = mapperErrorOf(() =>
+      shape.parse({}, { api: 123 } as never),
+    );
+    expect(err.api).toBeUndefined();
   });
 
   it("合法 api 仍进入错误前缀", () => {
     const shape = Mapper.define({ id: Mapper.int().required() });
-    try {
-      shape.parse({}, { api: "card/list" });
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      expect((error as MapperError).api).toBe("card/list");
-      expect((error as MapperError).message).toContain("[api:card/list]");
-    }
+    const err = mapperErrorOf(() =>
+      shape.parse({}, { api: "card/list" }),
+    );
+    expect(err.api).toBe("card/list");
+    expect(err.message).toContain("[api:card/list]");
+  });
+
+  it("空字符串 api 保留为 api 空串但不加错误前缀", () => {
+    const shape = Mapper.define({ id: Mapper.int().required() });
+    const err = mapperErrorOf(() => shape.parse({}, { api: "" }));
+    expect(err.api).toBe("");
+    expect(err.message.startsWith("[api:")).toBe(false);
   });
 });
 
@@ -491,6 +494,159 @@ describe("raw 默认值当前语义（暂缓项）", () => {
     expect(
       Mapper.define({ v: Mapper.raw<number>().default(null as never) }).parse({}),
     ).toEqual({ v: null });
+  });
+});
+
+describe("Proxy / 抛错 getter 形状异常加固", () => {
+  it("源对象为 revoked Proxy 时链式按不可达处理，声明式报顶层错误", () => {
+    const source = revokedProxy({ a: 1 });
+    expect(MapperQuery(source).keys("a").string("兜底")).toBe("兜底");
+    expect(MapperQuery(source).keys("a").exists()).toBe(false);
+    const err = mapperErrorOf(() =>
+      Mapper.define({ a: Mapper.string() }).parse(source),
+    );
+    expect(err.issues[0]).toEqual({ path: "<root>", message: "不是普通对象" });
+  });
+
+  it("源对象属性 getter 抛错时声明式按缺失处理", () => {
+    const source = {
+      get id(): number {
+        throw new Error("id getter boom");
+      },
+    };
+    const optionalShape = Mapper.define({ id: Mapper.integer(7) });
+    expect(optionalShape.parse(source)).toEqual({ id: 7 });
+    const requiredShape = Mapper.define({ id: Mapper.integer().required() });
+    expect(
+      mapperErrorOf(() => requiredShape.parse(source)).issues[0]?.message,
+    ).toContain("字段缺失");
+  });
+
+  it("revoked Proxy 作为 options 时按未传选项处理，不抛原生异常", () => {
+    const options = revokedProxy({ trim: false });
+    expect(
+      Mapper.define({ s: Mapper.string("", options as never) }).parse({
+        s: " a ",
+      }),
+    ).toEqual({ s: "a" });
+    expect(
+      MapperQuery({ v: "  a  " }).keys("v").string("", options as never),
+    ).toBe("a");
+    expect(
+      MapperQuery({ v: "18" }).keys("v").integer(5, options as never),
+    ).toBe(5);
+    expect(
+      Mapper.define({ id: Mapper.int() }).parse({}, options as never),
+    ).toEqual({ id: 0 });
+  });
+
+  it("revoked Proxy 作为字段表或字段值读取失败时抛 TypeError", () => {
+    expect(() => Mapper.define(revokedProxy({}) as never)).toThrow(TypeError);
+    expect(() => Mapper.record(revokedProxy({}) as never)).toThrow(TypeError);
+    const fields = Object.defineProperty({}, "id", {
+      enumerable: true,
+      get(): never {
+        throw new Error("field getter boom");
+      },
+    });
+    expect(() => Mapper.define(fields as never)).toThrow(TypeError);
+    expect(() =>
+      Mapper.define(
+        new Proxy(
+          {},
+          {
+            ownKeys(): never {
+              throw new Error("ownKeys boom");
+            },
+          },
+        ) as never,
+      ),
+    ).toThrow(TypeError);
+  });
+
+  it("revoked Proxy 作为数组 / 记录字段值时按类型不符兜底", () => {
+    const value = revokedProxy([1, 2]);
+    expect(MapperQuery({ v: value }).keys("v").array([9])).toEqual([9]);
+    expect(MapperQuery({ v: value }).keys("v").record({ a: 1 })).toEqual({
+      a: 1,
+    });
+    expect(
+      Mapper.define({ list: Mapper.array(), obj: Mapper.record() }).parse({
+        list: value,
+        obj: value,
+      }),
+    ).toEqual({ list: [], obj: {} });
+  });
+
+  it("revoked Proxy 作为候选、白名单或字段描述符时抛 TypeError", () => {
+    expect(() => MapperQuery({}).keys(revokedProxy(["a"]) as never)).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      Mapper.oneOf(revokedProxy(["a"]) as never, "a"),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({ v: "a" })
+        .keys("v")
+        .oneOf(revokedProxy(["a"]) as never, "a"),
+    ).toThrow(TypeError);
+    expect(() => Mapper.array(revokedProxy({}) as never)).toThrow(TypeError);
+    expect(() => Mapper.define({ x: revokedProxy({}) as never })).toThrow(
+      TypeError,
+    );
+    expect(() => Mapper.record({ x: revokedProxy({}) as never })).toThrow(
+      TypeError,
+    );
+  });
+
+  it("MapperError 对抛错 getter / revoked Proxy 的 issues 条目按空串归一", () => {
+    const throwing = Object.defineProperties(
+      {},
+      {
+        path: {
+          enumerable: true,
+          get(): never {
+            throw new Error("path getter boom");
+          },
+        },
+        message: { enumerable: true, value: "可读消息" },
+      },
+    );
+    const err = new MapperError(undefined, [
+      throwing as never,
+      revokedProxy({ path: "a", message: "b" }) as never,
+      { path: "ok", message: "ok" },
+    ]);
+    expect(err.issues).toEqual([
+      { path: "", message: "可读消息" },
+      { path: "", message: "" },
+      { path: "ok", message: "ok" },
+    ]);
+    expect(new MapperError(undefined, revokedProxy([]) as never).issues).toEqual(
+      [],
+    );
+  });
+
+  it("options 任一属性读取抛错时整份选项按未传处理", () => {
+    const options = {
+      trim: false,
+      get precision(): never {
+        throw new Error("precision getter boom");
+      },
+    };
+    expect(
+      Mapper.define({ s: Mapper.string("", options as never) }).parse({
+        s: " a ",
+      }),
+    ).toEqual({ s: "a" });
+    expect(
+      MapperQuery({ v: "  a  " }).keys("v").string("", options as never),
+    ).toBe("a");
+    expect(
+      Mapper.define({ n: Mapper.float(0, options as never) }).parse({
+        n: 1.2345,
+      }),
+    ).toEqual({ n: 1.2345 });
   });
 });
 

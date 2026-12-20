@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Mapper, MapperError } from "../index";
+import { mapperErrorOf } from "./helpers";
 
 describe("define 基本映射", () => {
   it("按字段表产出实体，缺失字段使用默认值", () => {
@@ -29,16 +30,10 @@ describe("required 与错误聚合", () => {
       id: Mapper.integer().required(),
       sn: Mapper.string().required(),
     });
-    try {
-      card.parse({}, { api: "card/list" });
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      expect(error).toBeInstanceOf(MapperError);
-      const err = error as MapperError;
-      expect(err.api).toBe("card/list");
-      expect(err.issues.map((issue) => issue.path)).toEqual(["id", "sn"]);
-      expect(err.message).toContain("[api:card/list]");
-    }
+    const err = mapperErrorOf(() => card.parse({}, { api: "card/list" }));
+    expect(err.api).toBe("card/list");
+    expect(err.issues.map((issue) => issue.path)).toEqual(["id", "sn"]);
+    expect(err.message).toContain("[api:card/list]");
   });
 
   it("任一候选命中即满足 required", () => {
@@ -60,18 +55,12 @@ describe("required 与错误聚合", () => {
 
   it("类型不符与缺失在错误信息中可区分", () => {
     const card = Mapper.define({ id: Mapper.integer().required() });
-    try {
-      card.parse({ id: "abc" });
-      expect.unreachable();
-    } catch (error) {
-      expect((error as MapperError).issues[0]?.message).toContain("类型不符");
-    }
-    try {
-      card.parse({});
-      expect.unreachable();
-    } catch (error) {
-      expect((error as MapperError).issues[0]?.message).toContain("字段缺失");
-    }
+    expect(mapperErrorOf(() => card.parse({ id: "abc" })).issues[0]?.message).toContain(
+      "类型不符",
+    );
+    expect(mapperErrorOf(() => card.parse({})).issues[0]?.message).toContain(
+      "字段缺失",
+    );
   });
 });
 
@@ -114,6 +103,27 @@ describe("字段转换", () => {
     expect(shape.parse({ at: "hi" })).toEqual({ at: "HI" });
     expect(shape.parse({})).toEqual({ at: "ABC" });
   });
+
+  it("map 在调用时立即对当时的默认值执行一次", () => {
+    const transform = vi.fn((value: string) => value.toUpperCase());
+    const shape = Mapper.define({
+      at: Mapper.string("abc").map(transform),
+    });
+    expect(transform).toHaveBeenCalledTimes(1);
+    expect(transform).toHaveBeenCalledWith("abc");
+    expect(shape.parse({})).toEqual({ at: "ABC" });
+    expect(shape.parse({ at: "hi" })).toEqual({ at: "HI" });
+    expect(transform).toHaveBeenCalledTimes(2);
+  });
+
+  it("数组元素字段的 map 转换同样生效", () => {
+    const shape = Mapper.define({
+      list: Mapper.array(Mapper.string("x").map((v) => v.toUpperCase())),
+    });
+    expect(shape.parse({ list: ["a", null, "b"] })).toEqual({
+      list: ["A", "X", "B"],
+    });
+  });
 });
 
 describe("嵌套与数组", () => {
@@ -142,24 +152,18 @@ describe("嵌套与数组", () => {
     const shape = Mapper.define({
       list: Mapper.array(Mapper.record({ id: Mapper.integer().required() })),
     });
-    try {
-      shape.parse({ list: [{}, { id: 2 }] });
-      expect.unreachable();
-    } catch (error) {
-      expect((error as MapperError).issues[0]?.path).toBe("list[0].id");
-    }
+    expect(mapperErrorOf(() => shape.parse({ list: [{}, { id: 2 }] })).issues[0]?.path).toBe(
+      "list[0].id",
+    );
   });
 
   it("嵌套必填错误路径带层级", () => {
     const shape = Mapper.define({
       banner: Mapper.record({ title: Mapper.string().required() }),
     });
-    try {
-      shape.parse({ banner: {} });
-      expect.unreachable();
-    } catch (error) {
-      expect((error as MapperError).issues[0]?.path).toBe("banner.title");
-    }
+    expect(mapperErrorOf(() => shape.parse({ banner: {} })).issues[0]?.path).toBe(
+      "banner.title",
+    );
   });
 });
 
@@ -236,5 +240,25 @@ describe("字段名与原型安全", () => {
       constructor: "c",
       prototype: "p",
     });
+  });
+
+  it("缺失兜底返回构造时的同一引用，不复制也不二次解析", () => {
+    const shape = Mapper.define({
+      list: Mapper.array(Mapper.integer(9)),
+      obj: Mapper.record({ id: Mapper.integer() }),
+    });
+    const first = shape.parse({});
+    const second = shape.parse({});
+    expect(first.list).toBe(second.list);
+    expect(first.obj).toBe(second.obj);
+    expect(first).toEqual({ list: [], obj: {} });
+  });
+
+  it("字符串默认值不做 trim，保持构造时给定原文", () => {
+    const shape = Mapper.define({
+      a: Mapper.string("  x  "),
+      b: Mapper.string("  y  ").default("  z  "),
+    });
+    expect(shape.parse({})).toEqual({ a: "  x  ", b: "  z  " });
   });
 });

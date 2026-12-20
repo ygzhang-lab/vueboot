@@ -21,6 +21,7 @@ import {
   INVALID,
   assertOneOfAllowed,
   describePaths,
+  isArrayValue,
   isPlainRecord,
   normalizeArrayDefault,
   normalizeBooleanDefault,
@@ -158,9 +159,10 @@ export interface MapperQuery {
    * @param options `boolean` 简写或整数 / `map` 选项；数组抛 `TypeError`
    * @returns 整数或兜底值
    * @throws {TypeError} `options` 是数组，`options.map` 非法，或 `roundMode` 不是四种策略之一
-   * @deprecated 自 `0.8.0` 起改用 {@link integer}；`int()` 将在 `0.9.0` 移除。
+   * @deprecated 自 `0.8.0` 起改用 {@link integer}；原计划在 `0.9.0` 移除，当前 `0.9.0`
+   *   仍保留该别名，后续版本再移除。
    */
-  // TODO(0.9.0): 移除 int 别名，同步删除接口声明与测试中的废弃标记。
+  // TODO(后续版本): 移除 int 别名（原计划 0.9.0，未执行以免破坏性变更），同步更新文档与测试。
   int(
     defaultVal?: number,
     options?: (MapperIntegerOptions & MapperMapOption<number>) | boolean,
@@ -411,7 +413,8 @@ class MapperInstance implements MapperQuery {
    * @param options `boolean` 简写或整数 / `map` 选项；数组抛 `TypeError`
    * @returns 整数或兜底值
    * @throws {TypeError} `options` 是数组，`options.map` 非法，或 `roundMode` 不是四种策略之一
-   * @deprecated 自 `0.8.0` 起改用 `integer`；`int()` 将在 `0.9.0` 移除。
+   * @deprecated 自 `0.8.0` 起改用 `integer`；原计划在 `0.9.0` 移除，当前 `0.9.0`
+   *   仍保留该别名，后续版本再移除。
    */
   int(
     defaultVal = 0,
@@ -489,7 +492,7 @@ class MapperInstance implements MapperQuery {
   ): T[] {
     const opts = optionObject<MapperMapOption<T[]>>(options);
     return this.resolve<T[]>(
-      (raw) => (Array.isArray(raw) ? (raw as T[]) : INVALID),
+      (raw) => (isArrayValue(raw) ? (raw as T[]) : INVALID),
       normalizeArrayDefault<T>(defaultVal),
       opts.map,
     );

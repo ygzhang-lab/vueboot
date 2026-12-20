@@ -6,6 +6,7 @@
 import { MapperError, type MapperIssue } from "./types";
 import {
   describePaths,
+  isArrayValue,
   isPlainRecord,
   optionObject,
   resolvePath,
@@ -100,8 +101,22 @@ function assertFieldMap(
   if (!isPlainRecord(value)) {
     throw new TypeError(`[mapper] ${name} 必须是普通对象字段表`);
   }
-  for (const key of Object.keys(value)) {
-    if (!isField(value[key])) {
+  let keys: string[];
+  try {
+    keys = Object.keys(value);
+  } catch {
+    // Proxy 的 ownKeys / getOwnPropertyDescriptor trap 抛错按非法字段表处理
+    throw new TypeError(`[mapper] ${name} 必须是普通对象字段表`);
+  }
+  for (const key of keys) {
+    let field: unknown;
+    try {
+      field = value[key];
+    } catch {
+      // 字段读取抛错（Proxy / 抛错 getter）按非法字段描述符处理
+      field = undefined;
+    }
+    if (!isField(field)) {
       throw new TypeError(
         `[mapper] ${name} 的字段 "${key}" 必须由 Mapper 字段构造器创建`,
       );
@@ -231,7 +246,7 @@ export function arrayCore(
   }
   return {
     parse(raw, ctx) {
-      if (!Array.isArray(raw)) return INVALID;
+      if (!isArrayValue(raw)) return INVALID;
       if (!item) return raw;
       return raw.map((entry, index) =>
         parseDirect(item, entry, {

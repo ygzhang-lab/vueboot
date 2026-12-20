@@ -123,6 +123,31 @@ export interface MapperIssue {
   message: string;
 }
 
+/** 异常安全的条目字段读取：非对象 / 抛错 getter / Proxy 一律按空串处理 */
+function readIssueText(entry: unknown, key: "path" | "message"): string {
+  if (entry === null || typeof entry !== "object") return "";
+  try {
+    const value = (entry as Partial<MapperIssue>)[key];
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 异常安全的 issues 归一化：非数组（含 revoked Proxy）按空列表处理 */
+function readIssues(issues: unknown): MapperIssue[] {
+  let source: unknown[];
+  try {
+    source = Array.isArray(issues) ? (issues as unknown[]) : [];
+  } catch {
+    source = [];
+  }
+  return source.map((entry) => ({
+    path: readIssueText(entry, "path"),
+    message: readIssueText(entry, "message"),
+  }));
+}
+
 /**
  * 映射错误：`.parse()` 聚合全部问题后一次性抛出。
  * 业务层可捕获后转成自己的错误类型（如 `ApiMappingError`）。
@@ -139,15 +164,7 @@ export class MapperError extends Error {
    */
   constructor(api: string | undefined, issues: readonly MapperIssue[]) {
     const normalizedApi = typeof api === "string" ? api : undefined;
-    const list: readonly MapperIssue[] = (
-      Array.isArray(issues) ? issues : []
-    ).map((issue) => {
-      const entry = issue as Partial<MapperIssue> | null;
-      return {
-        path: typeof entry?.path === "string" ? entry.path : "",
-        message: typeof entry?.message === "string" ? entry.message : "",
-      };
-    });
+    const list: readonly MapperIssue[] = readIssues(issues);
     const head = normalizedApi ? `[api:${normalizedApi}] ` : "";
     super(
       head + list.map((issue) => `${issue.path}: ${issue.message}`).join("; "),

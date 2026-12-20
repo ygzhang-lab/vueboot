@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Mapper, MapperError } from "../index";
+import { Mapper } from "../index";
+import { mapperErrorOf } from "./helpers";
 
 describe("Mapper 数值字段构造器", () => {
   it("float / number 接受有限数字，缺失或非数字回退默认值", () => {
@@ -43,6 +44,17 @@ describe("Mapper 数值字段构造器", () => {
 
     expect(shape.parse({ n: "3.5" })).toEqual({ n: 3.5 });
     expect(shape.parse({ n: "0x10" })).toEqual({ n: 0 });
+  });
+
+  it("integer / float 开启 coerce 时非法字符串仍回退默认值", () => {
+    const shape = Mapper.define({
+      i: Mapper.integer(7, { coerce: true }),
+      f: Mapper.float(1.5, { coerce: true }),
+    });
+    expect(shape.parse({ i: "0x10", f: "Infinity" })).toEqual({
+      i: 7,
+      f: 1.5,
+    });
   });
 
   it("选项对象省略 coerce 时按严格模式处理", () => {
@@ -180,6 +192,31 @@ describe("string 字段选项", () => {
   });
 });
 
+describe("bool 字段转换", () => {
+  it("宽松转换数字、字符串与布尔值", () => {
+    const shape = Mapper.define({
+      a: Mapper.bool(),
+      b: Mapper.bool(false, { trueStrings: ["ok"], falseStrings: ["ko"] }),
+    });
+    expect(shape.parse({ a: "yes", b: "ko" })).toEqual({ a: true, b: false });
+    expect(shape.parse({ a: "off", b: "ok" })).toEqual({ a: false, b: true });
+    expect(shape.parse({ a: 0, b: "maybe" })).toEqual({ a: false, b: true });
+  });
+
+  it("null / undefined 视为缺失回退默认值，非布尔默认值回退 false", () => {
+    const shape = Mapper.define({
+      a: Mapper.bool(true),
+      b: Mapper.bool(1 as never),
+    });
+    expect(shape.parse({ a: null, b: true })).toEqual({ a: true, b: true });
+    expect(shape.parse({ a: undefined, b: false })).toEqual({
+      a: true,
+      b: false,
+    });
+    expect(shape.parse({})).toEqual({ a: true, b: false });
+  });
+});
+
 describe("raw 字段", () => {
   it("null / undefined 都视为缺失并回退默认值", () => {
     const shape = Mapper.define({ v: Mapper.raw(5) });
@@ -196,14 +233,10 @@ describe("required 候选中的空白字符串", () => {
       id: Mapper.integer().keys("a", "b").required(),
     });
 
-    try {
-      shape.parse({ a: "   " });
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      const message = (error as MapperError).issues[0]?.message ?? "";
-      expect(message).toContain("字段缺失");
-      expect(message).toContain("a / b");
-    }
+    const message =
+      mapperErrorOf(() => shape.parse({ a: "   " })).issues[0]?.message ?? "";
+    expect(message).toContain("字段缺失");
+    expect(message).toContain("a / b");
   });
 });
 
@@ -213,15 +246,12 @@ describe("array 元素字段的 required / optional / default", () => {
       list: Mapper.array(Mapper.integer().required()),
     });
 
-    try {
-      shape.parse({ list: [null, "x"] });
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      const issues = (error as MapperError).issues;
-      expect(issues.map((issue) => issue.path)).toEqual(["list[0]", "list[1]"]);
-      expect(issues[0]?.message).toContain("字段缺失");
-      expect(issues[1]?.message).toContain("类型不符");
-    }
+    const issues = mapperErrorOf(() =>
+      shape.parse({ list: [null, "x"] }),
+    ).issues;
+    expect(issues.map((issue) => issue.path)).toEqual(["list[0]", "list[1]"]);
+    expect(issues[0]?.message).toContain("字段缺失");
+    expect(issues[1]?.message).toContain("类型不符");
   });
 
   it("required 元素为空白字符串时归类为字段缺失", () => {
@@ -229,12 +259,9 @@ describe("array 元素字段的 required / optional / default", () => {
       list: Mapper.array(Mapper.integer().required()),
     });
 
-    try {
-      shape.parse({ list: ["   "] });
-      expect.unreachable("应当抛出 MapperError");
-    } catch (error) {
-      expect((error as MapperError).issues[0]?.message).toContain("字段缺失");
-    }
+    expect(
+      mapperErrorOf(() => shape.parse({ list: ["   "] })).issues[0]?.message,
+    ).toContain("字段缺失");
   });
 
   it("optional 元素缺失为 undefined，不影响其他元素", () => {

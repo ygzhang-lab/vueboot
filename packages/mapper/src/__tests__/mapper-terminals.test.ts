@@ -5,7 +5,7 @@ class Box {
   value = 1;
 }
 
-describe("record 只认 plain object", () => {
+describe("record 只接受普通对象", () => {
   const fallback = { fallback: true };
 
   it("接受 JSON.parse 结果与 null 原型对象", () => {
@@ -134,6 +134,7 @@ describe("abs", () => {
 
   it("支持 coerce 与候选回退", () => {
     expect(MapperQuery({ v: "-8" }).keys("v").abs(0, { coerce: true })).toBe(8);
+    expect(MapperQuery({ v: "-8" }).keys("v").abs(0, true)).toBe(8);
     expect(
       MapperQuery({ a: "not-a-number", b: -2 }).keys("a", "b").abs(-9),
     ).toBe(2);

@@ -262,6 +262,8 @@ function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp;
   Proxy / 抛错 getter / revoked Proxy 按非法处理；`Array.isArray` 也在 `try/catch` 内（`1.0.0`）；
   实例可以是普通对象或可调用函数对象（`axios.create()` 返回带方法的函数）；不修改传入实例；
 - 非法入参（`undefined`、`null` 以外的非对象、数组、缺少方法、revoked Proxy）抛 `TypeError`，且不污染原默认实例；`null` 清空默认实例。
+- **默认实例是模块级全局可变单例**（`1.1.0` 警示）：同源代码可调用 `setupHttp` 替换它，之后新建且未显式传 `instance` 的 runtime 会被劫持；应用入口在可信阶段设置，避免被中间库改写。
+- **SSR 禁止用 `setupHttp` 注入请求级实例**（`1.1.0` 加固）：每请求改用 `useHttp({ instance })` / `useSyncHttp({ instance })`；无 `window` 的服务端调用非 `null` `setupHttp` 时，dev 构建一次性 `console.warn` 提示（生产静默，不改变行为）。
 
 ### UseHttpOptions / UseSyncHttpOptions
 
@@ -472,7 +474,10 @@ interface HttpRequestHandle<T = any> {
 - `useHttp()` 的响应数据、响应与错误只保存在各自的请求句柄中，不写入运行时；同一运行时内
   并发请求也各自从自己的句柄读取结果与错误，不存在实例级共享槽位；
 - 无活跃 scope 时正常工作，仅不自动取消；模块级默认实例在同一进程内共享，不是每请求隔离；
-  每次 `useHttp()` / `useSyncHttp()` 仍各自创建独立运行时；
+  每次 `useHttp()` / `useSyncHttp()` 仍各自创建独立运行时；SSR 每请求请使用 `options.instance`
+  （`1.1.0` 起服务端 `setupHttp` 有 dev 告警）；
+- axios 错误对象含 `config` / `headers` / `request` / `response`，`handle.error` 与 Promise rejection
+  原样交付；上报 / 序列化前需自行剥离敏感字段（`1.1.0` 警示）；
 - 响应式句柄内部对 `promise` 挂了一个空 `catch`：仅消费模板状态、不 `await` 时不会触发
   `unhandledrejection`；调用 `await handle.promise` 或 `execute()` 仍能收到原始 rejection；
 - `useSyncHttp` 返回的 Promise 不吞错，调用方需自行 `catch` / `try...catch`。
@@ -542,11 +547,14 @@ function useColorMode(
   **dev 构建**（`import.meta.env?.DEV === true`）下同一模块只 `console.warn` 一次（模块级标记
   `warnedComponentScope`，生产构建静默）。
   建议在模块或应用级作用域创建（`useEnvironment` 内部就是在 detached `effectScope` 里创建的）。
+- **无作用域重复调用（`1.1.0`）**：无活跃 `effectScope` 时重复调用 `useColorMode()` 会累积 `matchMedia` / `storage` 监听与 watcher；
+  dev 构建从第二次起 `console.warn` 一次，请在模块 / 应用级只创建一次。
 - **SSR 降级**：无 `window` / `document` 时不挂 `storage` 监听、`apply` 直接返回；未传有效自定义 `storage`
   时退化为纯内存 ref（传入合法自定义 `storage` 时仍会同步读写它），不抛错。
-- **异常边界**：`document.querySelector("html")` 及其后的 `classList` 操作异常**向上抛**
+- **异常边界**：`document.querySelector("html")` 及其后的 `.light` / `.dark` `classList` 操作异常**向上抛**
   （`useEnvironment` 的初始化回滚依赖它）；storage 读写（含 `setItem` 配额异常、`getItem` / `setItem` 抛错）、
   合成 `StorageEvent`、禁过渡 `<style>` 注入 / 摘除与 `getComputedStyle` 的异常一律吞掉。
+  `useEnvironment` 的第三方 `lightClass` / `darkClass` `classList.toggle` 异常自 `1.1.0` 起捕获并降级跳过（不向上抛）。
 
 ## usePreferredDark
 
@@ -560,7 +568,7 @@ function usePreferredDark(): ComputedRef<boolean>;
 属性读取抛错、`matchMedia()` 调用抛错或 query 非法时恒为 `false`，不抛错。
 有 `addEventListener` 时注册 `change` 监听并随 scope 清理；老 Safari 只有 `addListener` /
 `removeListener` 时同样按 `getCurrentScope()` 守卫注册与摘除，`addListener` 抛错保持初始值，
-`removeListener` 抛错忽略（属性读取异常由安全读取兜底，`1.0.0` 加固）。
+`removeListener` 抛错忽略（属性读取异常由安全读取兜底，`1.0.0` 加固）。无活跃 `effectScope` 时重复调用会累积 `matchMedia` 监听，自 `1.1.0` 起从第二次起 dev 构建 `console.warn` 一次。
 
 ## useEventListener
 
@@ -632,8 +640,8 @@ function useEventListener<E extends Event = Event>(
   `effectScope(true)` 里，生命周期属于模块而不是首次调用方。在组件 `setup()` 里首次调用
   后，组件卸载（路由切换、`v-if`、HMR）不会停止 DOM 同步。
 - **初始化失败可重试**：初始化包在 `try/catch` 中；失败时停止并清空 detached scope 与内部状态，**不置位**初始化标记，然后原样抛出该错误。环境恢复后再调用一次 `useEnvironment()` 会重新初始化。（0.3.0 变更）已创建的 runtime（视口 / 方向 / 媒体查询监听）跨失败保留，不会重建。
-- **失败回滚清理存储**：初始化前先快照 `storageKey` 的原值，失败时只删除「初始化前不存在、失败后出现」的那条记录（`useColorMode` 的 read-time writeDefaults 在读取阶段会写入 `initialValue`）；初始化前已有值或读不到（Safari 隐私模式 / SSR）时一律不删。（0.3.0 变更）
-- **HMR**：`hot.dispose` 移除监听、清理定时器与 rAF、停止环境 watcher 与 detached scope。
+- **失败回滚清理存储**：初始化前先快照 `storageKey` 的原值，失败时只删除「初始化前不存在、失败后出现」的那条记录（`useColorMode` 的 read-time writeDefaults 在读取阶段会写入 `initialValue`）；初始化前已有值或读不到（Safari 隐私模式 / SSR）时一律不删。自 `1.1.0` 起还要求当前值仍等于本次写入的默认值 `"auto"`，避免误删其他标签页在回滚窗口内写入的主题偏好。（0.3.0 变更 / 1.1.0 加固）
+- **HMR**：`hot.dispose` 移除监听、清理定时器与 rAF、停止环境 watcher 与 detached scope；自 `1.1.0` 起每一步独立 `try/catch`，前一步异常不会跳过后续清理。
 
 ### 方向判定规则
 
@@ -701,6 +709,7 @@ function useUserAgent(): UserAgentState;
   `Tablet` 标记、`isMobile` 直接看 `Windows Phone|IEMobile` 标记，两者不依赖 `osName`，因此仅含这些
   标记的裁剪 UA 可能得到 `isTablet = true` 或 `isMobile = true` 且 `osName = null`（当前边界，见文末）。
   平板判定为 `isIPad` 或 UA 含 `Tablet` 或 Android 不含 `Mobile` 且屏幕短边不窄于 768；HarmonyOS 命中 `\bPC\b|Desktop` 时不算手机 / 平板。屏幕短边在 `(0, 768)` 会把缺 `Mobile` 段的手机 UA 纠正回手机。
+- **探测信息不是安全边界（`1.1.0` 说明）**：`User-Agent`、方向 / 视口、`isWeChat`、`isTouch` 等均可被客户端或请求头伪造，不得用于支付、风控、鉴权或强制升级决策。
 - **`isTouch` 是能力检查**：按 `maxTouchPoints` → `ontouchstart` → `(pointer: coarse)` 依次判断，不由 UA 推断；桌面触屏设备同样为 `true`，SSR 下为 `false`。自 `0.6.1` 起 `detectTouchSupport()` 对 `maxTouchPoints` 使用与 `detectDeviceCapabilities()` 相同的有限数归一化，字符串 / `NaN` / `Infinity` 不再被隐式转换当成有触屏。`touch` 输入只认严格布尔，否则回落 `maxTouchPoints > 0`。
 - **品牌 vs 内核**：`isChrome` / `isEdge` / `isSafari` / `isFirefox` 是品牌布尔；内核看
   `isWebKit` / `isBlink` / `isGecko` / `isChromium`。iOS 上 Chrome / Edge / Firefox 都是
@@ -777,12 +786,12 @@ isVersionAtLeast(ua.osVersion, "16.4");
 - **`setupEnvironment` 警告条件**：首次初始化之后只要传入 truthy 的 `options`（含非法数组 / 字符串）
   就会在 dev 下告警；`null` / `undefined` / `""` / `0` / `false` 静默。配置只在首次初始化读取。
 - **class 名原样透传**：`lightClass` / `darkClass` 只过滤非字符串与空串，不做 trim / 拆分 / 合法性
-  校验；带 `.` / 空格 / 逗号的语义见上文。
+  校验；带 `.` / 空格 / 逗号的语义见上文。自 `1.1.0` 起含空白时 dev 构建告警，`classList.toggle` 抛错被捕获并降级跳过（不再中断 watcher / 初始化）。
 - **`useColorMode` 默认 key**：直接调用默认 `"vueuse-color-scheme"`，`useEnvironment` 内部使用
   `"vueboot-color-mode"`；旧版本 `"h5.color-mode"` 不自动迁移。
 - **`useColorMode` 作用域**：组件 `setup()` 内创建会随组件卸载失效，dev 仅告警一次；`useEnvironment`
   内部在 detached scope 创建不受影响。
-- **初始化失败回滚**：runtime 保留不重建；初始化前 storage 读取状态未知时不删除失败写入的默认值。
+- **初始化失败回滚**：runtime 保留不重建；初始化前 storage 读取状态未知或当前值已不是本次写入的默认值时不删除。
 - **SSR 判定时机**：`canUseDOM` 在模块加载时确定，之后修改全局 `window` / `document` 不会改变它；
   `useEnvironment` 的 `window.requestAnimationFrame` 能力探测推迟到首次真正需要合帧
   （`requestViewportFrame` / `cancelViewportFrame`）时读取一次并缓存为 `animationFrameSupported`

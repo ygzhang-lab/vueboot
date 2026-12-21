@@ -26,6 +26,7 @@ setupHttp(http);
 - `setupHttp` 装配校验要求实例具备 12 个方法：`request` / `get` / `delete` / `head` / `options` / `post` / `put` / `patch` / `postForm` / `putForm` / `patchForm` / `getUri`；实例可以是普通对象，也可以是带方法的可调用函数对象（`axios.create()` 的返回值）。
 - `setupHttp(null)` 清空默认实例；重复调用 `setupHttp` 覆盖，后者生效；非法入参（含 `undefined`、数组、缺少方法、revoked Proxy / 抛错 getter）同步抛 `TypeError`，不污染原默认实例。
 - 默认实例在每次 `useHttp()` / `useSyncHttp()` 调用时**快照**；之后 `setupHttp` 变化不影响已创建实例。多实例项目可用 `useHttp({ instance: otherAxios })` / `useSyncHttp({ instance: otherAxios })` 单次覆盖。
+- **默认实例是全局可变单例（`1.1.0` 警示）**：`setupHttp` 可被同源任意脚本调用替换，之后新建且未显式传 `instance` 的 `useHttp()` / `useSyncHttp()` 运行时会快照被替换的实例并可能被截获 URL / headers / data；应用入口在可信阶段设置默认实例，避免被中间库改写。已创建的 runtime 持有旧快照，不受后续 `setupHttp` 覆盖 / 清空影响。
 - `options.instance` 非 `undefined` / `null` 时必须合法，否则同步抛 `TypeError`（即使已有默认实例也不静默回退）；未传且没有默认实例时同样抛 `TypeError`。
 - `options` 形状兜底（`1.0.0` 加固）：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；单个字段 getter 抛错只丢弃该字段；`autoCancel` / `immediate` 只认严格 boolean，其余回退默认 `true`。
 
@@ -103,6 +104,7 @@ const created = await post<User>("/users", { name: "Ada" });
 - 方法与 `AxiosInstance` 对应方法同名、参数顺序一致；`config` 额外接受 `null`；返回由泛型 `R` 决定的 Promise，默认 `R = AxiosResponse<T>`。
 - `getUri` 用 `Reflect.apply` 保留实例 `this` 绑定，同步返回结果，不纳入 `pendingCount` 与取消。
 - 返回的 Promise 保留 axios 的 resolve 值 / reject 原因，不包装或改写 `AxiosResponse` / `AxiosError` / 取消错误；调用方需自行 `catch` / `try...catch`。
+- **错误对象可能携带敏感配置（`1.1.0` 警示）**：axios 的 `AxiosError` 通常带有 `config`（其中 `headers` 可能含 `Authorization` / `Cookie`）、`request` 与 `response`；`handle.error`、rejection 与 `toJSON()` 均可能把凭据带进日志或监控上报。上报 / 序列化前请剥离 `config` / `headers` / `request` / `response`，或只挑白名单字段。
 - 请求方法同步抛错（或装配后请求方法被删除 / 不可调用）转为 rejected Promise，不向调用方同步抛出；`getUri` 为同步透传，方法不可用 / 抛错时会同步抛出。
 
 ## 5 请求配置与入参兜底
@@ -160,6 +162,7 @@ const third = otherHttp.get("/search?q=abc", { cancelKey: "search" });
 - **作用域自动取消**：仅 `autoCancel` 严格为 `true`（默认）且 `getCurrentScope()` 为真时注册 `onScopeDispose(cancelAll)`；无 scope 不注册、不告警。`autoCancel: false` 时 scope 停止不取消在途请求。
 - **取消不写 `error`**：取消请求的 Promise 以取消错误 reject，句柄 `status = "canceled"` / `canceled = true` / `error = null`，`pendingCount` 正常回减；`useSyncHttp` 只返回 rejected Promise。
 - **取消不依赖 axios 运行时**：通过错误对象形状判断，任意对象命中 `ERR_CANCELED` / `__CANCEL__` / `CanceledError` 即视为取消；`isCanceledError` 读取属性抛错时按非取消处理。
+- **误判后果（`1.1.0` 边界说明）**：若业务拦截器 / 自定义 adapter / mock 抛出的错误恰好带 `code: "ERR_CANCELED"`、`__CANCEL__: true` 或 `name: "CanceledError"`，句柄会进入 `canceled` 且 `error` 保持 `null`，真实失败原因不会写入句柄；但 `await handle.promise` / `useSyncHttp` 仍以原始错误 reject。不要给普通业务错误复用这些字段。
 - **安全 abort**：`controller.abort(reason)` 抛错时回退为无参 `abort()`，仍失败则忽略，不向调用方抛出。
 - **`AbortController` 降级**：
   - 不存在、构造抛错、或返回对象缺少函数 `abort` / `signal` 非对象时，本次请求不创建内部 controller；
@@ -187,6 +190,7 @@ const third = otherHttp.get("/search?q=abc", { cancelKey: "search" });
 
 - 不访问 `window` / `document`，Node / SSR 可直接使用；仅依赖全局 `AbortController`（缺失时按第 7 节降级）。
 - 无活跃 scope 时正常工作，仅不自动取消；模块级默认实例在同一进程内共享，不是每请求隔离；每次 `useHttp()` / `useSyncHttp()` 仍各自创建独立运行时。
+- **SSR 必须使用 `options.instance`（`1.1.0` 加固）**：SSR / 多请求同进程场景禁止用 `setupHttp(perRequestInstance)` 注入请求级实例（并发请求会互相覆盖，导致认证 / 租户上下文串号）；请在每请求内调用 `useHttp({ instance })` / `useSyncHttp({ instance })`。服务端（无 `window`）调用非 `null` 的 `setupHttp` 时，dev 构建会 `console.warn` 一次性提示（生产静默，不改变行为）。
 - `useHttp()` 的响应数据、响应与错误只保存在各自的请求句柄中，不写入运行时；同一运行时内并发请求各自从自己的句柄读取结果与错误。
 - 响应式句柄内部对 `promise` 挂了空 `catch` 避免 unhandledrejection；调用方显式 `await handle.promise` / `execute()` 仍收到原始 rejection。
 - `useSyncHttp` 返回的 Promise 不吞错，调用方需自行 `catch` / `try...catch`。

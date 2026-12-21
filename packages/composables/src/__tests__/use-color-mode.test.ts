@@ -15,6 +15,8 @@ const STORAGE_KEYS = [
   "raw",
   "bad",
   "vueuse-color-scheme",
+  "warn-unscoped-a",
+  "warn-unscoped-b",
 ];
 
 function storage(): Storage {
@@ -817,6 +819,27 @@ describe("useColorMode 主题模式与持久化", () => {
       }
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("无作用域重复调用告警（1.1.0）", () => {
+  it("无活跃 effectScope 时多次调用 useColorMode 会告警", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      useColorMode({ storageKey: "warn-unscoped-a", initialValue: "auto" });
+      useColorMode({ storageKey: "warn-unscoped-b", initialValue: "auto" });
+
+      const messages = warnSpy.mock.calls.map((call) => String(call[0] ?? ""));
+      expect(
+        messages.some((message) =>
+          message.includes(
+            "useColorMode() was called multiple times without an active effectScope",
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 });

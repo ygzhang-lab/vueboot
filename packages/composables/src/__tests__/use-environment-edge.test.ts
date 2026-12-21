@@ -408,3 +408,111 @@ describe("useEnvironment 选项与视口边界", () => {
     }
   });
 });
+describe("主题 class 与受限 DOM 容错（1.1.0）", () => {
+  it("lightClass / darkClass 含空白时 dev 告警且 classList 抛错不中断 watcher", async () => {
+    const { dom, setupEnvironment, useEnvironment } = await loadEnvironment();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let state: ReturnType<typeof useEnvironment> | undefined;
+    try {
+      dom.html.classList.toggle = () => {
+        throw new Error("InvalidCharacterError");
+      };
+      // 配置带尾部空白的 class 名：保留原样透传，但告警并降级跳过 toggle
+      expect(() =>
+        setupEnvironment({ darkClass: "van-theme-dark " }),
+      ).not.toThrow();
+      const current = useEnvironment();
+      state = current;
+      expect(dom.html.dataset.theme).toBe("light");
+      expect(() => current.setThemeMode("dark")).not.toThrow();
+      await nextTick();
+      expect(current.colorMode).toBe("dark");
+      expect(dom.html.dataset.theme).toBe("dark");
+      const messages = warnSpy.mock.calls.map((call) => String(call[0] ?? ""));
+      expect(
+        messages.some((message) => message.includes("contains whitespace")),
+      ).toBe(true);
+      expect(
+        messages.some((message) =>
+          message.includes("Failed to toggle theme class"),
+        ),
+      ).toBe(true);
+    } finally {
+      await restoreEnvironment(dom, state);
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("documentElement 缺少 dataset 时跳过该属性写入而其他副作用仍生效", async () => {
+    const dom = createDomStub();
+    dom.html.dataset = undefined as unknown as Record<string, string>;
+    vi.resetModules();
+    const { useEnvironment } = await import("../useEnvironment");
+    let state: ReturnType<typeof useEnvironment> | undefined;
+    try {
+      expect(() => {
+        state = useEnvironment();
+      }).not.toThrow();
+      expect(state?.colorTheme).toBe("light");
+      expect(dom.html.style.colorScheme).toBe("light");
+      expect(dom.html.classList.contains("light")).toBe(true);
+    } finally {
+      await restoreEnvironment(dom, state);
+    }
+  });
+
+  it("requestAnimationFrame 调用抛错时降级 setTimeout 并用 Date.now 合帧", async () => {
+    const dom = createDomStub();
+    Object.defineProperty(dom.window, "requestAnimationFrame", {
+      configurable: true,
+      value: () => {
+        throw new Error("rAF call boom");
+      },
+    });
+    vi.resetModules();
+    const { useEnvironment } = await import("../useEnvironment");
+    let state: ReturnType<typeof useEnvironment> | undefined;
+    vi.useFakeTimers();
+    try {
+      state = useEnvironment();
+      const before = dom.getInnerWidthReads();
+      expect(() => dom.fire("resize")).not.toThrow();
+      vi.advanceTimersByTime(16);
+      expect(dom.getInnerWidthReads()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+      await restoreEnvironment(dom, state);
+    }
+  });
+});
+
+describe("rAF 取消抛错降级（1.1.0）", () => {
+  it("cancelAnimationFrame 抛错时降级为定时器合帧且不抛出", async () => {
+    const dom = createDomStub();
+    Object.defineProperty(dom.window, "requestAnimationFrame", {
+      configurable: true,
+      value: () => 1,
+    });
+    Object.defineProperty(dom.window, "cancelAnimationFrame", {
+      configurable: true,
+      value: () => {
+        throw new Error("cancel rAF boom");
+      },
+    });
+    vi.resetModules();
+    const { useEnvironment } = await import("../useEnvironment");
+    let state: ReturnType<typeof useEnvironment> | undefined;
+    vi.useFakeTimers();
+    try {
+      state = useEnvironment();
+      dom.fire("resize");
+      expect(() => dom.fire("resize")).not.toThrow();
+      const before = dom.getInnerWidthReads();
+      vi.advanceTimersByTime(16);
+      expect(dom.getInnerWidthReads()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+      await restoreEnvironment(dom, state);
+    }
+  });
+});

@@ -65,7 +65,7 @@ const themeLabel = computed(() =>
 | `darkClass` | `string \| null` | 不写 | 额外写的第三方 UI 暗色 class（如 `van-theme-dark`）；仅支持单个 class 名 |
 | `lightClass` | `string \| null` | 不写 | 额外写的第三方 UI 亮色 class（如 `van-theme-light`）；仅支持单个 class 名，不应与 `darkClass` 相同 |
 
-- **`lightClass` / `darkClass` 原样传给 `classList.toggle`**：只接受单个 class 名，不带前导 `.`，不含空格、逗号、制表符、换行等字符。本包不做 trim、拆分或格式修正；带空白会抛原生 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。非字符串 / 空字符串值自 `0.6.1` 起被忽略（视为未配置）。
+- **`lightClass` / `darkClass` 原样传给 `classList.toggle`**：只接受单个 class 名，不带前导 `.`，不含空格、逗号、制表符、换行等字符。本包不做 trim、拆分或格式修正；带 `.` 或逗号会成为类名本身。非字符串 / 空字符串值自 `0.6.1` 起被忽略（视为未配置）。自 `1.1.0` 起：配置含空白时 dev 构建输出告警；`classList.toggle` 抛错（`InvalidCharacterError`、DOM 受限等）被捕获并降级跳过该 class，不再中断 watcher 队列或初始化（首次失败会输出一次 dev 告警）。
 - `lightClass` 与 `darkClass` 相同时只维护一个 class（亮色时移除、暗色时添加），不会互相覆盖。
 - `.light` / `.dark` 始终由 `useColorMode` 维护，不受这两个配置影响。
 - **配置只在首次初始化时读取一次，之后固定**：首次初始化之后调用带 `options` 的 `setupEnvironment()` 会被忽略；仅在 dev 构建（`import.meta.env?.DEV === true`）下 `console.warn` 提示，生产构建静默、不抛错。当前实现中，只要传入的 `options` 为 truthy（含非对象 / 数组等非法值）就会告警；`null` / `undefined` / `""` / `0` / `false` 不告警。
@@ -190,14 +190,14 @@ resolveOrientation({ screenType: "landscape-primary", width: 390, height: 844 })
 | `style.color-scheme` | `"dark"` / `"light"` |
 | class | `.light` / `.dark`（由 `useColorMode` 维护）+ 可选 `lightClass` / `darkClass` |
 
-- 只维护 `<html>` 上的上述属性与 class；`document.querySelector("html")` 由 `useColorMode` 裸调，`document.documentElement` 读取抛错时跳过属性写入。
+- 只维护 `<html>` 上的上述属性与 class；`document.querySelector("html")` 由 `useColorMode` 裸调。自 `1.1.0` 起，`document.documentElement` 读取抛错或 `dataset` / `style` / `classList` 任一项读写抛错时只跳过该项写入，其余副作用与 watcher 继续执行；`lightClass` / `darkClass` 的 `classList.toggle` 失败同样降级跳过并 dev 告警。
 - 每次 `resize` 合帧都会赋新视口对象，watcher 按引用触发，因此即使尺寸未变也会重写一次 `<html>` 属性（值相同）。
 
 ## 5 响应式与更新时机
 
 | 触发源 | 更新的状态 | 更新方式 |
 | --- | --- | --- |
-| `window.resize` | `width` / `height` / 方向相关字段与 `<html>` 属性 | `requestAnimationFrame` 合帧后重读视口，每帧最多读一次布局；无 rAF（或 getter 抛错）时降级 `setTimeout(…, 16)` |
+| `window.resize` | `width` / `height` / 方向相关字段与 `<html>` 属性 | `requestAnimationFrame` 合帧后重读视口，每帧最多读一次布局；无 rAF、getter 抛错或 rAF 调用抛错（`1.1.0`）时降级 `setTimeout(…, 16)`，回调时间戳用 `Date.now()` |
 | `visualViewport.resize` | 同上 | 同样合帧；`visualViewport` 不存在或读取抛错时不挂监听 |
 | `window.orientationchange` | 同上 | 立即重读一次，再延迟 **120ms** 补读（iOS 尺寸更新可能晚于事件）；连续事件只保留最后一次定时器 |
 | `window.pageshow` | 同上 + `UserAgentState` | 重读视口 / 方向（立即 + 120ms 补读），并重新解析 UA（BFCache 恢复、页面返回） |

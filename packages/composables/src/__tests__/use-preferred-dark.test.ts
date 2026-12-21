@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { effectScope, isRef, nextTick } from "vue";
 
 import { createDomStub } from "./dom-stub";
@@ -83,6 +83,24 @@ describe("usePreferredDark 系统暗色偏好", () => {
     } finally {
       scope.stop();
       dom.window.matchMedia = originalMatchMedia;
+    }
+  });
+});
+
+describe("无作用域重复调用告警（1.1.0）", () => {
+  it("无活跃 effectScope 时多次调用 usePreferredDark 会告警", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      usePreferredDark();
+      usePreferredDark();
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "usePreferredDark() / useMediaQuery() was called multiple times without an active effectScope",
+        ),
+      );
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 });

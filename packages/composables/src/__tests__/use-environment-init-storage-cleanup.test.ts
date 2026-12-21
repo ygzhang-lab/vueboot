@@ -79,6 +79,29 @@ describe("useEnvironment 初始化失败后的 storage 清理", () => {
     }
   });
 
+  it("回滚窗口内其他标签页写入的主题值不会被误删", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rawStorage = dom.window.localStorage as StorageLike;
+    const originalSetItem = rawStorage.setItem;
+    try {
+      // 模拟其他标签页在本次 writeDefaults 之后立即写入 dark
+      rawStorage.setItem = (key: string, _value: string) => {
+        originalSetItem.call(rawStorage, key, "dark");
+      };
+      blockQuerySelector();
+      expect(() => useEnvironment()).toThrow("querySelector blocked");
+      expect(storage().getItem("vueboot-color-mode")).toBe("dark");
+      expect(storage().getItem("vueboot-color-mode")).not.toBeNull();
+    } finally {
+      rawStorage.setItem = originalSetItem;
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      documentStub.querySelector = originalQuerySelector;
+      clearStored("vueboot-color-mode");
+    }
+  });
+
   it("自定义 storageKey 时清理的是配置的 key", () => {
     // vitest.config.ts 开了 restoreMocks，spy 必须在用例内创建，
     // 放到 beforeAll 会在每个用例前被还原，Vue 的 warn 依旧会漏出来。

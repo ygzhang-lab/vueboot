@@ -1,5 +1,18 @@
 # @vueboot/composables
 
+## 1.1.0
+
+> 安全审计 1.0.0 修复与加固（仅修复、加固与文档，不新增公开接口、不改函数签名、不收紧已接受入参）。
+
+### Patch Changes
+
+- **SSR 默认实例警示（CMP-01 / CMP-07）**：`setupHttp` 在服务端环境（无 `window`）注入非 `null` 实例时，dev 构建输出一次 `console.warn`，提示默认实例是跨请求共享的全局可变单例，SSR 应在每请求内使用 `useHttp({ instance })` / `useSyncHttp({ instance })`；文档同步明确默认实例可被同源代码替换、以及快照发生在 `useHttp()` / `useSyncHttp()` 调用时。
+- **无作用域重复调用告警（CMP-02）**：无活跃 `effectScope` 时重复调用 `useColorMode()` 或 `usePreferredDark()` / `useMediaQuery()` 会累积 `matchMedia` / `storage` 监听与 watcher；自第二次起 dev 构建输出一次告警，文档明确应在模块 / 应用级只创建一次。
+- **主题 class 失败降级（CMP-03）**：`lightClass` / `darkClass` 含空白时 dev 构建告警（仍原样透传、不 trim / 不拆分）；`applyEnvironment` 中 `classList.toggle` 抛错（`InvalidCharacterError` 或受限 DOM）被捕获并降级跳过、dev 告警一次，不再中断 watcher 队列或初始化。
+- **受限 DOM 与 rAF 容错（CMP-03 / CMP-04）**：`applyEnvironment` 的 `dataset.*` / `style.colorScheme` / `classList.toggle` 每项写入独立 `try/catch`，任一项失败只跳过该项；`requestViewportFrame` / `cancelViewportFrame` 调用 rAF 抛错时降级 `setTimeout` / `clearTimeout` 并记住降级，回退定时器时间戳改用 `Date.now()`；HMR `hot.dispose` 各清理步骤逐项容错，前一步异常不再跳过 `mediaScope.stop()` 等后续清理。
+- **初始化回滚误删修复（CMP-05）**：`discardStorageDefaults` 仅当当前存储值仍等于本次 `writeDefaults` 写入的 `"auto"` 时才 `removeItem`，避免误删其他标签页在回滚窗口内写入的主题偏好。
+- **文档警示（CMP-06 / CMP-08 / 探测信息）**：`docs/http.md`、`docs/API.md`、`README.md` 补充 axios 错误对象（`config.headers` / `request` / `response`）上报前需脱敏、取消错误结构化判定误命中的后果（句柄 `error` 为 `null`、Promise 仍 reject 原错误）；`README.md`、`docs/design.md`、`docs/API.md` 明确 UA / 方向 / 视口 / `isWeChat` / `isTouch` 等探测信息可被伪造，不能作为支付、风控、鉴权或强制升级依据。修正 `docs/utilities.md` 中插件非法 app 告警“一次”的错误描述（实际每次非法安装都会告警）。
+
 ← [VueBoot](../../../README.md) · [@vueboot/composables 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
 
 ## 1.0.0

@@ -59,7 +59,7 @@
 
 ### DOM / SSR 安全
 
-除下文列出的故意上抛路径与已知属性读取边界外，浏览器 API 访问前都有守卫或在 `try/catch` 中读取；无 DOM 时退化为安全的静态状态（`0` / `false` / `"portrait"` / `"fallback"`），不抛错。
+除下文列出的故意上抛路径与已知属性读取边界外，浏览器 API 访问前都有守卫或在 `try/catch` 中执行：读取失败按不可用降级；`1.1.0` 起 `applyEnvironment` 的各项 DOM 写入（`dataset` / `style` / `classList.toggle`）、`requestAnimationFrame` / `cancelAnimationFrame` 调用与 HMR `hot.dispose` 清理步骤均逐项 `try/catch`，失败只跳过该项或降级到 `setTimeout`（时间戳用 `Date.now()`），不会中断初始化、事件回调或后续清理；无 DOM 时退化为安全的静态状态（`0` / `false` / `"portrait"` / `"fallback"`），不抛错。
 
 关键边界：
 
@@ -77,7 +77,8 @@
 - storage 中只接受三值；非法存量值回落 `initialValue` 且**不改写**未知数据；setter 非法写入忽略；
 - 只维护 `<html>` 的 `.light` / `.dark` class，不写 `data-*` 属性；第三方 UI 的亮 / 暗 class 由 `setupEnvironment({ lightClass, darkClass })` 配置；
 - 跨标签页 `storage` 事件同步要求 `storageArea` 与 key 同时匹配；外部事件（含 `key === null` 的 `clear()`）只改内存不回写 storage；合成 `StorageEvent` 用于同文档通知，构造失败静默跳过；
-- 组件 `setup()` 内创建时，在 dev 构建（`import.meta.env?.DEV === true`）下同一模块只告警一次；生产静默，不使用 `process`。
+- 组件 `setup()` 内创建时，在 dev 构建（`import.meta.env?.DEV === true`）下同一模块只告警一次；无活跃 scope 时重复调用 `useColorMode` / `usePreferredDark` 也从第二次起 dev 告警一次；生产静默，不使用 `process`。
+- 探针类信息（User-Agent、方向 / 视口、`isWeChat`、`isTouch` 等）可被客户端、扩展或请求头伪造，只适合做展示与渐进增强，不得作为支付、风控、鉴权或强制升级等安全决策依据。
 
 详细顺序与边界见 [环境与主题专题](./environment.md) 与 [API](./API.md#usecolormode)。
 

@@ -82,10 +82,12 @@
 - 组件 `setup()` 内调用时用 `import.meta.env?.DEV` + 一次性标记 `warnedComponentScope` `console.warn`：只有 dev 构建告警，生产静默（禁止 `process`）；同一条文案同一模块只告警一次。组件卸载后实例失效是既有语义，不要试图修复成全局。
 - 无 DOM（SSR / node）时：未传有效自定义 `storage` 时 `resolveStorage` 返回 `undefined`，退化为纯内存 ref；传了合法自定义 `storage` 时仍会读写它（自定义优先于 `canUseDOM` 检查）。无论是否有自定义后端，都不注册 `storage` 监听（`canUseDOM` 守卫）、`apply` 直接 return，不抛错。显式传 `storage: null` 因 `custom !== undefined` 走非法后端分支返回 `undefined`（纯内存），不会回退 `window.localStorage`。
 - `useColorMode` 必须由 `useEnvironment` 在 detached `effectScope(true)` 内创建：回滚时 `effectScope.stop()` 才能摘掉 storage 监听；`emitAuto: true` 决定它读到的是 `"auto"` 而不是解析后的亮 / 暗。
+- 无活跃 `effectScope` 时重复调用 `useColorMode()`（及 `usePreferredDark()` / `useMediaQuery()`）会累积监听 / watcher：dev 构建（`import.meta.env?.DEV === true`）下从第二次起各输出一次静态 `console.warn`（模块级计数 + 一次性标记，`1.1.0`）；不得改变返回值或自动清理语义。
 
 ## useHttp / useSyncHttp
 
 - 模块级只保存 `setupHttp` 注入的默认实例（`defaultInstance`）；两种风格在每次调用时快照，之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法（含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；`Array.isArray` 必须在 `try` 内（revoked Proxy，`1.0.0`）；非法抛 `TypeError`，`null` 清空，重复调用覆盖。实例形状必须是普通对象**或可调用函数对象**（`axios.create()` 返回值是带方法的函数，拒绝 `typeof === "function"` 会让真实 axios 实例全部被拒）。
+- `setupHttp` 在服务端环境（`typeof window === "undefined"`）注入非 `null` 实例时，dev 构建一次性 `console.warn` 提示 SSR 禁止共享请求级默认实例（模块级 `warnedServerSetupHttp`，`1.1.0`）；生产静默，不改变行为。文档明确默认实例是全局可变单例、SSR 必须用 `options.instance`。
 - 选项 `options` 形状守卫：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；逐字段安全读取 `instance` / `autoCancel` / `immediate`，单个 getter 抛错只丢弃该字段（`1.0.0`）。显式非法 `options.instance` 与无可用实例均抛 `TypeError`。
 - 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、`keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` / 取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、响应、错误与取消状态只由各自的 `HttpRequestHandle` 承担，Promise 风格只通过返回的 Promise 交付结果；实例级响应式状态只有 `loading`（由 `pendingCount` 派生）与 `pendingCount`。
 - 请求执行不变量（`dispatch`）：
@@ -116,16 +118,17 @@
 - `readViewportSize` 只在 `innerWidth` / `documentElement.clientWidth` 之间回退，最后返回 0；读取数值经 `readViewportNumber` 归一（抛错 / 非有限数 / 非正数 / 非数字按 0 并继续回退），`documentElement` 读取抛错按 null；`readScreenOrientation` 对 `angle` 非有限数按 0（`1.0.0`）。不要把 `screen.width/height` 当视口。0 是合法状态，方向由 `resolveOrientation` 回退 orientation API。
 - `useEnvironment()` 或 `setupEnvironment()` 首次调用时懒创建 `useColorMode` 与 watcher（`initialized` 防重复）。两者都必须放在 detached `effectScope(true)` 里：直接创建会绑定到首次调用方的组件 scope，卸载后 watcher 被销毁而 `initialized` 阻止重建，DOM 永久冻结。
 - 初始化在 `try/catch` 里进行（覆盖 `environmentScope.run`）：失败时停止并清空 detached scope、`colorMode` / `isDark` / `state` / `stopEnvironmentWatch` 与 class 配置，且**不置位** `initialized`，然后原样 rethrow。受限 WebView（`querySelector` 抛错）等场景下第二次调用必须能重试成功，不要回滚成通用错误、也不要吞掉原始异常。runtime 跨失败保留，不重置。
-- 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且失败后存在」才 `removeItem`；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useColorMode` 的 read-time writeDefaults 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
+- 初始化前先用 `readStoredRawValue` 快照 storageKey 的原值，失败回滚时仅当「快照为 null（初始化前不存在）且当前值仍等于本次写入的默认值 `"auto"`」才 `removeItem`（`1.1.0` 加固，避免误删其他标签页回滚窗口内写入的值）；快照为已存在或读不到（Safari 隐私模式 / SSR）时一律不删。残留来源是 `useColorMode` 的 read-time writeDefaults 在读取阶段写回 `initialValue`。所有 `localStorage` 访问必须 `canUseDOM` + `try/catch`。
 - 首次初始化会先调用一次 `refreshViewport()`：runtime 创建时读到的视口可能已过期（预渲染、隐藏容器、首帧 0），不补读会让 `width` / `height` 停在旧值直到下一次 resize。
 - 配置（`storageKey` / `lightClass` / `darkClass`）只在首次初始化时读取，之后固定；不要把这些状态挪回模块顶层，否则会锁定默认值，`setupEnvironment()` 再也传不进来。选项形状守卫与逐字段读取约定见上文，`Array.isArray` 在 `try` 内。
 - `setupEnvironment()` 在初始化之后调用且传了 truthy `options` 时不会生效：仅在 `import.meta.env?.DEV === true` 下 `console.warn`（不引入 `process` / Node 内置模块），`null` / `undefined` / `""` / `0` / `false` 不告警；已生效的配置保持不变。
 - DOM 副作用写在 `<html>`：`data-theme`、`data-orientation`、`data-orientation-source`、`style.color-scheme`。默认**不写**第三方 UI 的亮色 / 暗色 class，只由 `useColorMode` 维护 `.light` / `.dark`；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。两个 class 名不应相同；相同时只切换 dark 配置的 class。
-- `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、制表符、换行等字符。合法字符串原样传给 `classList.toggle()`，不做拆分 / 裁剪；带空白会抛 `InvalidCharacterError`，带 `.` 或逗号会成为类名本身。不要“顺手”加合法性处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。例外：非字符串 / 空字符串值在 `0.6.1` 起被忽略（视为未配置）。
+- `lightClass` / `darkClass` 只接受**单个 class 名**：不带前导 `.`，不含空格、逗号、制表符、换行等字符。合法字符串原样传给 `classList.toggle()`，不做拆分 / 裁剪；带空白时 `classList.toggle()` 会抛 `InvalidCharacterError`，自 `1.1.0` 起被 `applyEnvironment` 捕获降级跳过并 dev 告警（不再中断 watcher / 初始化），同时初始化配置阶段含空白也会 dev 告警；带 `.` 或逗号会成为类名本身。不要“顺手”加合法性处理（如自动 trim 或拆分），那会改变既有语义；需要校验时只加文档或 dev 告警。例外：非字符串 / 空字符串值在 `0.6.1` 起被忽略（视为未配置）。
 - 主题来源是 `useColorMode`（默认 storage key `vueboot-color-mode`，默认 `auto`）。它自动维护 `<html>` 上的 `.light` / `.dark` class；项目样式依赖这两个 class，不要为了“减少副作用”改成别的选择器（本包不实现 `selector`）。旧版本 key 为 `h5.color-mode`，升级时可由使用方显式传回。
 - 方向优先级：viewport 可用时以其为准；与 `screen.orientation` 一致标 `screen`，与 `window.orientation` 一致标 `window.orientation`，都冲突标 `viewport`；viewport 不可用才回退 orientation API，最后兜底 `portrait` 并标 `fallback`（表示猜测，不要当成真实读数）。不要简化成“优先 screen API”，iOS / 微信 WebView 的 `screen.orientation` 可能长期停在错误值。
 - 监听：`resize` / `orientationchange` / `pageshow` / `visualViewport.resize`；`resize` 与 `visualViewport.resize` 用 rAF 合帧（每帧最多读一次布局），`orientationchange` / `pageshow` 才使用 120ms 延迟补读。`window.requestAnimationFrame` 读取抛错时按不支持 rAF 降级 `setTimeout(…, 16)`（首次合帧时探测一次并缓存为 `animationFrameSupported`，`1.0.0`）；`window.visualViewport` 读取抛错按不存在处理（首次创建 runtime 时守卫，`1.0.0`）。
-- `applyEnvironment` 读取 `document.documentElement` 抛错时跳过属性写入（不中断初始化，`1.0.0`）；`useColorMode` 的 `querySelector` 抛错仍按既有契约上抛用于回滚。
+- `applyEnvironment` 读取 `document.documentElement` 抛错时跳过属性写入（不中断初始化，`1.0.0`）；自 `1.1.0` 起 `dataset.*` / `style.colorScheme` / `classList.toggle` 每项写入独立 `try/catch`，任一项失败只跳过该项，不中断初始化或 watcher；`classList.toggle` 失败（含 `lightClass` / `darkClass` 含空白）dev 输出一次告警；含空白的 class 配置在初始化时 dev 告警但原样透传（不 trim / 不拆分）。`useColorMode` 的 `querySelector` 与 `.light` / `.dark` `classList` 抛错仍按既有契约上抛用于回滚。
+- `requestViewportFrame` / `cancelViewportFrame` 调用 rAF 抛错时降级为 `setTimeout` / `clearTimeout` 并把 `animationFrameSupported` 置 `false`（`1.1.0`）；回退定时器回调时间戳使用 `Date.now()`（不依赖 `performance`）。HMR `hot.dispose` 各清理步骤分别 `try/catch`，前一步失败不得跳过后续清理（`1.1.0`）。
 - HMR：`hot.dispose` 必须移除监听、清理定时器与 rAF、停止环境 watcher 和 detached scope。模块级 `preferredDark` 由 `mediaScope`（detached `effectScope`）持有，`hot.dispose` 必须 `mediaScope.stop()`，否则 HMR 每次重挂一个 `matchMedia` 监听。
 - 单例是进程级共享；SSR 需要请求级主题时不要依赖本模块。
 
@@ -171,7 +174,7 @@
   - `use-http-boundary.test.ts`：边界数据 `response.data` / `initialData` 的 `null` / `0` / `false` / `""` / 嵌套对象，同步返回值、非对象响应、非对象 rejection；字段级抛错 getter、自有 `__proto__` 键与原型隔离、`cancelKey` 非字符串 / 空串 / symbol 被忽略且空白字符串作为 key 生效、options 无原型对象 / 抛错 getter / 单字段 getter / revoked Proxy、非实例对象、`setupHttp(null)` 后旧实例快照；`post(url)` 省略 data 的占位；`request()` / `request(undefined)` / `request(null)` 与两种风格所有请求方法 `config = null` 的真实类型直接调用（共 26 次转发）；config 函数 / revoked Proxy、响应式配置 `immediate` / `initialData` getter 抛错、signal 形状 getter 抛错；用户 signal 的抛错 getter / 同步 abort / `reason` 透传、`AbortController` 非法形状与 abort 回退（含 reason 与无参 abort 都抛错）、不可用时 cancelKey 不互斥；cancelKey 与 `execute` 竞态、旧请求晚 settle / 忽略 abort 后成功不覆盖新句柄、内部 catch 抑制 unhandledRejection。
   - `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助；假 AbortSignal 必须带 `addEventListener` / `removeEventListener`（辅助函数不再吞注册异常）。模块级默认实例需在 `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)` 需在 `finally` 里 `vi.unstubAllGlobals()`。
 - 测试规范：`describe` / `it` 使用简体中文描述行为与边界；禁止空 `catch` / 忽略 `.catch` / `try/catch` 吞测试异常（`try/finally` 仅用于还原 stub / defineProperty / scope）；期望拒绝用 `await expect(promise).rejects...`；模块级单例在 `finally` / `afterAll` 尽量还原。
-- 当前 34 个测试文件共 440 条用例，`packages/composables/src` 覆盖率：语句 98.39% / 分支 98.20% / 函数 99.09% / 行 98.82%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）与 `user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支）。
+- 当前 34 个测试文件共 451 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.28% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
 
 ```bash
 pnpm --filter @vueboot/composables typecheck

@@ -2,6 +2,19 @@
 
 ← [VueBoot](../../../README.md) · [@vueboot/helper 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
 
+## 1.1.0
+
+> 安全审计 1.0.0 修复与加固（仅修复、加固与文档，不新增公开接口、不改函数签名、不收紧已接受入参）。
+
+### Patch Changes
+
+- **`stripHtml` 线性化（HLP-01）**：用单遍 `indexOf` 扫描替换链式惰性正则（依次处理注释、`<script>` / `<style>` 块与其余标签），保持既有移除与未闭合内容保留语义，消除未闭合标签 / 注释 / 脚本块触发的 O(n²) CPU DoS；补线性性能回归与语义边界测试。
+- **随机源与舍入加固（HLP-02 / HLP-06）**：`createRandomSource` 读取 `globalThis.crypto` 增加 `try/catch`，抛错 getter 按不可用处理走既有 `Math.random` 回退；`randomFloatWith` 在 `value * 10 ** precision` 溢出或舍入结果超出安全整数范围时直接返回未缩放随机值并限制回 `[min, max]`，修复极大有限区间退化为固定端点的问题。文档强调无 Web Crypto 时静默回退非密码学安全（`randomInteger(6)` 约 19.8 bit 熵，不得用于 OTP / 令牌 / 密码），并说明 `randomString` 无内置长度上限（1.x 保持契约，需调用方校验长度，2.0 再评估）。
+- **`deepClone` 迭代化（HLP-03）**：改写为显式任务栈迭代实现，保留循环引用、跨 realm 内置对象、Map / Set 插入顺序、TypedArray / ArrayBuffer / DataView 共享 buffer、稀疏数组与 `defineProperty` 写 `__proto__` 等语义，并保持 getter 抛错按引用返回的既有容错；数千层嵌套不再因栈溢出静默返回原对象，`deepMerge` 同步受益。
+- **断言数组长度校验（HLP-05）**：新增 `readSafeArrayLength`，`assertArray`（`allowEmpty: false`）、`assertRecordArray`、`assertScope` / `assertToScope` 对 Proxy 数组 `length` 读取抛错、`Symbol`、负数、小数、`Infinity` 统一校验为非负安全整数，否则抛文档化 `TypeError`（带 `[helper]` 前缀与 `from`），不再透出原生异常或绕过空数组校验；`assertArray` 默认 `allowEmpty: true` 仍不读取 `length`。
+- **颜色转换溢出兜底（HLP-07）**：`rgbToOklch` 与 `oklchToRgb` 在极大有限输入导致内部运算溢出为 `NaN` / `Infinity` 时返回 `fallback`（`oklchToRgb` 走既有 0-255 fallback 分支，`rgbToOklch` 返回 fallback Oklch 或默认黑色），不再返回 `NaN`；修正文档中 `rgbToOklch` 的契约表述。
+- **文档警示（HLP-04 / HLP-07 / HLP-08 / HLP-09）**：明确 `isPlainObject` 依赖可写 `constructor` 源码是结构启发式，不是安全信任边界；强化 `stripHtml` 不是 XSS 清洗器、不要交 `v-html` / `innerHTML` 的警示；补充 `randomString` 无内置长度上限与随机熵上限说明；同步 `README.md`、`docs/API.md` 与各专题文档。
+
 ## 1.0.0
 
 > 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。

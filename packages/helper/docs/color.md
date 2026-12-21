@@ -47,8 +47,8 @@ oklchToRgb({ l: 0.5, c: 0.4, h: 0 }); // 输出钳制到 [0,1] 的 sRGB
 ```
 
 - sRGB ↔ OKLab / OKLCH 矩阵取自 Ottosson 2020，与 CSS Color 4 一致；
-- `rgbToOklch` 不钳制输入通道，越界输入会得到越界的 L / C；
-- `oklchToRgb` 正常路径输出钳制到 `[0, 1]`；需要保持色相时调整函数内部先按 local MINDE 做色域映射，再把映射结果交给 `oklchToRgb` 输出；
+- `rgbToOklch` 不钳制输入通道，越界输入会得到越界的 L / C；自 `1.1.0` 起若有限输入在内部幂 / 矩阵运算中溢出导致输出非有限（`NaN` / `Infinity`），返回 `fallback`（默认黑色），不再返回 `NaN`；
+- `oklchToRgb` 正常路径输出钳制到 `[0, 1]`；自 `1.1.0` 起极大有限输入（如 `l = 1e308`）计算溢出为 `NaN` 时走 `fallback` 分支（返回 0-255 量纲的 fallback），保证输出有限；需要保持色相时调整函数内部先按 local MINDE 做色域映射，再把映射结果交给 `oklchToRgb` 输出；
 - 无彩色（C ≈ 0）的 H 由 `atan2(0, 0)` 得到 0，没有色彩学意义；
 - 当前边界：`oklchToRgb` 正常路径返回 0-1 通道，非法入参命中数字 `fallback`（字符串或 RGB 对象）时返回 0-255 通道；该不一致待后续 minor 统一，传入 `fallback` 时请留意当前返回量级。
 

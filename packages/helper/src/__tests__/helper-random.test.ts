@@ -365,3 +365,38 @@ describe("randomFloatWith", () => {
     expect(results.size).toBeGreaterThan(1);
   });
 });
+
+describe("随机源与浮点边界加固（1.1.0）", () => {
+  it("globalThis.crypto 读取抛错时回退 Math.random 而不透出原生异常", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      get() {
+        throw new Error("crypto getter boom");
+      },
+    });
+    try {
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      expect(randomString(6)).toHaveLength(6);
+      expect(randomInteger(4)).toBeGreaterThanOrEqual(1000);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "crypto", descriptor);
+      else delete (globalThis as { crypto?: unknown }).crypto;
+    }
+  });
+
+  it("极大有限区间的 randomFloatWith 保留随机分布而不是固定端点", () => {
+    vi.stubGlobal("crypto", undefined);
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    const min = 1e308;
+    const max = 1.1e308;
+    const value = randomFloatWith(min, max, 2);
+    expect(value).toBeGreaterThan(min);
+    expect(value).toBeLessThan(max);
+
+    vi.spyOn(Math, "random").mockReturnValue(0.75);
+    const negative = randomFloatWith(-1e308, -9e307, 2);
+    expect(negative).toBeGreaterThan(-1e308);
+    expect(negative).toBeLessThan(-9e307);
+  });
+});

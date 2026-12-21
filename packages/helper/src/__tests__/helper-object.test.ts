@@ -387,3 +387,49 @@ describe("isPlainObject", () => {
     expect(isPlainObject(proxy)).toBe(false);
   });
 });
+
+describe("deepClone 深嵌套与迭代实现（1.1.0）", () => {
+  it("数千层嵌套仍返回独立副本而不是原对象", () => {
+    let source: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 5000; i += 1) {
+      source = { next: source };
+    }
+    const clone = deepClone(source);
+    let allDistinct = clone !== source;
+    let cursor: Record<string, unknown> = clone as Record<string, unknown>;
+    let sourceCursor: Record<string, unknown> = source;
+    for (let i = 0; i < 5000; i += 1) {
+      if (cursor.next === sourceCursor.next) allDistinct = false;
+      cursor = cursor.next as Record<string, unknown>;
+      sourceCursor = sourceCursor.next as Record<string, unknown>;
+    }
+    expect(allDistinct).toBe(true);
+    expect(cursor.leaf).toBe(1);
+  });
+
+  it("deepMerge 对深嵌套非合并值也返回独立副本", () => {
+    let nested: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 3000; i += 1) {
+      nested = { next: nested };
+    }
+    const merged = deepMerge({}, { nested });
+    expect(merged.nested).not.toBe(nested);
+    expect(
+      (merged.nested as Record<string, unknown>).next,
+    ).not.toBe(nested.next);
+  });
+
+  it("迭代实现保持 Map / Set 元素的插入顺序与深拷贝", () => {
+    const map = new Map<unknown, unknown>([
+      ["a", { v: 1 }],
+      ["b", { v: 2 }],
+    ]);
+    const mapClone = deepClone(map);
+    expect([...mapClone.keys()]).toEqual(["a", "b"]);
+    expect(mapClone.get("a")).not.toBe(map.get("a"));
+
+    const set = new Set([{ v: 1 }, { v: 2 }]);
+    const setClone = deepClone(set);
+    expect([...setClone].map((item) => (item as { v: number }).v)).toEqual([1, 2]);
+  });
+});

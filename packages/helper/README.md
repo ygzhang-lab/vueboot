@@ -230,7 +230,7 @@ maskSensitive("user@example.com"); // "use***@example.com"
 maskSensitive("张三"); // "张*"
 ```
 
-`cutString` 的返回值长度不超过 `maxLength`（按 Unicode 码点计长，不会切出半个 emoji）；`stripHtml` 是纯正则实现，不解码 HTML 实体；`maskSensitive` 会按手机号 / 邮箱 / 身份证 / 固话 / 车牌 / 姓名依次识别；除邮箱外按长度推导星号数、结果长度不变，邮箱固定用 `***` 替代局部（长度可能变化），均不泄露原号码。详见 [字符串处理专题](./docs/string.md)。
+`cutString` 的返回值长度不超过 `maxLength`（按 Unicode 码点计长，不会切出半个 emoji）；`stripHtml` 自 `1.1.0` 起为线性状态机扫描（同名语义、不依赖正则回溯），不解码 HTML 实体，也不是 XSS 清洗器；`maskSensitive` 会按手机号 / 邮箱 / 身份证 / 固话 / 车牌 / 姓名依次识别；除邮箱外按长度推导星号数、结果长度不变，邮箱固定用 `***` 替代局部（长度可能变化），均不泄露原号码。详见 [字符串处理专题](./docs/string.md)。
 
 ### 3.3 数字与格式化（`number.ts` / `format.ts`）
 
@@ -316,7 +316,7 @@ const merged = deepMerge({ nested: { a: 1 } }, { nested: { b: 2 } });
 merged; // { nested: { a: 1, b: 2 } }
 ```
 
-`deepMerge` 只在两侧都是普通对象时递归合并，数组整体覆盖；不修改入参，并跳过 `__proto__` 键防止原型污染。`deepClone` 支持循环引用、跨 realm 内置对象、TypedArray / ArrayBuffer / DataView 与稀疏数组，属性统一复制为可写、可枚举、可配置的数据属性（`1.0.0` 修复自有 `__proto__` 键改写原型链的问题）。详见 [对象、函数、转换与文件专题](./docs/object-function.md)。
+`deepMerge` 只在两侧都是普通对象时递归合并，数组整体覆盖；不修改入参，并跳过 `__proto__` 键防止原型污染。`deepClone` 自 `1.1.0` 起改为显式任务栈迭代实现，数千层嵌套不再因调用栈溢出静默返回原对象；支持循环引用、跨 realm 内置对象、TypedArray / ArrayBuffer / DataView 与稀疏数组，属性统一复制为可写、可枚举、可配置的数据属性（`1.0.0` 修复自有 `__proto__` 键改写原型链的问题）。详见 [对象、函数、转换与文件专题](./docs/object-function.md)。
 
 #### 3.5.2 交互与配置
 
@@ -365,9 +365,9 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 
 - **只在边界调用**：断言用于入口参数形态校验，验证函数用于用户输入提示；两者都不替代服务端校验与 TypeScript 类型定义。
 - **错误消息可用于日志，不直接给用户**：断言与区间 / 精度错误是编程错误（`TypeError` / `RangeError`），面向用户的提示文案由业务层决定。
-- **脱敏与安全**：`maskSensitive` 用于展示脱敏；`stripHtml` 不防 XSS；随机函数在无 Web Crypto 环境退回 `Math.random`，不是密码学安全；高安全要求请用专门的密码学库。
+- **脱敏与安全**：`maskSensitive` 用于展示脱敏；`stripHtml` 不是 XSS 清洗器（未闭合标签 / 实体可能保留，**不要把结果交给 `v-html` / `innerHTML`**，富文本请用 DOMPurify 等可信 sanitizer）；随机函数在无 Web Crypto 环境退回 `Math.random`（静默回退、非密码学安全，`randomInteger(6)` 仅约 19.8 bit 熵），不得用于 OTP / 令牌 / 密码；`randomString` 无内置长度上限，外部可控 length 必须先校验上限；`isPlainObject` 是结构启发式，不是安全信任边界。
 - **精度**：金额等精度敏感计算用整数分单位或十进制库；展示格式化不参与后续计算；`toRound(1.005, 2) === 1` 属于 IEEE-754 既定行为。
-- **原型安全**：`deepMerge` 跳过 `__proto__`；`deepClone` 以 `defineProperty` 复制属性，不触发原型 setter；`fileExtToMime` 只查自有键。
+- **原型安全**：`deepMerge` 跳过 `__proto__`；`deepClone` 以 `defineProperty` 复制属性，不触发原型 setter；`fileExtToMime` 只查自有键。`isPlainObject` 依赖原型 `constructor` 源码启发式（伪造 `constructor = Object` 可绕过），只能作为结构判断，不能当作安全信任边界。
 - **SSR 与 tree-shaking**：模块求值无副作用、不访问 DOM；按名称导入（如 `import { isEmpty } from "@vueboot/helper"`），不要 `import * as helper`。
 - **与业务层的边界**：本包只做通用的判断、转换与组合，不提供本地化文案、表单框架集成、请求封装、日志或状态管理，也不导出 Vue 组件 / composable。
 
@@ -395,7 +395,7 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 `debounce` / `throttle` 返回的函数内部持有计时器状态；随机函数（`randomString` / `randomInteger` / `randomIntegerWith` / `randomFloatWith`）的同一输入会得到不同输出。但模块本身没有模块级可变状态，`import` 不会产生副作用，tree-shaking 不受影响。其余函数仍是同一输入同一输出的纯函数。
 
 **随机函数可以生成密码或安全令牌吗？**
-优先走 `crypto.getRandomValues` 时是安全随机源，可用于一般标识、验证码串等；但在不提供 Web Crypto 的环境会退回 `Math.random`，不具备密码学安全性。对安全强度有硬要求时请使用专门的密码学库，并在调用方确认随机源。
+不可以。优先走 `crypto.getRandomValues` 时可用于一般随机，但在不提供 Web Crypto（或读取 `crypto` 抛错）的环境会静默退回 `Math.random`，不具备密码学安全性；即使使用 Web Crypto，`randomInteger(6)` 也只有约 19.8 bit 熵。密码、OTP、会话令牌、支付签名等必须使用专门的密码学库或服务端生成。另外 `randomString` 没有内置长度上限，长度来自请求参数时请先校验业务上限（如 `1..128`）。
 
 **tree-shaking 如何生效？**
 `package.json` 声明 `"sideEffects": false`，源码全部具名导出且模块求值无副作用。按名字导入（如 `import { isEmpty } from "@vueboot/helper"`）即可只保留用到的函数；`import * as helper` 会削弱这一点。
@@ -435,9 +435,9 @@ getDeltaE("#ff0000", "#ff0101"); // ≈ 0.083
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.36% | 99.28% | 100% | 100% |
+| 99.44% | 99.32% | 100% | 100% |
 
-本包共 11 个测试文件 / 313 条用例。在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。未覆盖的 5 个分支均为内部防御性兜底（不可达的输入校验分支），已在 [AGENTS.md](./AGENTS.md) 说明。
+本包共 11 个测试文件 / 324 条用例。在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。未覆盖的 5 个分支均为内部防御性兜底（不可达的输入校验分支），已在 [AGENTS.md](./AGENTS.md) 说明。
 
 ## 延伸阅读
 

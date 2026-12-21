@@ -603,3 +603,28 @@ describe("包入口导出", () => {
     }
   });
 });
+describe("颜色转换极大数值兜底（1.1.0）", () => {
+  it("rgbToOklch 溢出时返回 fallback 而不是 NaN", () => {
+    expect(rgbToOklch({ r: 1e200, g: 0, b: 0 })).toEqual({
+      l: 0,
+      c: 0,
+      h: 0,
+    });
+    expect(
+      rgbToOklch({ r: 1e200, g: 0, b: 0 }, { l: 1, c: 2, h: 3 }),
+    ).toEqual({ l: 1, c: 2, h: 3 });
+  });
+
+  it("oklchToRgb 溢出时返回 fallback（含字符串 fallback）", () => {
+    expect(oklchToRgb({ l: 1e308, c: 1, h: 0 })).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+    });
+    expect(oklchToRgb({ l: 1e308, c: 1, h: 0 }, "#00ff00")).toEqual({
+      r: 0,
+      g: 255,
+      b: 0,
+    });
+  });
+});

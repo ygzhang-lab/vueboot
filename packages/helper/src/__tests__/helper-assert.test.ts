@@ -852,3 +852,54 @@ describe("断言返回包装函数 assertTo*", () => {
     );
   });
 });
+
+describe("断言数组 length 形状异常（1.1.0）", () => {
+  function arrayWithLength(read: () => unknown): unknown[] {
+    return new Proxy([], {
+      get(target, prop, receiver) {
+        if (prop === "length") return read();
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  }
+
+  it("assertArray allowEmpty: false 对 length 抛错 / Symbol / 负数统一抛 TypeError", () => {
+    const throwing = arrayWithLength(() => {
+      throw new Error("boom");
+    });
+    for (const value of [
+      throwing,
+      arrayWithLength(() => Symbol("len")),
+      arrayWithLength(() => -1),
+      arrayWithLength(() => 1.5),
+    ]) {
+      expect(() =>
+        assertArray(value, { allowEmpty: false, from: "list" }),
+      ).toThrow(TypeError);
+      expect(() =>
+        assertArray(value, { allowEmpty: false, from: "list" }),
+      ).toThrow("[helper] list: must be an array");
+    }
+    // allowEmpty 默认 true 时不读取 length，保持既有行为
+    expect(() => assertArray(throwing)).not.toThrow();
+  });
+
+  it("assertRecordArray 与 assertScope 对非法 length 抛文档化 TypeError", () => {
+    for (const length of [Symbol("len"), -1, 1.5, Number.POSITIVE_INFINITY]) {
+      const value = arrayWithLength(() => length);
+      expect(() => assertRecordArray(value)).toThrow(TypeError);
+      expect(() => assertRecordArray(value)).toThrow("[helper] must be an array");
+      expect(() => assertScope("a", value as never)).toThrow(TypeError);
+      expect(() => assertScope("a", value as never)).toThrow(
+        "[helper] scope must be an array",
+      );
+    }
+    expect(() =>
+      assertRecordArray(
+        arrayWithLength(() => {
+          throw new Error("boom");
+        }),
+      ),
+    ).toThrow("[helper] must be an array");
+  });
+});

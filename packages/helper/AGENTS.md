@@ -196,7 +196,7 @@ adjustLightness / adjustSaturation:
 ## 易错点
 
 - **不要为了「顺手」改动既有兜底值**：例如 `toFixed("abc")` 必须返回 `"abc"`、`formatKW("abc")` 返回 `"-"`、`rangeClamp("5", 0, 10)` 必须返回 `NaN` 而不是 `5`；这些是文档化的既有契约。
-- **不可达分支**：`color.ts:103`（通道 map 内空 token 检查，上游已过滤）、`color.ts:339`（`clampOklchToSrgb` 的 `L >= 1`，白/黑在调用方已短路或 L 未严格到 1）、`format.ts:96`（`formatMoneyUpper` 的 `digits.length > RMB_UNITS.length`，上游 `>= 1e12` 拦截后最多 14 位）、`number.ts:20`（`clampToSafeRange` 的 `NaN` 分支，调用方均已过 `isNumeric`）、`validation.ts:176`（`isChinaUSCC` 的 `charIndex === -1` 防御检查，正则已保证字符集）。当前覆盖率语句 99.36% / 分支 99.28% / 函数 100% / 行 100%，未覆盖的正是上述 5 个分支；这些是防御性代码，不要为了覆盖率删掉校验或制造非法内部调用。
+- **不可达分支**：`color.ts:103`（通道 map 内空 token 检查，上游已过滤）、`color.ts:339`（`clampOklchToSrgb` 的 `L >= 1`，白/黑在调用方已短路或 L 未严格到 1）、`format.ts:96`（`formatMoneyUpper` 的 `digits.length > RMB_UNITS.length`，上游 `>= 1e12` 拦截后最多 14 位）、`number.ts:20`（`clampToSafeRange` 的 `NaN` 分支，调用方均已过 `isNumeric`）、`validation.ts:176`（`isChinaUSCC` 的 `charIndex === -1` 防御检查，正则已保证字符集）。当前覆盖率语句 99.44% / 分支 99.32% / 函数 100% / 行 100%，未覆盖的正是上述 5 个分支；这些是防御性代码，不要为了覆盖率删掉校验或制造非法内部调用。
 - **已知源码边界（`1.0.0` 不改源码，详见 `docs/API.md`「已知源码边界」）**：`oklchToRgb` 合法输入返回 0-1 通道 RGB、非法输入 fallback 返回 0-255 RGB。不要在没有同步文档与测试的情况下改变该行为；跨 realm `DataView`、`toBool` 的 `valueOf()` 返回 `null` 与 `throttle` 首次调用已在 `1.0.0` 修复并补测试。
 - **导入方向**：`validation.ts` 与 `assert.ts` 复用 `object.ts` 的 `isPlainObject`；`number.ts` 复用 `validation.ts` 的 `isHex` / `isNumeric` 与 `assert.ts` 的断言；`format.ts` 复用 `validation.ts` 的 `isNumeric` 与 `assert.ts` 的 `assertPrecision`；`random.ts` 复用 `assert.ts` 的 `assertPrecision`；保持单向依赖，不得形成循环。
 - **测试辅助函数**：`helper-random.test.ts` 的 `stubCryptoSequence` 只能写入 `Uint32Array`（第 0 个元素），`getRandomValues` 必须返回 buffer；涉及全局 stub / 假定时器的测试文件在 `afterEach` 还原（`vi.unstubAllGlobals` / `vi.restoreAllMocks` / `vi.useRealTimers`），不得依赖 `--no-isolate`。
@@ -209,6 +209,16 @@ adjustLightness / adjustSaturation:
 - 文档必须与 `src` 的 JSDoc 和实际行为一致；描述「一句话规则 + 指向 `docs/API.md`」，不要在 README 堆实现细节表格。
 - 不得为了「方便」新增第三方依赖、跨包 import 或平台判断；新增可选参数要能说清边界并补测试。
 - 不做本地化文案、表单框架集成、请求封装，也不导出 Vue 组件 / composable。
+
+## 安全加固不变量（1.1.0）
+
+- **stripHtml 线性扫描**：`stripHtml` 使用 `removeHtmlComments` / `removeHtmlBlock` / `removeHtmlTags` 单遍 `indexOf` 扫描（依次注释 → script → style → 其余标签），保留既有移除与未闭合内容保留语义（`<>` 不算标签、未闭合注释 / script / style 原样保留）；不得改回链式惰性正则（未闭合输入 O(n²) CPU DoS）。
+- **随机函数**：`createRandomSource` 读取 `globalThis.crypto` 必须 `try/catch`（抛错 getter 按不可用处理），无 Web Crypto 时仍静默退回 `Math.random`（1.x 既有契约，仅文档警示，2.0 再评估严格模式）；`randomFloatWith` 舍入前检查 `value * factor` 有限且 `Math.round` 结果为安全整数，否则返回未缩放随机值再 clamp，避免极大有限区间固定到端点；`randomString` 1.x 不新增长度上限（不收紧已接受入参），文档要求调用方校验长度上限，2.0 再评估。
+- **deepClone 迭代实现**：`cloneValueIterative` 使用显式任务栈（`CloneTask`）+ `WeakMap` `seen`，不得改回递归（数千层嵌套会栈溢出并被外层 catch 静默返回原对象）；保持 Date / RegExp / Map / Set（含插入顺序）/ 包装对象 / TypedArray / ArrayBuffer / DataView 共享 buffer、稀疏数组 length、自定义原型、`defineProperty` 写 `__proto__`、不可克隆宿主与 getter 抛错按引用返回等既有语义；`deepMerge` 继续经 `deepClone` 复制非合并值。
+- **isPlainObject 边界**：依赖原型可写 `constructor` 源码是跨 realm 启发式，不是安全信任边界（伪造 `constructor = Object` 可绕过）；1.x 文档警示，不收紧规则。
+- **断言数组长度**：`readSafeArrayLength` 统一 `try/catch` 并校验非负安全整数，非法 `length` 抛文档化 `TypeError`（`assertArray` 仅在 `allowEmpty: false` 时读取，默认 `allowEmpty: true` 不读 `length`；`assertRecordArray` 消息 `must be an array`，`parseScopeValues` 消息 `scope must be an array`）。不得回退为裸读 `val.length` 或直接循环。
+- **颜色转换有限输出**：`rgbToOklch` / `oklchToRgb` 对极大有限输入导致内部运算溢出为非有限值时必须返回 `fallback`（默认值 / fallback 解析），不得返回 `NaN`；保持 `oklchToRgb` 合法路径 0-1 与 fallback 0-255 的既有量纲边界。
+- **文档警示**：`stripHtml` 不是 XSS sanitizer（勿交 `v-html` / `innerHTML`）；探测 / MIME / 随机结果均不作为安全决策依据。
 
 ## 测试
 
@@ -226,7 +236,7 @@ adjustLightness / adjustSaturation:
 | `helper-file.test.ts`       | MIME 映射、大小写 / 空白 / 前导点归一化、未收录扩展名、原型属性不命中                                                            |
 | `helper-color.test.ts`      | HEX / rgb 解析边界、OKLCH 参考值与往返、调整语义、local MINDE、WCAG 对比度、CIEDE2000、对象 fallback 二次读取抛错、入参兜底与入口导出 |
 
-当前用例：11 个测试文件 / 313 条用例；本包覆盖率为语句 99.36% / 分支 99.28% / 函数 100% / 行 100%（以 `README.md` 与根 `README.md` 的最新全量结果为准；未覆盖的 5 个分支均为不可达防御性代码，见上）。
+当前用例：11 个测试文件 / 324 条用例；本包覆盖率为语句 99.44% / 分支 99.32% / 函数 100% / 行 100%（以 `README.md` 与根 `README.md` 的最新全量结果为准；未覆盖的 5 个分支均为不可达防御性代码，见上）。
 
 新增函数至少覆盖：正常值、边界值（空串 / 0 / 区间端点 / 超长）、非法输入（类型不符、非法参数抛错）、形状异常（`null` / `undefined` / `Symbol` / 数组冒充对象 / 已撤销 Proxy / 抛错 getter）。
 

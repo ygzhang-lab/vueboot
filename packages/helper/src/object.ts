@@ -111,134 +111,220 @@ function cloneArrayBuffer(
   return copy;
 }
 
+type CloneAssign = (value: unknown) => void;
+type CloneTask = () => void;
+
 /**
- * 克隆 TypedArray 与 `DataView`：先克隆底层 buffer，再按同一 `byteOffset` / 长度重建视图。
+ * 迭代版深拷贝核心：用显式任务栈代替递归，深层嵌套不会触发调用栈溢出（1.1.0）。
+ *
+ * 语义与递归实现保持一致：`seen` 处理循环引用，保留原型链，
+ * 用 `defineProperty` 写入自有 `__proto__`，不可克隆宿主对象按引用返回。
  */
-function cloneArrayBufferView(
-  input: ArrayBufferView,
-  seen: WeakMap<object, unknown>,
-): unknown {
-  const buffer = cloneValue(input.buffer, seen) as ArrayBuffer;
-  try {
-    let view: ArrayBufferView;
-    // 用标签判断 DataView 以覆盖跨 realm 实例；DataView 没有 length 属性，需传 byteLength
-    if (Object.prototype.toString.call(input) === "[object DataView]") {
-      const dataView = input as unknown as DataView;
-      view = new DataView(buffer, dataView.byteOffset, dataView.byteLength);
-    } else {
-      const Ctor = (
-        input as unknown as {
-          constructor: new (
-            buffer: ArrayBuffer,
-            byteOffset: number,
-            length?: number,
-          ) => ArrayBufferView;
+function cloneValueIterative(root: unknown): unknown {
+  const seen = new WeakMap<object, unknown>();
+  const stack: CloneTask[] = [];
+  let result: unknown;
+
+  const scheduleClone = (input: unknown, assign: CloneAssign): void => {
+    if (input === null || typeof input !== "object") {
+      assign(input);
+      return;
+    }
+
+    const cached = seen.get(input);
+    if (cached !== undefined) {
+      assign(cached);
+      return;
+    }
+
+    const tag = Object.prototype.toString.call(input);
+    if (
+      tag === "[object Boolean]" ||
+      tag === "[object Number]" ||
+      tag === "[object String]" ||
+      tag === "[object Symbol]" ||
+      tag === "[object BigInt]"
+    ) {
+      try {
+        assign(Object((input as { valueOf(): unknown }).valueOf()));
+      } catch {
+        // valueOf 被改写为抛错的包装对象：按引用返回，不向外抛错
+        assign(input);
+      }
+      return;
+    }
+
+    if (tag === "[object Date]") {
+      assign(new Date((input as Date).getTime()));
+      return;
+    }
+
+    if (tag === "[object RegExp]") {
+      const source = input as RegExp;
+      const regExp = new RegExp(source.source, source.flags);
+      regExp.lastIndex = source.lastIndex;
+      assign(regExp);
+      return;
+    }
+
+    if (tag === "[object Map]") {
+      const source = input as Map<unknown, unknown>;
+      const shell = new Map<unknown, unknown>();
+      seen.set(input, shell);
+      assign(shell);
+      const entries: Array<[unknown, unknown]> = [];
+      source.forEach((value, key) => {
+        entries.push([key, value]);
+      });
+      for (let i = entries.length - 1; i >= 0; i -= 1) {
+        const [key, value] = entries[i]!;
+        stack.push(() => {
+          const keySlot: { value: unknown } = { value: undefined };
+          const valueSlot: { value: unknown } = { value: undefined };
+          stack.push(() => {
+            shell.set(keySlot.value, valueSlot.value);
+          });
+          stack.push(() => {
+            scheduleClone(value, (cloned) => {
+              valueSlot.value = cloned;
+            });
+          });
+          stack.push(() => {
+            scheduleClone(key, (cloned) => {
+              keySlot.value = cloned;
+            });
+          });
+        });
+      }
+      return;
+    }
+
+    if (tag === "[object Set]") {
+      const source = input as Set<unknown>;
+      const shell = new Set<unknown>();
+      seen.set(input, shell);
+      assign(shell);
+      const values: unknown[] = [];
+      source.forEach((value) => {
+        values.push(value);
+      });
+      for (let i = values.length - 1; i >= 0; i -= 1) {
+        const value = values[i];
+        stack.push(() => {
+          const valueSlot: { value: unknown } = { value: undefined };
+          stack.push(() => {
+            shell.add(valueSlot.value);
+          });
+          stack.push(() => {
+            scheduleClone(value, (cloned) => {
+              valueSlot.value = cloned;
+            });
+          });
+        });
+      }
+      return;
+    }
+
+    // 二进制数据：正向克隆，避免伪实例与共享可变 buffer
+    if (ArrayBuffer.isView(input)) {
+      const viewInput = input as ArrayBufferView;
+      const bufferSlot: { value: unknown } = { value: undefined };
+      stack.push(() => {
+        try {
+          const buffer = bufferSlot.value as ArrayBuffer;
+          let view: ArrayBufferView;
+          if (Object.prototype.toString.call(viewInput) === "[object DataView]") {
+            const dataView = viewInput as DataView;
+            view = new DataView(buffer, dataView.byteOffset, dataView.byteLength);
+          } else {
+            const Ctor = (
+              viewInput as unknown as {
+                constructor: new (
+                  buffer: ArrayBuffer,
+                  byteOffset: number,
+                  length?: number,
+                ) => ArrayBufferView;
+              }
+            ).constructor;
+            view = new Ctor(
+              buffer,
+              viewInput.byteOffset,
+              (viewInput as unknown as { length: number }).length,
+            );
+          }
+          seen.set(input, view);
+          assign(view);
+        } catch {
+          // 自定义子类等无法按标准签名重建的视图：按引用返回
+          seen.set(input, input);
+          assign(input);
         }
-      ).constructor;
-      view = new Ctor(
-        buffer,
-        input.byteOffset,
-        (input as unknown as { length: number }).length,
-      );
+      });
+      stack.push(() => {
+        scheduleClone(viewInput.buffer, (cloned) => {
+          bufferSlot.value = cloned;
+        });
+      });
+      return;
     }
-    seen.set(input, view);
-    return view;
-  } catch {
-    // 自定义子类等无法按标准签名重建的视图：按引用返回
-    return input;
-  }
-}
-
-/**
- * 深拷贝核心：`seen` 记录已拷贝的引用，保证循环引用不会栈溢出。
- */
-function cloneValue(input: unknown, seen: WeakMap<object, unknown>): unknown {
-  if (input === null || typeof input !== "object") return input;
-
-  const cached = seen.get(input);
-  if (cached !== undefined) return cached;
-
-  const tag = Object.prototype.toString.call(input);
-  if (
-    tag === "[object Boolean]" ||
-    tag === "[object Number]" ||
-    tag === "[object String]" ||
-    tag === "[object Symbol]" ||
-    tag === "[object BigInt]"
-  ) {
-    try {
-      return Object((input as { valueOf(): unknown }).valueOf());
-    } catch {
-      // valueOf 被改写为抛错的包装对象：按引用返回，不向外抛错
-      return input;
+    if (tag === "[object ArrayBuffer]" || tag === "[object SharedArrayBuffer]") {
+      const copy = cloneArrayBuffer(input as ArrayBufferLike, seen);
+      assign(copy);
+      return;
     }
-  }
 
-  // 用标签而不是 instanceof，覆盖跨 realm 的 Date / RegExp / Map / Set
-  if (tag === "[object Date]") return new Date((input as Date).getTime());
+    // 没有可复制自有数据的宿主对象：克隆出来会是不能调用的伪实例，按引用返回
+    if (nonCloneableTags.includes(tag)) {
+      assign(input);
+      return;
+    }
 
-  if (tag === "[object RegExp]") {
-    const source = input as RegExp;
-    const regExp = new RegExp(source.source, source.flags);
-    regExp.lastIndex = source.lastIndex;
-    return regExp;
-  }
+    const isArray = Array.isArray(input);
+    const shell: Record<PropertyKey, unknown> | unknown[] = isArray
+      ? []
+      : Object.create(Object.getPrototypeOf(input));
+    seen.set(input, shell);
+    if (isArray) {
+      (shell as unknown[]).length = (input as unknown[]).length;
+    }
+    assign(shell);
 
-  if (tag === "[object Map]") {
-    const source = input as Map<unknown, unknown>;
-    const result = new Map<unknown, unknown>();
-    seen.set(input, result);
-    source.forEach((value, key) => {
-      result.set(cloneValue(key, seen), cloneValue(value, seen));
-    });
-    return result;
-  }
+    const keys = Reflect.ownKeys(input);
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      const key = keys[index]!;
+      if (isArray && key === "length") continue;
+      if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
+      stack.push(() => {
+        const valueSlot: { value: unknown } = { value: undefined };
+        stack.push(() => {
+          // 用 defineProperty 写入数据属性：键名为 "__proto__" 时不会触发原型 setter
+          Object.defineProperty(shell, key, {
+            value: valueSlot.value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        });
+        stack.push(() => {
+          scheduleClone(
+            (input as Record<PropertyKey, unknown>)[key],
+            (cloned) => {
+              valueSlot.value = cloned;
+            },
+          );
+        });
+      });
+    }
+  };
 
-  if (tag === "[object Set]") {
-    const source = input as Set<unknown>;
-    const result = new Set<unknown>();
-    seen.set(input, result);
-    source.forEach((value) => {
-      result.add(cloneValue(value, seen));
-    });
-    return result;
-  }
-
-  // 二进制数据：正向克隆，避免伪实例与共享可变 buffer
-  if (ArrayBuffer.isView(input)) {
-    return cloneArrayBufferView(input, seen);
-  }
-  if (tag === "[object ArrayBuffer]" || tag === "[object SharedArrayBuffer]") {
-    return cloneArrayBuffer(input as ArrayBufferLike, seen);
-  }
-
-  // 没有可复制自有数据的宿主对象：克隆出来会是不能调用的伪实例，按引用返回
-  if (nonCloneableTags.includes(tag)) return input;
-
-  const isArray = Array.isArray(input);
-  const result: Record<PropertyKey, unknown> | unknown[] = isArray
-    ? []
-    : Object.create(Object.getPrototypeOf(input));
-  seen.set(input, result);
-
-  Reflect.ownKeys(input).forEach((key) => {
-    if (isArray && key === "length") return;
-    if (!Object.prototype.hasOwnProperty.call(input, key)) return;
-    // 用 defineProperty 写入数据属性：键名为 "__proto__" 时不会触发原型 setter
-    Object.defineProperty(result, key, {
-      value: cloneValue(
-        (input as Record<PropertyKey, unknown>)[key],
-        seen,
-      ),
-      writable: true,
-      enumerable: true,
-      configurable: true,
+  stack.push(() => {
+    scheduleClone(root, (cloned) => {
+      result = cloned;
     });
   });
-
-  // 空稀疏数组（如 new Array(5)）没有可枚举索引，需显式恢复 length
-  if (isArray) (result as unknown[]).length = (input as unknown[]).length;
-
+  while (stack.length > 0) {
+    stack.pop()!();
+  }
   return result;
 }
 
@@ -252,10 +338,11 @@ function cloneValue(input: unknown, seen: WeakMap<object, unknown>): unknown {
  * `WeakMap` / `WeakSet` / `WeakRef` / `Promise` / `FinalizationRegistry` 没有可复制的
  * 自有数据，按引用返回；class 实例只复制自有属性，不复制私有字段与内部槽。
  * 已撤销的 Proxy、抛错的 getter 等无法内省的极端值按引用返回，不抛错。
+ * 使用显式任务栈迭代实现，深层嵌套（数千层）不会触发调用栈溢出（1.1.0）。
  */
 export function deepClone<T>(value: T): T {
   try {
-    return cloneValue(value, new WeakMap()) as T;
+    return cloneValueIterative(value) as T;
   } catch {
     // 已撤销的 Proxy、抛错的 getter 等无法内省的极端值：按引用返回
     return value;

@@ -82,6 +82,31 @@ function allowsEmpty(options?: AllowEmptyOptions | null): boolean {
   return typeof value === "boolean" ? value : true;
 }
 
+/**
+ * 异常安全读取数组 / scope 的 `length`：读取抛错或非非负安全整数时统一抛文档化 TypeError
+ * （1.1.0 加固，避免 Proxy 数组的 length getter / Symbol / 负数 / 小数透出原生异常或绕过校验）。
+ */
+function readSafeArrayLength(
+  value: unknown,
+  message: string,
+  options?: AssertOptions | null,
+): number {
+  let length: unknown;
+  try {
+    length = (value as { length?: unknown }).length;
+  } catch {
+    throw new TypeError(context(message, options));
+  }
+  if (
+    typeof length !== "number" ||
+    !Number.isSafeInteger(length) ||
+    length < 0
+  ) {
+    throw new TypeError(context(message, options));
+  }
+  return length;
+}
+
 /** 异常安全的 `Array.isArray`：已撤销的 Proxy 按非数组处理。 */
 function isArraySafe(value: unknown): value is unknown[] {
   try {
@@ -224,13 +249,7 @@ function parseScopeValues(
   if (!isArraySafe(scope)) {
     throw new TypeError(context("scope must be an array", options));
   }
-  let length: number;
-  try {
-    length = scope.length;
-  } catch {
-    // length getter 抛错的数组代理：按非数组处理
-    throw new TypeError(context("scope must be an array", options));
-  }
+  const length = readSafeArrayLength(scope, "scope must be an array", options);
   const result: (number | string)[] = [];
   for (let i = 0; i < length; i += 1) {
     let item: unknown;
@@ -442,8 +461,11 @@ export function assertArray(
   if (!isArraySafe(val)) {
     throw new TypeError(context("must be an array", options));
   }
-  if (!allowsEmpty(options) && val.length === 0) {
-    throw new RangeError(context("array must not be empty", options));
+  if (!allowsEmpty(options)) {
+    const length = readSafeArrayLength(val, "must be an array", options);
+    if (length === 0) {
+      throw new RangeError(context("array must not be empty", options));
+    }
   }
 }
 
@@ -488,13 +510,7 @@ export function assertRecordArray<T = Record<string, unknown>>(
   if (!isArraySafe(val)) {
     throw new TypeError(context("must be an array", options));
   }
-  let length: number;
-  try {
-    length = val.length;
-  } catch {
-    // length getter 抛错的数组代理：按非数组处理
-    throw new TypeError(context("must be an array", options));
-  }
+  const length = readSafeArrayLength(val, "must be an array", options);
   if (length === 0) {
     if (allowsEmpty(options)) return;
     throw new RangeError(context("array must not be empty", options));

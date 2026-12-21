@@ -52,12 +52,16 @@
    缺少 setLogger 或读取抛错 → 忽略 logger 选项并告警；logger 非法则由 setLogger 静默忽略
 3. 非浏览器环境且未开 isolate → dev 警告
 4. app._instance 存在（已 mount）→ dev 警告（读取抛错按未挂载处理）
-5. 未开 isolate → setActiveEventManager(manager)
-6. app.provide(EVENT_MANAGER_KEY, manager)，挂 app.config.globalProperties.$event
+5. app.provide(EVENT_MANAGER_KEY, manager)（抛错则告警并 return，不切换活跃指针）
+6. 挂 app.config.globalProperties.$event = normalizeEventManager(manager)（抛错只告警）
+7. 未开 isolate → setActiveEventManager(manager)
 ```
 
 - `isolate` 只认严格 `true`；`logger` 只在安装时调用一次 `manager.setLogger(logger)`。
-- 第 3 步的“非浏览器”判断来自模块加载时的 `typeof window !== 'undefined'`（`index.ts` 的 `isBrowser`）。
+- 第 3 步的“非浏览器”判断在安装时按需执行 `typeof window !== 'undefined'`（`index.ts` 的 `isBrowserEnvironment()`，读取抛错按非浏览器处理），不再在模块加载时缓存。
+- `isolate: true` 且未传独立 manager（`hasDedicatedManager === false`）时输出 dev 告警提示仍未隔离。
+- app 侧写入后置、受保护：`app.provide` 抛错时告警并 `return`（不得先切换活跃指针）；`$event` 赋值抛错只告警，不得把异常抛给 `app.use`。
+- 插件选项与构造选项只读取自有属性（`hasOwnOption`），禁止直接 `opts.x` 沿原型链读取。
 
 ### 错误上报顺序
 
@@ -73,6 +77,7 @@
 - 整个链路（含 `describeEvent` 事件名格式化与 `console.error`）整体容错，任何环节抛错都不冒泡到 `emit`。
 - 原始错误对象按引用透传给回调和 logger，本包不脱敏 / 不序列化（敏感信息由接入方处理）。
 - `describeEvent`：`symbol` 输出 `Symbol(描述)`；普通值 `String()`；toString 抛错输出 `<unstringifiable>`。
+- 日志文案使用 `describeEventForLog`：普通事件名（如 `demo`）保持原样；双引号 / 反斜杠 / 换行 / 制表 / 其他 C0 控制字符（含 ESC）转义、`%` 转成 `%%`，防止日志注入与 `console` 格式化串替换。改日志文案必须同步 `docs/API.md` / `docs/events.md` 与测试。
 
 ## 不可破坏的语义
 
@@ -88,7 +93,8 @@
   会退化成 O(n²)。
 - **once 重复注册**：同一原始 handler 多次 `once()` 注册多份包装，每次触发都执行；`off(event, 原始 handler)` 可全部移除。
 - **off 遍历**：`off(event, handler)` 直接遍历 `Set` 边删，不用 `Array.from(set)` 造
-  快照数组；删除当前项不影响后续迭代，删除结果与快照扫描一致。
+  快照数组；删除当前项不影响后续迭代，删除结果与快照扫描一致；读取 `fn[ORIGINAL_HANDLER]`
+  必须包 `try/catch`（Proxy 函数抛错按不匹配处理，不得中断遍历）。
 - **off 非函数 handler**：`null` / 非函数被忽略，既不清空也不误删；只有省略或 `undefined` 才是清空语义。
 - **派发快照**：`emit` 每轮都用 `Array.from(set)` 新建快照，不得用池化 / 复用缓冲免分配——
   复用的数组会滞留上一轮 handler 引用，造成泄漏。
@@ -112,6 +118,15 @@
   `isolate` 只认严格 `true`。改动边界时同步 `docs/API.md` 的「入参兜底」。
   - 形状守卫（`isEventManagerLike` / `isEventLogger` / `isAppLike`）与 options 读取
     必须 `try/catch` 包住属性访问：Proxy / 抛错 getter 按非法值处理，不得穿透。
+  - `isEventManagerLike` 保持只校验 `on` / `once` / `off` / `emit`（1.x 不收紧既有适配器接受范围）；
+    `normalizeEventManager` 为缺失 `clear` / `listenerCount` / `hasListeners` 的适配器补齐默认实现
+    （空操作 / `0` / `false`）并 `warnDev`，在 `getActiveEventManager`、`useEventManager`、`$event`
+    消费点使用；完整 manager 原样返回保持身份。
+  - `useEvent` / `useEventOnce` 校验 `m.on` / `m.once` 返回值，非函数回落幂等空函数并 `warnDev`。
+  - 构造选项与插件选项只读自有属性（`hasOwnOption`），原型链上的 `onError` / `logger` /
+    `manager` / `isolate` 必须忽略。
+  - `EventPlugin.install` 先完成 `provide` / `$event` 再切换活跃指针；`provide` 抛错跳过安装并告警，
+    `$event` 赋值抛错只告警。
   - `EventPlugin.install` 调用 `setLogger` 前先检查形状：manager 只有
     `on/once/off/emit`（或读取 `setLogger` 抛错）时忽略 `logger` 并告警，不得触发原生 `TypeError`；
     `logger` 选项非法时交给 `EventManager.setLogger` 静默忽略；`setLogger` 自身抛错也不能中断安装。
@@ -141,8 +156,8 @@
   - `setActiveEventManager` 忽略非法值（含数组与读取抛错的 Proxy）；
   - SSR 并发请求禁止使用 `eventBus` 门面。
 - **原型安全**：事件名走 `Map`，不得改成普通对象属性存储；`__proto__` 等名称必须正常工作。
-- **浏览器基线**：除模块加载时用 `typeof window !== 'undefined'` 计算 `isBrowser`（仅用于 SSR 提示）外，
-  不访问 DOM / window，不读写 window 属性；运行时只用 `Map` / `Set` / `Symbol` / `Array.from`。
+- **浏览器基线**：仅在 `EventPlugin.install` 时按需判断 `typeof window !== 'undefined'`（读取抛错按非浏览器处理，仅用于 SSR 提示），其余运行时不访问 DOM / window，不读写 window 属性；运行时只用 `Map` / `Set` / `Symbol` / `Array.from`。
+- **SSR / 隔离与安全边界**：`isolate: true` 必须配合独立 `manager`；多副本 `EVENT_MANAGER_KEY` 不同 Symbol 的文档警示与「隔离不是安全边界」已写入 `docs/isolation.md` 与 `README.md`；`Symbol.for` 方案留待 2.0。
 
 ## 类型约定
 
@@ -180,7 +195,7 @@
 - `core-entry.test.ts`：`./core` 子路径的导出边界（不含 Vue / 门面）与 `package.json` 入口元数据。
 - 新增 once/off/scope 相关逻辑时，必须同时覆盖「抛错」「提前 off」「重复注册」三种路径。
 - 错误期望用 `await expect(promise).rejects...` 或 `expect(() => ...).toThrow(...)`，禁止用空 `catch` / `try/catch` 吞掉测试异常；`try/finally` 只用于还原全局 stub 与 `defineProperty`。
-- 当前 4 个测试文件共 139 条用例，`packages/event/src` 语句 / 分支 / 函数 / 行覆盖率均为 100%（`pnpm test:coverage` 全量输出为准）。
+- 当前 4 个测试文件共 155 条用例，`packages/event/src` 语句 / 分支 / 函数 / 行覆盖率均为 100%（`pnpm test:coverage` 全量输出为准）。
 
 ```bash
 pnpm --filter @vueboot/event typecheck

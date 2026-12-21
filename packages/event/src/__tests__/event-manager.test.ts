@@ -723,3 +723,65 @@ describe("EventManager 类型", () => {
     expect(handler).toHaveBeenCalledWith(1, "two");
   });
 });
+
+describe("安全加固：off 遍历与日志转义（1.1.0）", () => {
+  it("off 遍历遇到读取 Symbol 抛错的 Proxy handler 不中断其他监听卸载", () => {
+    const manager = createEventManager();
+    const proxy = new Proxy(function () {}, {
+      get() {
+        throw new Error("get trap boom");
+      },
+    });
+    const normal = vi.fn();
+    manager.on("demo", proxy as any);
+    manager.on("demo", normal);
+
+    expect(() => manager.off("demo", normal)).not.toThrow();
+    expect(manager.listenerCount("demo")).toBe(1);
+
+    expect(() => manager.off("demo", proxy as any)).not.toThrow();
+    expect(manager.listenerCount("demo")).toBe(0);
+  });
+
+  it("事件名含换行 / 引号 / 反斜杠 / ESC / %s 时日志文案被转义", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const manager = createEventManager();
+    const error = new Error("boom");
+    const event = 'a"\nb\\c%\u001b[31m%s\u0000';
+    manager.on(event as any, () => {
+      throw error;
+    });
+    manager.emit(event as any);
+
+    const message = String(spy.mock.calls[0]?.[0]);
+    expect(spy.mock.calls[0]?.[1]).toBe(error);
+    expect(message).toContain(
+      '[EventManager] Listener error for "a\\"\\nb\\\\c%%\\u001b[31m%%s\\u0000":',
+    );
+    expect(message).not.toMatch(/[\u0000-\u001f]/);
+  });
+
+  it("自定义 logger 收到的事件名同样转义，普通事件名文案保持不变", () => {
+    const logger = { error: vi.fn() };
+    const manager = createEventManager({ logger });
+    const error = new Error("boom");
+
+    manager.on("demo", () => {
+      throw error;
+    });
+    manager.emit("demo");
+    expect(logger.error).toHaveBeenLastCalledWith(
+      '[EventManager] Listener error for "demo":',
+      error,
+    );
+
+    manager.on("line1\nline2\tcol\r", () => {
+      throw error;
+    });
+    manager.emit("line1\nline2\tcol\r");
+    expect(logger.error).toHaveBeenLastCalledWith(
+      '[EventManager] Listener error for "line1\\nline2\\tcol\\r":',
+      error,
+    );
+  });
+});

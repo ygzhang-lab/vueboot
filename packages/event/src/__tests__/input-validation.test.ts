@@ -12,6 +12,7 @@ import {
   useEventManager,
   useEventOnce,
 } from "../index";
+import { hasOwnOption } from "../event-manager";
 import { resetDevWarnings, warnDev } from "../event-bus";
 
 /** 无 DOM 自定义渲染器，与 event-bus.test.ts 保持一致 */
@@ -730,5 +731,245 @@ describe("warnDev 自身健壮性", () => {
     });
 
     expect(() => warnDev("hint when console throws")).not.toThrow();
+  });
+});
+
+describe("安全加固：残缺 manager、原型污染与安装异常（1.1.0）", () => {
+  it("只实现 4 个核心方法的 manager 通过门面调用辅助方法时回落默认值", () => {
+    const partial = {
+      on: vi.fn(() => () => {}),
+      once: vi.fn(() => () => {}),
+      off: vi.fn(),
+      emit: vi.fn(),
+    };
+    setActiveEventManager(partial as any);
+
+    expect(() => eventBus.clear()).not.toThrow();
+    expect(eventBus.listenerCount("demo")).toBe(0);
+    expect(eventBus.hasListeners("demo")).toBe(false);
+    expect(typeof eventBus.on("demo", () => {})).toBe("function");
+    expect(typeof eventBus.once("demo", () => {})).toBe("function");
+    expect(() => eventBus.off("demo")).not.toThrow();
+    expect(() => eventBus.emit("demo")).not.toThrow();
+  });
+
+  it("useEventManager 为注入的残缺 manager 补齐辅助方法", () => {
+    let injected: EventManager<any> | undefined;
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+    };
+    const app = testRenderer.createApp(
+      defineComponent({
+        setup() {
+          injected = useEventManager();
+          return () => h("div");
+        },
+      }),
+    );
+    app.provide(EVENT_MANAGER_KEY, partial as any);
+    app.mount({});
+
+    expect(injected).toBeDefined();
+    expect(() => injected?.clear()).not.toThrow();
+    expect(injected?.listenerCount("demo")).toBe(0);
+    expect(injected?.hasListeners("demo")).toBe(false);
+    app.unmount();
+  });
+
+  it("原型污染时继承的 onError / logger / manager / isolate 不生效", () => {
+    const proto = Object.prototype as any;
+    const inheritedOnError = vi.fn();
+    const inheritedLogger = { error: vi.fn() };
+    const inheritedManager = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+      clear: () => {},
+      listenerCount: () => 99,
+      hasListeners: () => true,
+    };
+    proto.onError = inheritedOnError;
+    proto.logger = inheritedLogger;
+    proto.manager = inheritedManager;
+    proto.isolate = true;
+    try {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const manager = createEventManager();
+      manager.on("demo", () => {
+        throw new Error("boom");
+      });
+      manager.emit("demo");
+      expect(inheritedOnError).not.toHaveBeenCalled();
+      expect(inheritedLogger.error).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+
+      const activeBefore = getActiveEventManager();
+      const custom = createEventManager();
+      const app = testRenderer.createApp(
+        defineComponent({ setup: () => () => h("div") }),
+      );
+      app.use(EventPlugin, { manager: custom });
+      app.mount({});
+      // 继承的 isolate=true 不得阻止活跃指针更新，继承的 manager 不得覆盖显式 manager
+      expect(getActiveEventManager()).toBe(custom);
+      expect(app._context.provides[EVENT_MANAGER_KEY]).toBe(custom);
+      expect(activeBefore).not.toBe(custom);
+      app.unmount();
+    } finally {
+      delete proto.onError;
+      delete proto.logger;
+      delete proto.manager;
+      delete proto.isolate;
+    }
+  });
+
+  it("app.provide 抛错时不切换活跃指针且不抛出", () => {
+    const active = getActiveEventManager();
+    const custom = createEventManager();
+    const app = {
+      provide() {
+        throw new Error("provide boom");
+      },
+      config: { globalProperties: {} },
+    };
+
+    expect(() =>
+      EventPlugin.install(app as any, { manager: custom }),
+    ).not.toThrow();
+    expect(getActiveEventManager()).toBe(active);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("app.provide"),
+    );
+  });
+
+  it("globalProperties 冻结时告警且不抛出，provide 仍生效", () => {
+    const custom = createEventManager();
+    const provides: Record<PropertyKey, unknown> = {};
+    const app = {
+      provide(key: PropertyKey, value: unknown) {
+        provides[key] = value;
+      },
+      config: { globalProperties: Object.freeze({}) },
+    };
+
+    expect(() =>
+      EventPlugin.install(app as any, { manager: custom, isolate: true }),
+    ).not.toThrow();
+    expect(provides[EVENT_MANAGER_KEY]).toBe(custom);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("$event"),
+    );
+  });
+});
+
+describe("安全加固覆盖率补充（1.1.0）", () => {
+  it("hasOwnOption 对读取属性描述符抛错的 Proxy 返回 false", () => {
+    const hostile = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error("descriptor boom");
+        },
+      },
+    );
+    expect(hasOwnOption(hostile, "logger")).toBe(false);
+    expect(hasOwnOption(null, "logger")).toBe(false);
+    expect(hasOwnOption(undefined, "logger")).toBe(false);
+    expect(() => createEventManager(hostile as any)).not.toThrow();
+  });
+
+  it("插件选项自有 getter 抛错时按空选项安装", () => {
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    const options = Object.defineProperty({}, "manager", {
+      enumerable: true,
+      get() {
+        throw new Error("own manager getter boom");
+      },
+    });
+    expect(() => app.use(EventPlugin, options as any)).not.toThrow();
+    app.unmount();
+  });
+
+  it("残缺 manager 的 listenerCount / hasListeners 抛错或返回非数字时回落默认值", () => {
+    const throwing = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+      listenerCount: () => {
+        throw new Error("count boom");
+      },
+      hasListeners: () => {
+        throw new Error("has boom");
+      },
+    };
+    setActiveEventManager(throwing as any);
+    expect(eventBus.listenerCount("demo")).toBe(0);
+    expect(eventBus.hasListeners("demo")).toBe(false);
+
+    const nonNumber = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+      listenerCount: () => "not-a-number",
+      hasListeners: () => false,
+    };
+    setActiveEventManager(nonNumber as any);
+    expect(eventBus.listenerCount("demo")).toBe(0);
+  });
+
+  it("部分辅助方法存在时分别调用原实现 / 兜底并支持 setLogger 委托", () => {
+    const setLogger = vi.fn();
+    const partial = {
+      on: () => () => {},
+      once: () => () => {},
+      off: () => {},
+      emit: () => {},
+      clear: vi.fn(),
+      listenerCount: () => 3,
+      setLogger,
+    };
+    // 只有 hasListeners 缺失：clear / listenerCount 应调用原实现，hasListeners 回落 false
+    setActiveEventManager(partial as any);
+    const normalized = getActiveEventManager();
+    expect(() => eventBus.clear("demo")).not.toThrow();
+    expect(partial.clear).toHaveBeenCalledWith("demo");
+    expect(eventBus.listenerCount("demo")).toBe(3);
+    expect(eventBus.hasListeners("demo")).toBe(false);
+    normalized.setLogger({ error: vi.fn() });
+    expect(setLogger).toHaveBeenCalledTimes(1);
+    // 同一残缺实例缓存复用
+    expect(getActiveEventManager()).toBe(normalized);
+  });
+
+  it("window 读取抛错时安装插件按非浏览器处理且不抛出", () => {
+    resetDevWarnings();
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      get() {
+        throw new Error("window getter boom");
+      },
+    });
+    try {
+      const app = testRenderer.createApp(
+        defineComponent({ setup: () => () => h("div") }),
+      );
+      expect(() => app.use(EventPlugin)).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Non-browser environment detected"),
+      );
+      app.unmount();
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+      else delete (globalThis as any).window;
+    }
   });
 });

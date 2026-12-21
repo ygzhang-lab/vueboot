@@ -42,8 +42,15 @@ export function resolvePath(
     if (current === null || current === undefined) return undefined;
     try {
       if (typeof current !== "object") return undefined;
+      // 只接受 string / number 段：非字符串段不得经 ToPropertyKey 绕过危险 key 守卫（1.1.0）
+      if (typeof segment !== "string" && typeof segment !== "number") {
+        return undefined;
+      }
       if (typeof segment === "string" && FORBIDDEN_KEYS.has(segment))
         return undefined;
+      if (typeof segment === "number" && (!Number.isInteger(segment) || segment < 0)) {
+        return undefined;
+      }
       if (isArrayValue(current) && !isIndexSegment(segment)) return undefined;
       const container = current as Record<Segment, unknown>;
       if (!Object.prototype.hasOwnProperty.call(container, segment))
@@ -75,7 +82,7 @@ function isIndexSegment(segment: Segment): boolean {
   if (typeof segment === "number") {
     return Number.isInteger(segment) && segment >= 0;
   }
-  return /^(?:0|[1-9]\d*)$/.test(segment);
+  return typeof segment === "string" && /^(?:0|[1-9]\d*)$/.test(segment);
 }
 
 /** JSON 数字字面量：不接受前导零、前导 `+`、`.5`、`5.`、下划线分隔与 0x/0b/0o 进制 */
@@ -157,35 +164,96 @@ export function toBoolLoose(
 export function normalizeKeys(
   candidates: readonly KeysInput[],
 ): PathSegments[] {
-  if (!isArrayValue(candidates) || candidates.length === 0) {
+  if (!isArrayValue(candidates)) {
     throw new Error("keys() requires at least one candidate key or path");
   }
-  return candidates.map((candidate) => {
-    if (typeof candidate === "string") return [candidate];
+  let length: number;
+  try {
+    length = candidates.length;
+  } catch {
+    throw new TypeError(
+      "[mapper] keys() candidates must be a string or an array of strings",
+    );
+  }
+  if (typeof length !== "number" || !Number.isInteger(length) || length < 0) {
+    throw new TypeError(
+      "[mapper] keys() candidates must be a string or an array of strings",
+    );
+  }
+  if (length === 0) {
+    throw new Error("keys() requires at least one candidate key or path");
+  }
+  // 单次显式索引遍历完成校验与快照：防止自定义 iterator / Proxy 在两次遍历间
+  // 返回不同内容（TOCTOU），并把异常形状统一转为文档化 TypeError（1.1.0）
+  const result: PathSegments[] = [];
+  for (let i = 0; i < length; i += 1) {
+    let candidate: unknown;
+    try {
+      candidate = candidates[i];
+    } catch {
+      throw new TypeError(
+        "[mapper] keys() candidates must be a string or an array of strings",
+      );
+    }
+    if (typeof candidate === "string") {
+      result.push([candidate]);
+      continue;
+    }
     if (!isArrayValue(candidate)) {
       throw new TypeError(
         "[mapper] keys() candidates must be a string or an array of strings",
       );
     }
-    if (candidate.length === 0) {
+    let candidateLength: number;
+    try {
+      candidateLength = candidate.length;
+    } catch {
+      throw new TypeError(
+        "[mapper] keys() candidates must be a string or an array of strings",
+      );
+    }
+    if (
+      typeof candidateLength !== "number" ||
+      !Number.isInteger(candidateLength) ||
+      candidateLength < 0
+    ) {
+      throw new TypeError(
+        "[mapper] keys() candidates must be a string or an array of strings",
+      );
+    }
+    if (candidateLength === 0) {
       throw new Error("keys() does not accept empty array candidates");
     }
-    for (const segment of candidate) {
-      if (typeof segment === "string") continue;
+    const segments: Segment[] = [];
+    for (let j = 0; j < candidateLength; j += 1) {
+      let segment: unknown;
+      try {
+        segment = candidate[j];
+      } catch {
+        throw new TypeError(
+          "[mapper] keys() path segments must be strings or non-negative integers",
+        );
+      }
+      if (typeof segment === "string") {
+        segments.push(segment);
+        continue;
+      }
       // 数组下标在公开签名里写成字符串，但内部允许直接用非负整数段。
       if (
         typeof segment === "number" &&
         Number.isInteger(segment) &&
         segment >= 0
       ) {
+        segments.push(segment);
         continue;
       }
       throw new TypeError(
         "[mapper] keys() path segments must be strings or non-negative integers",
       );
     }
-    return [...candidate];
-  });
+    result.push(segments);
+  }
+  return result;
 }
 
 /**
@@ -222,7 +290,26 @@ export function resolveStringList(
   value: unknown,
   fallback: readonly string[],
 ): readonly string[] {
-  return isArrayValue(value) ? (value as readonly string[]) : fallback;
+  if (!isArrayValue(value)) return fallback;
+  // 显式索引快照：不依赖可被覆盖的 includes / iterator，读取异常回退默认集合（1.1.0）
+  let length: number;
+  try {
+    length = value.length;
+  } catch {
+    return fallback;
+  }
+  if (typeof length !== "number" || !Number.isInteger(length) || length < 0) {
+    return fallback;
+  }
+  const result: unknown[] = [];
+  for (let i = 0; i < length; i += 1) {
+    try {
+      result.push(value[i]);
+    } catch {
+      // 单个索引读取抛错：跳过该条目，不中断其余集合项
+    }
+  }
+  return result as readonly string[];
 }
 
 /**
@@ -235,14 +322,38 @@ export function normalizeMap<T>(map: unknown): readonly MapperMapFn<T>[] {
   if (map === undefined || map === null) return [];
   if (typeof map === "function") return [map as MapperMapFn<T>];
   if (isArrayValue(map)) {
-    for (const item of map) {
+    // 单次索引遍历并复制新数组：避免自定义 iterator / 二次遍历在校验与执行间返回不同函数（1.1.0）
+    let length: number;
+    try {
+      length = map.length;
+    } catch {
+      throw new TypeError(
+        "[mapper] map option must be a transform function or an array of transform functions",
+      );
+    }
+    if (typeof length !== "number" || !Number.isInteger(length) || length < 0) {
+      throw new TypeError(
+        "[mapper] map option must be a transform function or an array of transform functions",
+      );
+    }
+    const result: MapperMapFn<T>[] = [];
+    for (let i = 0; i < length; i += 1) {
+      let item: unknown;
+      try {
+        item = map[i];
+      } catch {
+        throw new TypeError(
+          "[mapper] map option must be a transform function or an array of transform functions",
+        );
+      }
       if (typeof item !== "function") {
         throw new TypeError(
           "[mapper] map option must be a transform function or an array of transform functions",
         );
       }
+      result.push(item as MapperMapFn<T>);
     }
-    return map as readonly MapperMapFn<T>[];
+    return result;
   }
   throw new TypeError(
     "[mapper] map option must be a transform function or an array of transform functions",
@@ -411,22 +522,49 @@ export function normalizeRecordDefault<T extends Record<string, unknown>>(
 export function assertOneOfAllowed<T extends string | number>(
   allowed: readonly T[],
   defaultVal: T,
-): void {
+): readonly T[] {
   if (!isArrayValue(allowed)) {
     throw new TypeError("[mapper] oneOf() allowed must be an array");
   }
-  for (const value of allowed) {
+  let length: number;
+  try {
+    length = allowed.length;
+  } catch {
+    throw new TypeError("[mapper] oneOf() allowed must be an array");
+  }
+  if (typeof length !== "number" || !Number.isInteger(length) || length < 0) {
+    throw new TypeError("[mapper] oneOf() allowed must be an array");
+  }
+  const snapshot: T[] = [];
+  for (let i = 0; i < length; i += 1) {
+    let value: unknown;
+    try {
+      value = allowed[i];
+    } catch {
+      throw new TypeError(
+        "[mapper] oneOf() allowed must contain only strings or numbers",
+      );
+    }
     if (typeof value !== "string" && typeof value !== "number") {
       throw new TypeError(
         "[mapper] oneOf() allowed must contain only strings or numbers",
       );
     }
+    snapshot.push(value as T);
   }
-  if (!(allowed as readonly unknown[]).includes(defaultVal)) {
+  let matched = false;
+  for (const value of snapshot) {
+    if (value === defaultVal) {
+      matched = true;
+      break;
+    }
+  }
+  if (!matched) {
     throw new TypeError(
       "[mapper] oneOf() defaultVal must be included in allowed",
     );
   }
+  return snapshot;
 }
 
 /** 供错误信息展示的候选描述 */

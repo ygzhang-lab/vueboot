@@ -128,3 +128,10 @@
 | [API.md](./API.md) | 使用者 | 完整导出、签名、选项、转换表、执行顺序、入参兜底、边界条件与版本标注 |
 | [AGENTS.md](../AGENTS.md) | 协作者 | 内部契约、解析执行顺序、不变量、易错点、测试方式 |
 | [CHANGELOG.md](./CHANGELOG.md) | 使用者 / 协作者 | 版本变更记录 |
+## 安全边界（1.1.0 补充）
+
+- **只读取值与原型安全**：`resolvePath` 只读源对象自有属性、拒绝 `__proto__` / `constructor` / `prototype` 与非 `string` / `number` 路径段；输出字段用 `Object.defineProperty` 写入。本包不写回源对象，也不做深拷贝。
+- **形状异常兜底**：候选路径数组、`map` 数组、`oneOf` 白名单、`trueStrings` / `falseStrings` 集合均按显式索引单次遍历并快照，避免自定义 iterator / 覆盖 `includes` / 二次遍历；`MapperError.issues` 逐索引安全归一；字段表解析期复验并检测循环 / 过深嵌套。
+- **错误文本是纯文本**：`MapperError.message` / `issues[].path` 不做 HTML 转义，消费方渲染前按纯文本处理。
+- **共享默认引用**：缺失兜底 `[]` / `{}`、数组元素默认值、`.default(v)` 传入的合法数组 / 对象保留引用并在多次解析间共享；SSR / 跨请求复用 Schema 时消费方原地修改会污染后续请求（2.0 再评估改为新引用）。
+- **继承选项**：`optionObject` 使用 `for...in` 保留原型式选项，若应用存在 `Object.prototype` 污染可能被当作选项；应用层需防原型污染（2.0 再评估仅读自有属性）。

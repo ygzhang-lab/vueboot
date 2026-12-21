@@ -262,3 +262,16 @@ describe("字段名与原型安全", () => {
     expect(shape.parse({})).toEqual({ a: "  x  ", b: "  z  " });
   });
 });
+
+describe("缺失兜底引用共享（1.1.0 补充边界）", () => {
+  it("数组元素缺省与跨次解析共享同一默认对象引用", () => {
+    const schema = Mapper.define({
+      list: Mapper.array(Mapper.record()),
+    });
+    const first = schema.parse({ list: [null, null] });
+    const second = schema.parse({ list: [null, null] });
+
+    expect(first.list[0]).toBe(first.list[1]);
+    expect(first.list[0]).toBe(second.list[0]);
+  });
+});

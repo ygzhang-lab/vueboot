@@ -17,7 +17,7 @@ Mapper.define(fields)            构造阶段校验字段表，归一化默认�
 ```
 
 - `Schema` 可反复调用 `parse()`，每次返回新对象（字段属性通过 `Object.defineProperty` 写入）；
-- 字段表在构造时校验；`Schema` 持有传入 `fields` 对象的引用而不复制，**构造后不要修改原 `fields` 对象**（否则后续 `parse()` 会读取修改后的字段表，绕开构造期校验）；
+- 字段表在构造时校验；`Schema` 持有传入 `fields` 对象的引用而不复制，**构造后不要修改原 `fields` 对象**（否则后续 `parse()` 会读取修改后的字段表，绕开构造期校验）。自 `1.1.0` 起解析期会再次校验字段表与字段描述符：`Object.keys(fields)` 抛错记录 `invalid field map`，字段读取抛错 / 非字段记录 `invalid field descriptor`；循环 schema 记录 `circular schema reference`，嵌套超过 128 层记录 `schema nesting too deep`（转为 `MapperError`，不会栈溢出）；
 - `Mapper.define(fields)` / `new Schema(fields)` 要求字段表是普通对象（原型为 `Object.prototype` 或 `null`），且每项都是 `Mapper.string()` 等构造器创建的字段描述符，否则抛 `TypeError`。字段表里 Symbol 键会被 `Object.keys()` 忽略。
 
 ## 字段构造器
@@ -37,7 +37,7 @@ Mapper.define(fields)            构造阶段校验字段表，归一化默认�
 | `Mapper.oneOf(allowed, defaultVal)` | 无默认零值；`allowed` 只能含字符串 / 数字 | `allowed` 非数组 / 含非法项 / `defaultVal` 不在白名单内时构造即抛 `TypeError` |
 | `Mapper.raw(defaultVal?)` | 默认 `undefined` | 只要求非 `null` / 非 `undefined`，不做类型校验；显式 `defaultVal: null` 原样返回 |
 
-- `array(item)` / `record(fields)` 的缺失兜底 `[]` / `{}` 是构造时原值，**不会**再用元素字段 / 字段表二次解析；多次解析缺失返回同一个兜底引用。
+- `array(item)` / `record(fields)` 的缺失兜底 `[]` / `{}` 是构造时原值，**不会**再用元素字段 / 字段表二次解析；多次解析缺失返回同一个兜底引用。自 `1.1.0` 起文档明确：数组元素缺省（如 `Mapper.array(Mapper.record())` 解析 `[null, null]`）同样共享元素字段的同一默认引用，且跨多次 `parse()` 共享；SSR 多请求复用同一 Schema 时若不希望共享，请不要原地修改返回值，或改用 `optional()` 并在消费处判空。
 - `array()` / `record()` 不传元素字段 / 字段表且命中源值时直接返回源引用，不复制。
 - `Mapper.array(null)` / `Mapper.record(null)` 的类型签名明确接受 `null`，与省略等价。
 
@@ -88,7 +88,7 @@ const schema = Mapper.define({
 - `record(fields)` 只接受普通对象（原型 `Object.prototype` 或 `null`）；数组、`Date`、`Map`、`Set`、class 实例视为类型不符，源字段按 `required` 报错或回退默认值。
 - `array(item)` 只接受数组，不校验类数组 / 字符串 / 普通对象；逐项用 `item` 解析（`parseDirect`），错误路径为 `字段名[下标]`，嵌套字段为 `字段名[下标].子字段`。
 - 数组元素字段的 `required` 失败文案只有 `field missing` / `type mismatch`（不带 `tried ...` 候选列表）；字段表里的 `required` 失败文案带候选列表。
-- 数组元素支持 `optional()`（缺失为 `undefined`，保留位置）、`default()`（使用元素字段默认值）与 `map()`（命中值与默认值遵循字段 `map` 规则）。
+- 数组元素支持 `optional()`（缺失为 `undefined`，保留位置）、`default()`（使用元素字段默认值）与 `map()`（命中值与默认值遵循字段 `map` 规则）。自 `1.1.0` 起数组按显式索引遍历 `0..length-1`：稀疏数组空洞按缺失处理（`required` 报 `field missing`，可选 / 默认取对应值），输出为稠密数组；元素读取抛错按 `type mismatch` 记录 issue 并继续聚合，不再透出原生异常。
 - 嵌套 `record` 的源字段类型不符时，若 `record` 字段本身非必填则回退默认值 `{}`，`required` 则记录一条 issue（`type mismatch`）；`record` 内部的字段错误路径带外层字段前缀（如 `banner.title`）。
 
 ## 错误聚合与 `MapperError`
@@ -158,6 +158,7 @@ export async function fetchCard(id: number): Promise<Card> {
 - **`raw(defaultVal)` 的 `null`**：显式传 `null` 时缺失返回 `null`（当前已知限制）。
 - **`int()` 仍存在**：原计划 `0.9.0` 移除，但 `1.0.0` 仍保留废弃别名，新代码用 `integer()`。
 - **`dist/index.d.ts` 中的内部导出**：`arrayCore` / `recordCore` 由 `schema.ts` 的 `export *` 带出，不属于公共 API，不要 import 或依赖其签名。
+- **错误文本渲染（`1.1.0`）**：`MapperError.message` / `issues[].path` 是纯文本且不转义 HTML；字段名 / `api` 来自外部输入时先白名单校验，渲染用 `{{ }}` / `v-text`，不要交给 `v-html` / `innerHTML`。
 - **Proxy / 抛错 getter / revoked Proxy**：`fields` 字段表本身是 revoked Proxy，或其 `Object.keys` / 字段属性读取抛错时，`Mapper.define()` / `new Schema()` / `Mapper.record()` 抛 `TypeError`；字段描述符本身（含 `Mapper.array(item)` 的 `item`）是 revoked Proxy 或非字段时同样抛文档化 `TypeError`（`isField` 异常安全）；源对象路径读取抛错按不可达处理；源字段值本身是 revoked Proxy 时按类型不符处理（回退默认值或 `required` 报错）。
 - **类型签名边界**：`Schema.parse(source, options)` 运行时接受 `null` / 非对象 options（按空选项）与数组 options（抛 `TypeError`），但 TypeScript 签名 `options?: ParseOptions` 尚未声明 `null`；留待后续 minor。
 - **`Field.map` 副作用**：调用 `.map(fn)` 时立即对默认值执行一次；如果 `fn` 抛错会在字段定义阶段抛出。

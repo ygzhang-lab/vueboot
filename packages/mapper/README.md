@@ -424,10 +424,14 @@ MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
 
 - **原型安全**：路径段命中 `__proto__` / `constructor` / `prototype` 一律判为不可达；深取值只读自有属性，不触碰原型链；只有对象与数组可作为容器下钻，数组只接受非负整数或纯数字字符串下标。字段名本身是 `__proto__` 时输出仍用 `Object.defineProperty` 写成普通自有属性，但源数据里的 `__proto__` 路径不可读，字段按缺失回退默认值。
 - **纯函数 / 零依赖**：不 import Vue、axios、业务代码或应用层模块，不访问 DOM，同一输入永远同一输出，可安全用于 SSR / Node。
-- **入参兜底**：非法 keys / options / defaultVal / map / oneOf / 字段表会抛文档化 `TypeError` / `RangeError` / `Error`，或回退零值；`null` / 非对象 options 按省略处理；数组不是 options，抛 `TypeError`；Proxy / 抛错 getter / revoked Proxy 在选项拷贝、字段表校验、候选与白名单校验、路径取值与 `MapperError` issues 归一化阶段按非法值 / 不可达 / 空串字段处理（字段描述符本身为 revoked Proxy 时按非法字段描述符抛 `TypeError`）。
+- **入参兜底**：非法 keys / options / defaultVal / map / oneOf / 字段表会抛文档化 `TypeError` / `RangeError` / `Error`，或回退零值；`null` / 非对象 options 按省略处理；数组不是 options，抛 `TypeError`；Proxy / 抛错 getter / revoked Proxy 在选项拷贝、字段表校验、候选与白名单校验、路径取值与 `MapperError` issues 归一化阶段按非法值 / 不可达 / 空串字段处理（字段描述符本身为 revoked Proxy 时按非法字段描述符抛 `TypeError`）。自 `1.1.0` 起候选数组单次索引遍历（防二次遍历 TOCTOU）、解析期复验字段表与嵌套深度 / 循环检测、数组稀疏空洞按缺失解析、`MapperError.issues` 逐索引安全归一。
+- **错误文本是纯文本**：`MapperError.message` / `issues[].path` 不做 HTML 转义（自动 issue 不含源字段值）；字段名或 `api` 来自外部输入时先用白名单校验，渲染用 `{{ }}` / `v-text`，不要交给 `v-html` / `innerHTML`。
+- **选项原型继承**：`optionObject` 使用 `for...in` 保留原型式选项对象；若应用存在 `Object.prototype` 污染，继承属性可能被当作选项，应用层需防止原型污染（2.0 再评估改为仅自有属性）。
+- **共享默认引用**：`array()` / `record()` 的缺失默认值、数组元素默认值（如 `Mapper.array(Mapper.record())` 的元素）与 `.default(v)` 传入的合法数组 / 对象在多次解析间共享同一引用；SSR / 跨请求复用 Schema 时原地修改返回值会污染后续请求，修改前请自行拷贝。
 
 **边界提醒**
 
+- **错误文本渲染**：错误文案是纯文本且可能包含字段名 / `api`，不要直接当作 HTML 渲染；详见安全说明。
 - **`raw(defaultVal)` 的 `null`**：`defaultVal` 显式传 `null` 时，字段缺失会原样返回 `null`（当前已知限制，要表达“无默认值”请省略参数）。
 - **`int()` / `Mapper.int()` 仍存在**：自 `0.8.0` 起废弃，原计划 `0.9.0` 移除；当前已发布版本 `1.0.0` 仍保留别名，移除留待后续版本，新代码用 `integer()`。
 - **引用不是副本**：链式 `array()` / `record()` 返回源数组 / 源对象本身；声明式 `Mapper.array()` / `Mapper.record()` 不传元素字段 / 字段表时同样直接返回原值；`array()` / `record()` 缺失兜底 `[]` / `{}` 是构造时原值，多次解析返回同一引用。修改返回值可能写回源数据或污染后续解析，需要隔离时自行拷贝；包内不做深拷贝也不冻结。
@@ -529,11 +533,11 @@ MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
 
 ### 测试覆盖率
 
-`pnpm test:coverage` 最近一次全量结果（7 个测试文件共 208 条用例）：
+`pnpm test:coverage` 最近一次全量结果（7 个测试文件共 223 条用例）：
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.52% | 98.66% | 99.12% | 99.73% |
+| 99.25% | 98.17% | 99.10% | 99.38% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。剩余未覆盖点为不可达的防御分支与私有构造器（详见 [AGENTS.md](./AGENTS.md)）。
 

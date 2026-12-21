@@ -1,5 +1,22 @@
 # @vueboot/http
 
+## 1.1.0
+
+> 安全审计 1.0.0 修复与加固（仅修复、加固与文档，不新增公开接口、不改函数签名、不收紧已接受入参）。公共入口、类型与拦截器顺序保持不变。
+
+### Patch Changes
+
+- **认证头 origin 隔离加固（HTTP-01 / HTTP-03）**：认证头注入的基准 origin 在装配期固定为实例 `baseURL`（`options.baseURL ?? instance.defaults.baseURL`，相对地址取 `location.origin`），不再以请求级 `config.baseURL` 作为信任锚；请求级 `baseURL` 覆盖为不同源、相对 baseURL 落在不同页源、非字符串 `url`（`new String(...)` / 带 `toString` 对象）时按跨域 fail-closed，不注入 JWT / API Key，也不触发 401 刷新重放。
+- **Node / SSR 跨源重定向防护（HTTP-02）**：`createHttp` 为内部实例与自定义实例（`defaults` 未显式配置时）设置 `sensitiveHeaders`（`Authorization`、`Cookie`、`Proxy-Authorization`、`X-Api-Key`、`apiKey.headerName` 与 `options.headers` 全部头名）及 `beforeRedirect` 兜底，跨源或无法判定 origin 的重定向会清理上述敏感头，避免 API Key 等自定义认证头泄露。建议配合 `axios >= 1.18`（`sensitiveHeaders` 支持）使用，高风险场景可自行设置 `maxRedirects: 0`。
+- **401 重放认证头竞态修复（HTTP-04）**：jwt 响应段不再预写 `Authorization`，重放统一由请求段在真正发送前按当前会话注入；`_retry` 重放且当前已登出 / token 非法时移除旧 `Authorization`，避免登出或切号竞态窗口内残留 / 预写 token 仍被发出。
+- **日志脱敏与控制字符清洗（HTTP-06）**：`apiPath` / `baseURL` 剥离 URL userinfo 并截掉 query / hash；`apiMsg` / `statusText` 将换行 / 制表折叠为空格并移除其余 C0 控制字符，防止日志注入与凭据进入日志。
+- **异常对象兜底补齐（HTTP-11）**：`Error` 实例 `__business__` getter、业务错误字段、`hideConfig` 读取 `config`、`toErrorText` 读取 `message`、`logger` 失败分支读取 `normalized.config` / `raw.config` / `message` 以及 jwt 响应段读取 `error.config` / `response` 均包 `try/catch`；抛错 getter / Proxy 不再穿透、覆盖 `NormalizedError` 或中断日志。
+- **版本号上界与跨 tab 健壮性（HTTP-08）**：持久化 / 跨 tab 快照的 `version` 必须是 `< Number.MAX_SAFE_INTEGER` 的非负安全整数，异常值（如 `Number.MAX_VALUE`）回落 `0`，`nextVersion()` 接近上限时回落 `Date.now()`，避免版本饱和导致跨 tab 同步 / 登出同步永久失效；`storageArea` 为 `null` 或与其他存储不一致时忽略 storage 事件。
+- **请求头与凭据控制字符防护（HTTP-09）**：新增内部 RFC 7230 token 头名校验与 C0 控制字符检测。`options.headers` 非法头名 / 含控制字符的值、`apiKey.headerName` 非法头名、`apiKey.authorizationScheme` 或 `getApiKey` 返回值含控制字符、`setTokens` / `login` / 刷新结果中的 `accessToken` / `refreshToken` / `tokenType` 含控制字符时输出开发期告警（1.x 不抛错），且请求拦截器拒绝把非法头名或含控制字符的凭据写入认证头。
+- **开发期生产环境判断修复（HTTP-10）**：`isProductionEnv()` 改为在 `try` 内读取字面量 `process.env.NODE_ENV`，修复打包器静态替换后浏览器残留裸 `process` 引用导致生产构建仍输出 `warnDev` 警告的问题。
+- **实例误用告警（HTTP-12）**：`instance` 与 `refreshInstance` 为同一实例、或同一自定义实例被多个 `createHttp` 复用时输出开发期告警（不抛错，告警中说明实际后果），文档明确 `refreshInstance` 必须是独立无认证实例。
+- **文档与警示**：`docs/API.md`、`docs/client.md`、`docs/session.md`、`docs/events.md`、`docs/cross-tab.md`、`docs/design.md`、`README.md` 与 `AGENTS.md` 同步上述改动；强化 `SessionEventPayload.snapshot` / `previous` 含完整 token 的警示（HTTP-07）与冷启动匿名请求可能在登录 / 切号后以新账号 token 重放的既有边界说明（HTTP-05，1.x 保持行为不变）。新增 `client-edge.test.ts`、`errors-edge.test.ts`、`session-edge.test.ts`、`storage-edge.test.ts` 对应用例。
+
 ## 1.0.0
 
 > 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。

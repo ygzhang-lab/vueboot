@@ -5,7 +5,12 @@
  * 请求级 `skipApiKey: true` 可跳过注入。
  */
 import type { RequestFulfilled } from "../types";
-import { isSameOriginRequest } from "../request-origin";
+import {
+  isSameOriginRequest,
+  type RequestOriginConfig,
+} from "../request-origin";
+import { hasControlChars, isValidHeaderName } from "../header-safety";
+import { warnDev } from "../dev-warning";
 
 export type ApiKeyTransport = "header" | "authorization";
 
@@ -22,6 +27,7 @@ export interface ApiKeyOptions {
 export function createApiKeyInterceptor(
   options: ApiKeyOptions,
   allowCrossOriginAuth = false,
+  isSameOrigin: (config: RequestOriginConfig) => boolean = isSameOriginRequest,
 ): RequestFulfilled {
   const {
     getApiKey,
@@ -37,16 +43,34 @@ export function createApiKeyInterceptor(
     // 请求级开关优先于实例级配置
     const allowCrossOrigin =
       (config.allowCrossOriginAuth ?? allowCrossOriginAuth) === true;
-    if (!allowCrossOrigin && !isSameOriginRequest(config)) return config;
+    if (!allowCrossOrigin && !isSameOrigin(config)) return config;
     const key = await getApiKey();
     // 契约是 string | undefined：数字 / 对象等脏值不注入，避免写出非法请求头
     if (typeof key !== "string" || !key) return config;
+    if (hasControlChars(key)) {
+      warnDev(
+        "API key contains control characters; the auth header was not injected. Fix the API key source.",
+      );
+      return config;
+    }
     if (transport === "authorization") {
+      if (hasControlChars(authorizationScheme)) {
+        warnDev(
+          "apiKey.authorizationScheme contains control characters; the Authorization header was not injected.",
+        );
+        return config;
+      }
       config.headers.set(
         "Authorization",
         authorizationScheme ? `${authorizationScheme} ${key}` : key,
       );
     } else {
+      if (!isValidHeaderName(headerName)) {
+        warnDev(
+          "apiKey.headerName is not a valid HTTP header name (RFC 7230 token); the API key header was not injected.",
+        );
+        return config;
+      }
       config.headers.set(headerName, key);
     }
     return config;

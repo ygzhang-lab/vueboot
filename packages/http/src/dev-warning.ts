@@ -12,9 +12,10 @@
  */
 export function isProductionEnv(): boolean {
   try {
-    const nodeEnv = String(
-      process ? process?.env?.NODE_ENV || "" : "",
-    ).toLowerCase();
+    // 必须保持 `process.env.NODE_ENV` 精确字面量：打包器只静态替换这一整段属性链，
+    // 写成 `process ? process?.env?.NODE_ENV : ""` 会在浏览器里残留裸 `process` 引用，
+    // ReferenceError 被 catch 吞掉后误判为非生产环境。
+    const nodeEnv = String(process.env.NODE_ENV || "").toLowerCase();
     return nodeEnv === "production" || nodeEnv === "prod";
   } catch {
     return false;

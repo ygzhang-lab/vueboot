@@ -20,8 +20,13 @@ import type {
   ResponseRejected,
 } from "../types";
 import type { Session } from "../session";
-import { isAbsoluteRequestUrl, isSameOriginRequest } from "../request-origin";
+import {
+  isAbsoluteRequestUrl,
+  isSameOriginRequest,
+  type RequestOriginConfig,
+} from "../request-origin";
 import { warnDev } from "../dev-warning";
+import { hasControlChars } from "../header-safety";
 import { isResponseCode } from "./unwrap";
 
 export interface JwtOptions {
@@ -105,10 +110,20 @@ function defaultRefreshWhen(failure: AuthFailure): boolean {
   );
 }
 
+/** 删除 AxiosHeaders 上的 Authorization（重放时清理旧认证头） */
+function deleteAuthorization(headers: InternalAxiosRequestConfig["headers"]): void {
+  try {
+    headers?.delete?.("Authorization");
+  } catch {
+    /* 自定义 headers 形状不支持 delete 时忽略 */
+  }
+}
+
 export function createJwtRequestInterceptor(
   session: Session,
   refreshBeforeExpirationMs = 60_000,
   allowCrossOriginAuth = false,
+  isSameOrigin: (config: RequestOriginConfig) => boolean = isSameOriginRequest,
 ): RequestFulfilled {
   return async (config) => {
     if (config.skipAuth === true) return config;
@@ -116,7 +131,7 @@ export function createJwtRequestInterceptor(
     // 请求级开关优先于实例级配置；只认严格 boolean，避免真值字符串误放行
     const allowCrossOrigin =
       (config.allowCrossOriginAuth ?? allowCrossOriginAuth) === true;
-    if (!allowCrossOrigin && !isSameOriginRequest(config)) {
+    if (!allowCrossOrigin && !isSameOrigin(config)) {
       // 只在实际会携带凭据时提示：匿名 / 公开请求被跳过是预期行为
       if (!isAbsoluteRequestUrl(config.baseURL) && session.getAccessToken()) {
         warnDev(
@@ -141,10 +156,20 @@ export function createJwtRequestInterceptor(
     }
 
     if (token) {
-      config.headers.set(
-        "Authorization",
-        `${session.getTokenType()} ${token}`,
-      );
+      const tokenType = session.getTokenType();
+      // 含 CR / LF 等控制字符的凭据拒绝写入请求头，避免旧版 axios / 自定义 adapter 下 CRLF 注入
+      if (hasControlChars(token) || hasControlChars(tokenType)) {
+        warnDev(
+          "Session token or tokenType contains control characters; the Authorization header was not injected. Fix the token source and log in or refresh again.",
+        );
+        // 重放时保留旧头同样不安全：移除已有 Authorization，按匿名请求发送
+        if (config._retry === true) deleteAuthorization(config.headers);
+      } else {
+        config.headers.set("Authorization", `${tokenType} ${token}`);
+      }
+    } else if (config._retry === true) {
+      // 重放前会话已登出 / 清空：不保留上一次尝试残留的 Authorization
+      deleteAuthorization(config.headers);
     }
     config._tokenVersion = session.getVersion();
     config._sessionId = session.getSessionId();
@@ -160,12 +185,19 @@ export function createJwtResponseInterceptor(
   instance: AxiosInstance,
   session: Session,
   options: JwtOptions = {},
+  isSameOrigin: (config: RequestOriginConfig) => boolean = isSameOriginRequest,
 ): ResponseRejected {
   const refreshWhen = options.refreshWhen ?? defaultRefreshWhen;
 
   return async (rawError: unknown) => {
     const error = rawError as AxiosError & { config?: InternalAxiosRequestConfig };
-    const config = error.config;
+    let config: InternalAxiosRequestConfig | undefined;
+    try {
+      config = error.config;
+    } catch {
+      // 错误对象是 Proxy / 抛错 getter：无法读取配置，保留原始错误交给归一化兜底
+      return Promise.reject(rawError);
+    }
     if (
       !config ||
       config.skipAuth === true ||
@@ -179,18 +211,31 @@ export function createJwtResponseInterceptor(
     if (
       (config.allowCrossOriginAuth ?? options.allowCrossOriginAuth ?? false) !==
         true &&
-      !isSameOriginRequest(config)
+      !isSameOrigin(config)
     ) {
       return Promise.reject(rawError);
     }
 
     // 只有「拿到了响应」的失败才可能是认证失效：
     // 网络错误 / 超时 / 取消不进入 refreshWhen，避免自定义判定误触发刷新。
-    if (!isBusinessFailure(rawError) && !error.response) {
+    let business = false;
+    let hasResponse = false;
+    try {
+      business = isBusinessFailure(rawError);
+      hasResponse = Boolean(error.response);
+    } catch {
+      return Promise.reject(rawError);
+    }
+    if (!business && !hasResponse) {
       return Promise.reject(rawError);
     }
 
-    const context = toFailureContext(rawError, config);
+    let context: AuthFailure;
+    try {
+      context = toFailureContext(rawError, config);
+    } catch {
+      return Promise.reject(rawError);
+    }
     let shouldRefresh = false;
     try {
       // 契约是 boolean | Promise<boolean>：只认严格的 true，
@@ -233,10 +278,8 @@ export function createJwtResponseInterceptor(
       if (!latest || !sameSession() || !bodyReplayable) {
         return Promise.reject(rawError);
       }
-      config.headers.set(
-        "Authorization",
-        `${session.getTokenType()} ${latest}`,
-      );
+      // 不在此预写 Authorization：重放会重新经过请求拦截器，
+      // 由请求段在真正发送前按最新会话注入，避免登出 / 切号竞态期间残留旧头
       return instance(config);
     }
 
@@ -262,10 +305,7 @@ export function createJwtResponseInterceptor(
       if (!snapshot.accessToken) return Promise.reject(rawError);
       // 刷新期间切换了账号或 body 不可二次发送：保留原始错误
       if (!sameSession() || !bodyReplayable) return Promise.reject(rawError);
-      config.headers.set(
-        "Authorization",
-        `${snapshot.tokenType} ${snapshot.accessToken}`,
-      );
+      // 同上：由请求段统一注入，避免登出 / 切号竞态期间发出预写 token
       return instance(config);
     } catch {
       // 保留原始错误，交给错误归一化

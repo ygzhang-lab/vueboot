@@ -85,7 +85,9 @@ interface NormalizedError {
 
 ### 6. 安全默认值
 
-- 绝对 / 协议相对 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，其 401 也不触发刷新；
+- 绝对 / 协议相对 URL 与实例基准（装配期固定的 `baseURL` 或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，其 401 也不触发刷新；请求级 `config.baseURL` 覆盖为不同源同样按跨域处理，非字符串 URL fail-closed（`1.1.0`）；
+- Node / SSR 跨源重定向默认剥离 `Authorization` / `Cookie` / API Key 头及 `options.headers` 静态头（`1.1.0`）；
+- 含控制字符的 token / tokenType / API Key 不写入认证头，日志脱敏 userinfo / query / hash 并清洗控制字符（`1.1.0`）；
 - `options.headers` 是实例默认头，不经过 origin 过滤，文档明确提醒不要把长期凭据放进去；
 - `NormalizedError.raw`、事件 payload、日志字段全部脱敏；
 - 默认只重放幂等请求，避免重复提交；

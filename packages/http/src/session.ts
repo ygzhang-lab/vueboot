@@ -18,6 +18,8 @@ import type {
   TokenStatus,
 } from "./types";
 import { sanitizeErrorForPayload } from "./errors";
+import { warnDev } from "./dev-warning";
+import { hasControlChars } from "./header-safety";
 
 /** refreshToken 自身状态；missing 表示当前策略下本地没有 refreshToken（如 cookie 模式） */
 export type RefreshTokenStatus =
@@ -216,8 +218,12 @@ function createSessionId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** 版本号必须是安全正整数且不能贴近 MAX_SAFE_INTEGER，否则 nextVersion 会饱和导致跨 tab 同步失效 */
 function normalizeVersion(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value < Number.MAX_SAFE_INTEGER
     ? value
     : 0;
 }
@@ -740,6 +746,19 @@ export class Session {
       !tokensCopy.accessToken
     ) {
       throw new TypeError("[session] accessToken is required");
+    }
+    // 含 CR / LF 等控制字符的 token / tokenType 按回退告警处理（1.x 不收紧入参）：
+    // 请求拦截器不会把此类凭据写入 Authorization，避免旧版 axios / 自定义 adapter 下头注入
+    if (
+      hasControlChars(tokensCopy.accessToken) ||
+      (typeof tokensCopy.refreshToken === "string" &&
+        hasControlChars(tokensCopy.refreshToken)) ||
+      (typeof tokensCopy.tokenType === "string" &&
+        hasControlChars(tokensCopy.tokenType))
+    ) {
+      warnDev(
+        "Token or tokenType contains control characters; the session stores it but auth headers will not be injected. Fix the token source and re-authenticate.",
+      );
     }
     const previous = this.getSnapshot();
     const now = Date.now();
@@ -1502,7 +1521,14 @@ export class Session {
   // ───────────────────────── 内部 ─────────────────────────
 
   private nextVersion(): number {
-    return Math.max(this.state.version + 1, Date.now());
+    const previous = this.state.version;
+    if (
+      !Number.isSafeInteger(previous) ||
+      previous >= Number.MAX_SAFE_INTEGER - 1
+    ) {
+      return Date.now();
+    }
+    return Math.max(previous + 1, Date.now());
   }
 
   private persist(snapshot: TokenSnapshot | null = this.state): void {

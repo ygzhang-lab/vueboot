@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import axios, { AxiosError, CanceledError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
 import { createHttp, type CreateHttpOptions } from "../client";
+import { createLoggerInterceptors } from "../plugins/logger";
+import { isSameOriginRequest } from "../request-origin";
 import {
   isProductionEnv,
   resetDevWarnings,
@@ -1948,5 +1950,646 @@ describe("开发期警告的边界兜底", () => {
     vi.stubGlobal("console", { warn: undefined });
     resetDevWarnings();
     expect(() => warnDev("console 不可用的提示")).not.toThrow();
+  });
+});
+
+describe("安全加固：认证头 origin、重放头与控制字符", () => {
+  it("请求级 baseURL 覆盖为第三方源时不注入 JWT", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/x", { baseURL: "https://attacker.example" });
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("请求级 baseURL 覆盖为第三方源时不注入 API Key", async () => {
+    const client = createHttp({
+      baseURL: "https://api.example.com",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "api-key" },
+    });
+    clients.push(client);
+    let key: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      key = config.headers.get("X-Api-Key") as string | undefined;
+    });
+
+    await client.http.get("/x", { baseURL: "https://attacker.example" });
+
+    expect(key).toBeUndefined();
+  });
+
+  it("请求级 baseURL 与实例基准同源时仍注入认证头", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/x", { baseURL: "https://api.example.com/v2" });
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("非字符串 URL（String 对象 / 带 toString 对象）按跨域处理，不注入认证头", async () => {
+    const { client } = createClient({ baseURL: "/api" });
+    const seen: Array<string | undefined> = [];
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      seen.push(authOf(config));
+    });
+
+    await client.http.get(
+      new String("https://evil.example.com/collect") as unknown as string,
+    );
+    await client.http.get(
+      { toString: () => "https://evil.example.com/collect" } as unknown as string,
+    );
+
+    expect(seen).toEqual([undefined, undefined]);
+  });
+
+  it("重放期间登出不会发出预写或残留的 Authorization", async () => {
+    let apiKeyCalls = 0;
+    let client!: ReturnType<typeof createHttp>;
+    client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      refresh: async () => ({
+        accessToken: "NEW",
+        refreshToken: "rt2",
+        expiresIn: 3_600,
+      }),
+      apiKey: {
+        getApiKey: async () => {
+          apiKeyCalls += 1;
+          if (apiKeyCalls > 1) client.session.logout();
+          return "key";
+        },
+      },
+      refreshTimeoutMs: 0,
+    });
+    clients.push(client);
+    client.session.login({
+      accessToken: "OLD",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    const auths: Array<string | undefined> = [];
+    client.http.defaults.adapter = async (config) => {
+      const auth = authOf(config);
+      auths.push(auth);
+      if (auth === "Bearer OLD") throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    await client.http.get("/users");
+
+    expect(auths).toEqual(["Bearer OLD", undefined]);
+    expect(client.session.getAccessToken()).toBeUndefined();
+  });
+
+  it("token 含控制字符时告警且不写入 Authorization", async () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { client } = createClient();
+    client.session.setTokens({
+      accessToken: "tok\r\nX-Injected: 1",
+      tokenType: "Bearer\r\nX-Injected-2: 2",
+      expiresIn: 3_600,
+    });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/me");
+
+    expect(auth).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("contains control characters"),
+    );
+  });
+
+  it("API Key 含控制字符时告警且不注入", async () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "KEY\r\nX-Evil: 1" },
+    });
+    clients.push(client);
+    let key: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      key = config.headers.get("X-Api-Key") as string | undefined;
+    });
+
+    await client.http.get("/me");
+
+    expect(key).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("API key contains control characters"),
+    );
+  });
+
+  it("非法 header 名与 API Key headerName 装配期告警且不注入", async () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      headers: { "X-Bad\r\nInjected": "v" },
+      apiKey: { getApiKey: () => "KEY", headerName: "X-Key\r\nInjected" },
+    });
+    clients.push(client);
+    let header: unknown;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      header = config.headers.get("X-Key\r\nInjected");
+    });
+
+    await client.http.get("/me");
+
+    expect(header).toBeUndefined();
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("invalid HTTP header name"),
+        expect.stringContaining("apiKey.headerName is not a valid HTTP header name"),
+      ]),
+    );
+  });
+
+  it("日志剥离 URL userinfo / baseURL query 并转义控制字符", async () => {
+    const logger: HttpLogger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const client = createHttp({
+      baseURL: "https://user:pass@api.example.com/v1?token=abc#frag",
+      storage: false,
+      logger,
+    });
+    clients.push(client);
+    client.http.defaults.adapter = async (config) => {
+      throw httpError(config, 500, { message: "line1\r\nline2\tline3" });
+    };
+
+    await expect(client.http.get("/users/secret-path?x=1")).rejects.toBeTruthy();
+
+    const requestData = (logger.info as ReturnType<typeof vi.fn>).mock.calls[0]?.[1];
+    const warnData = (logger.warn as ReturnType<typeof vi.fn>).mock.calls[0]?.[1];
+    const warnText = String((logger.warn as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]);
+    expect(requestData).toMatchObject({
+      apiPath: "/users/secret-path",
+      baseURL: "https://api.example.com/v1",
+    });
+    expect(warnData).toMatchObject({
+      apiPath: "/users/secret-path",
+      baseURL: "https://api.example.com/v1",
+      apiMsg: "line1 line2 line3",
+    });
+    expect(warnData?.apiMsg).not.toMatch(/[\r\n\t]/);
+    expect(warnText).toBe("✕ GET /users/secret-path");
+  });
+
+  it("日志遇到抛错 getter 的错误对象时不覆盖原始错误", async () => {
+    const logger: HttpLogger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+    const boom = new Error("boom-config");
+    const rawProxy = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("getter boom");
+        },
+      },
+    );
+    Object.defineProperty(boom, "config", {
+      get() {
+        throw new Error("config getter boom");
+      },
+    });
+    (boom as unknown as { raw: unknown }).raw = rawProxy;
+    // 让归一化器原样透传（已带 kind / message）
+    (boom as unknown as { kind: string }).kind = "unknown";
+    (boom as unknown as { message: string }).message = "boom business";
+    const { client: fresh } = createClient({
+      logger,
+      interceptors: {
+        response: {
+          beforeUnwrap: {
+            onFulfilled: () => {
+              throw boom;
+            },
+          },
+        },
+      },
+    });
+    fresh.http.defaults.adapter = okAdapter();
+
+    await expect(fresh.http.get("/x")).rejects.toMatchObject({
+      message: "boom business",
+      kind: "unknown",
+    });
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("Node 重定向防护：默认敏感头包含认证与 API Key 头并在跨源时清理", () => {
+    const client = createHttp({
+      baseURL: "https://api.example.com",
+      storage: false,
+      jwt: false,
+      apiKey: { getApiKey: () => "KEY", headerName: "X-Custom-Key" },
+      headers: { "X-Static-Token": "s" },
+    });
+    clients.push(client);
+    const defaults = client.http.defaults as unknown as {
+      sensitiveHeaders?: string[];
+      beforeRedirect?: (
+        options: Record<string, unknown>,
+        responseDetails: unknown,
+        requestDetails: { url: string; method: string; headers: Record<string, string> },
+      ) => void;
+    };
+    expect(defaults.sensitiveHeaders).toEqual(
+      expect.arrayContaining([
+        "authorization",
+        "cookie",
+        "x-api-key",
+        "x-custom-key",
+        "x-static-token",
+      ]),
+    );
+    const headers: Record<string, string> = {
+      Authorization: "Bearer SECRET",
+      "X-Custom-Key": "KEY",
+      "X-Static-Token": "s",
+      "X-Keep": "1",
+    };
+    defaults.beforeRedirect?.(
+      { href: "https://evil.example.com/next", headers },
+      { headers: {}, statusCode: 302 },
+      { url: "https://api.example.com/start", method: "GET", headers: {} },
+    );
+    expect(headers).toEqual({ "X-Keep": "1" });
+
+    const sameHeaders: Record<string, string> = {
+      Authorization: "Bearer SECRET",
+      "X-Custom-Key": "KEY",
+    };
+    defaults.beforeRedirect?.(
+      { href: "https://api.example.com/next", headers: sameHeaders },
+      { headers: {}, statusCode: 302 },
+      { url: "https://api.example.com/start", method: "GET", headers: {} },
+    );
+    expect(sameHeaders).toEqual({
+      Authorization: "Bearer SECRET",
+      "X-Custom-Key": "KEY",
+    });
+  });
+
+  it("instance 与 refreshInstance 为同一实例时告警且刷新链仍可装配", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const instance = axios.create({ baseURL: "/api" });
+    const client = createHttp({ instance, refreshInstance: instance, storage: false });
+    clients.push(client);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("instance and refreshInstance are the same AxiosInstance"),
+    );
+    expect(() => client.dispose()).not.toThrow();
+  });
+
+  it("同一自定义实例被多个 createHttp 复用挂载时告警", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const instance = axios.create({ baseURL: "/api" });
+    const first = createHttp({ instance, storage: false });
+    const second = createHttp({ instance, storage: false });
+    clients.push(first, second);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("already mounted by another createHttp client"),
+    );
+  });
+});
+
+describe("安全加固补充边界", () => {
+  it("请求级 baseURL 为非字符串对象时不注入认证头", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/x", {
+      baseURL: { toString: () => "https://api.example.com" } as unknown as string,
+    });
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("实例基准为绝对地址而请求级 baseURL 为相对地址且 SSR 无 location 时不注入", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/x", { baseURL: "/proxy" });
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("页源与实例基准不同源时请求级相对 baseURL 不注入认证头", async () => {
+    vi.stubGlobal("location", { origin: "https://app.example.com" });
+    try {
+      const { client } = createClient({ baseURL: "https://api.example.com" });
+      let auth: string | undefined;
+      client.http.defaults.adapter = okAdapter(undefined, (config) => {
+        auth = authOf(config);
+      });
+
+      await client.http.get("/x", { baseURL: "/proxy" });
+
+      expect(auth).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("空字符串 URL 交给 axios 处理时仍注入认证头", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("");
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("省略双斜杠且指向第三方的绝对 URL 不注入认证头", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https:evil.example.com/collect");
+
+    expect(auth).toBeUndefined();
+  });
+
+  it("同源的省略双斜杠绝对 URL 仍注入认证头", async () => {
+    const { client } = createClient({ baseURL: "https://api.example.com" });
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("https:api.example.com/users");
+
+    expect(auth).toBe("Bearer old");
+  });
+
+  it("apiKey.authorizationScheme 含控制字符时告警且不注入 Authorization", async () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      jwt: false,
+      apiKey: {
+        getApiKey: () => "KEY",
+        transport: "authorization",
+        authorizationScheme: "Bearer\r\nX-Evil: 1",
+      },
+    });
+    clients.push(client);
+    let auth: string | undefined;
+    client.http.defaults.adapter = okAdapter(undefined, (config) => {
+      auth = authOf(config);
+    });
+
+    await client.http.get("/me");
+
+    expect(auth).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("authorizationScheme contains control characters"),
+    );
+  });
+
+  it("headers 值含控制字符时装配期告警", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createHttp({
+      baseURL: "/api",
+      storage: false,
+      headers: { "X-Trace": "v\r\nInjected: 1" },
+    });
+    clients.push(client);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("headers contains a value with control characters"),
+    );
+  });
+
+  it("自定义实例已有 beforeRedirect 时与重定向防护组合执行", () => {
+    const custom = vi.fn();
+    const instance = axios.create({
+      baseURL: "https://api.example.com",
+      beforeRedirect: custom,
+    });
+    const client = createHttp({ instance, storage: false });
+    clients.push(client);
+    const headers: Record<string, string> = {
+      Authorization: "Bearer SECRET",
+      "X-Keep": "1",
+    };
+    const defaults = instance.defaults as unknown as {
+      beforeRedirect?: (
+        options: Record<string, unknown>,
+        responseDetails: unknown,
+        requestDetails: { url: string; method: string; headers: Record<string, string> },
+      ) => void;
+    };
+    defaults.beforeRedirect?.(
+      { href: "https://evil.example.com/next", headers },
+      { headers: {}, statusCode: 302 },
+      { url: "https://api.example.com/start", method: "GET", headers: {} },
+    );
+
+    expect(headers).toEqual({ "X-Keep": "1" });
+    expect(custom).toHaveBeenCalledTimes(1);
+  });
+
+  it("jwt 响应段遇到 process 属性抛错时不覆盖原始错误", async () => {
+    const { client } = createClient();
+    const error = new Error("original");
+    Object.defineProperty(error, "__business__", {
+      get() {
+        throw new Error("business getter boom");
+      },
+    });
+    (error as unknown as { config: unknown }).config = {
+      url: "/x",
+      method: "get",
+      headers: {},
+    };
+    client.http.defaults.adapter = async () => {
+      throw error;
+    };
+
+    await expect(client.http.get("/x")).rejects.toMatchObject({
+      kind: "unknown",
+      message: "original",
+    });
+  });
+
+  it("jwt 响应段构造失败上下文抛错时保留原始错误", async () => {
+    const { client } = createClient();
+    const error = new Error("original");
+    (error as unknown as { __business__: boolean }).__business__ = true;
+    Object.defineProperty(error, "message", {
+      get() {
+        throw new Error("message getter boom");
+      },
+    });
+    (error as unknown as { config: unknown }).config = {
+      url: "/x",
+      method: "get",
+      headers: {},
+    };
+    client.http.defaults.adapter = async () => {
+      throw error;
+    };
+
+    await expect(client.http.get("/x")).rejects.toMatchObject({
+      kind: "unknown",
+      message: "Unknown error",
+    });
+  });
+
+  it("logger 失败分支读取 message 抛错时仍保留原始错误并输出日志", async () => {
+    const warn = vi.fn();
+    const debug = vi.fn();
+    const logger: HttpLogger = {
+      debug,
+      info: vi.fn(),
+      warn,
+      error: vi.fn(),
+    };
+    const interceptors = createLoggerInterceptors(logger);
+    const error = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(error, "kind", { value: "unknown", enumerable: true });
+    Object.defineProperty(error, "config", {
+      value: undefined,
+      enumerable: true,
+    });
+    Object.defineProperty(error, "message", {
+      get() {
+        throw new Error("message getter boom");
+      },
+    });
+
+    const rejected = await (interceptors.response.onRejected as (
+      error: unknown,
+    ) => Promise<unknown>)(error).then(
+      () => "resolved",
+      (value: unknown) => value,
+    );
+
+    expect(rejected).toBe(error);
+    expect(warn).toHaveBeenCalledWith(
+      "✕ request",
+      expect.objectContaining({ apiMsg: "", kind: "unknown" }),
+    );
+  });
+});
+
+describe("安全加固覆盖率补充", () => {
+  it("location.origin 读取抛错时按无 location 处理并允许相对请求注入", async () => {
+    vi.stubGlobal("location", {
+      get origin() {
+        throw new Error("origin getter boom");
+      },
+    });
+    try {
+      const { client } = createClient({ baseURL: "/api" });
+      let auth: string | undefined;
+      client.http.defaults.adapter = okAdapter(undefined, (config) => {
+        auth = authOf(config);
+      });
+
+      await client.http.get("/me");
+
+      expect(auth).toBe("Bearer old");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("isSameOriginRequest 兼容调用以请求级 baseURL 判定同源", () => {
+    expect(
+      isSameOriginRequest({ url: "/x", baseURL: "https://api.example.com" }),
+    ).toBe(true);
+    expect(
+      isSameOriginRequest({ url: "https://evil.example.com/x", baseURL: "/api" }),
+    ).toBe(false);
+  });
+
+  it("日志失败分支对空值、缺失字段与 raw.config 兜底", async () => {
+    const warn = vi.fn();
+    const debug = vi.fn();
+    const logger: HttpLogger = {
+      debug,
+      info: vi.fn(),
+      warn,
+      error: vi.fn(),
+    };
+    const interceptors = createLoggerInterceptors(logger);
+    const onRejected = interceptors.response.onRejected as (
+      error: unknown,
+    ) => Promise<unknown>;
+
+    const nullError = null;
+    expect(await rejectionOf(onRejected(nullError))).toBe(nullError);
+
+    const rawError = {
+      kind: "unknown",
+      raw: { config: { url: "/raw-path", method: "post", baseURL: "/api" } },
+    };
+    expect(await rejectionOf(onRejected(rawError))).toBe(rawError);
+
+    const canceled = { kind: "canceled", message: "done" };
+    expect(await rejectionOf(onRejected(canceled))).toBe(canceled);
+
+    expect(warn).toHaveBeenCalledWith(
+      "✕ request",
+      expect.objectContaining({ kind: "unknown", apiMsg: "" }),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "✕ POST /raw-path",
+      expect.objectContaining({ baseURL: "/api" }),
+    );
+    expect(debug).toHaveBeenCalledWith(
+      "✕ request canceled",
+      expect.objectContaining({ kind: "canceled", apiMsg: "done" }),
+    );
   });
 });

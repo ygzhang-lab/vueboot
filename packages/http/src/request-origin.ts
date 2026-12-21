@@ -67,38 +67,90 @@ export function isAbsoluteRequestUrl(value: unknown): boolean {
   return ABSOLUTE_URL.test(url) || NETWORK_PATH.test(url);
 }
 
-/** 请求目标是否与 baseURL（或浏览器当前页）同源 */
-export function isSameOriginRequest(
-  config: Pick<InternalAxiosRequestConfig, "url" | "baseURL">,
-): boolean {
-  const url = normalizeUrl(config.url);
-  // 交给 axios 处理空 URL；相对路径一定同源
-  if (!url) return true;
+export type RequestOriginConfig = Pick<
+  InternalAxiosRequestConfig,
+  "url" | "baseURL"
+>;
 
-  const networkPath = NETWORK_PATH.test(url);
-  const hasScheme = SCHEME.test(url);
-  if (!networkPath && !hasScheme) return true;
+/**
+ * 创建基于「装配期固定基准 baseURL」的同源判定器。
+ *
+ * 基准 origin 在装配期由实例 baseURL（options.baseURL / instance.defaults.baseURL，
+ * 相对地址取 location.origin）固定，**不会**随请求级 `config.baseURL` 变化：
+ * - 请求级 baseURL 与实例基准不同源时按跨域处理，不注入认证头（防止请求级覆盖绕过）
+ * - 绝对 / 协议相对 URL 与实例基准同源时才放行
+ * - 非字符串 URL（如 `new String(...)` / 带 toString 的对象）一律按跨域处理（fail-closed）
+ */
+export function createRequestOriginChecker(
+  trustedBaseURL: string | undefined,
+): (config: RequestOriginConfig) => boolean {
+  const reference = referenceOriginOf(trustedBaseURL);
+  const trustedIsAbsolute = isAbsoluteRequestUrl(trustedBaseURL);
 
-  const axiosAbsolute = ABSOLUTE_URL.test(url);
-  const reference = referenceOriginOf(config.baseURL);
-
-  if (hasScheme && !axiosAbsolute && !networkPath) {
-    // `users:lookup` / `data:...` 这类无 `//` 的写法：axios 会拼到 baseURL 上，
-    // URL 解析出的 origin 为 "null"，不能通过 HTTP 跨域请求，按相对路径处理。
-    // 能独立解析出真实 origin 的（如 `https:evil.com`），只要与基准不同源就按
-    // 绝对 URL 处理（不注入）；同源才放行，避免依赖不同运行时的相对解析差异。
-    const standalone = originOf(url);
-    if (standalone === undefined) {
-      // 非特殊 scheme：无法跨域发起 HTTP 请求，按相对路径处理
-      return true;
+  return (config) => {
+    const rawUrl = config.url;
+    if (typeof rawUrl !== "string") {
+      // undefined / null 交给 axios 处理（等价空 URL）；其余非字符串不可信，按跨域处理
+      return rawUrl === undefined || rawUrl === null;
     }
-    if (!reference) return false;
-    if (standalone !== reference) return false;
-    return originOf(url, reference) === reference;
-  }
+    const url = normalizeUrl(rawUrl);
+    // 空 URL 交给 axios 处理；相对路径一定同源
+    if (!url) return true;
 
-  // 绝对 / 协议相对 / 网络路径 URL：必须能与基准 origin 比较且一致
-  if (!reference) return false;
-  const target = originOf(url, reference);
-  return target !== undefined && target === reference;
+    // 请求级 baseURL 覆盖校验：覆盖后的实际目标源必须仍与实例基准一致
+    const rawBase = config.baseURL;
+    if (rawBase !== undefined && rawBase !== null && typeof rawBase !== "string") {
+      return false;
+    }
+    const base = normalizeUrl(rawBase);
+    if (base) {
+      if (ABSOLUTE_URL.test(base) || NETWORK_PATH.test(base)) {
+        const baseOrigin = originOf(base, currentOrigin());
+        if (!reference || !baseOrigin || baseOrigin !== reference) return false;
+      } else {
+        // 相对 baseURL 落在当前页源
+        const pageOrigin = currentOrigin();
+        if (pageOrigin !== undefined) {
+          if (reference !== undefined && pageOrigin !== reference) return false;
+        } else if (trustedIsAbsolute) {
+          // 实例基准是绝对地址但请求级 baseURL 是相对地址，且无法确定当前页源：fail-closed
+          return false;
+        }
+      }
+    }
+
+    const networkPath = NETWORK_PATH.test(url);
+    const hasScheme = SCHEME.test(url);
+    if (!networkPath && !hasScheme) return true;
+
+    const axiosAbsolute = ABSOLUTE_URL.test(url);
+
+    if (hasScheme && !axiosAbsolute && !networkPath) {
+      // `users:lookup` / `data:...` 这类无 `//` 的写法：axios 会拼到 baseURL 上，
+      // URL 解析出的 origin 为 "null"，不能通过 HTTP 跨域请求，按相对路径处理。
+      // 能独立解析出真实 origin 的（如 `https:evil.com`），只要与基准不同源就按
+      // 绝对 URL 处理（不注入）；同源才放行，避免依赖不同运行时的相对解析差异。
+      const standalone = originOf(url);
+      if (standalone === undefined) {
+        // 非特殊 scheme：无法跨域发起 HTTP 请求，按相对路径处理
+        return true;
+      }
+      if (!reference) return false;
+      if (standalone !== reference) return false;
+      return originOf(url, reference) === reference;
+    }
+
+    // 绝对 / 协议相对 / 网络路径 URL：必须能与基准 origin 比较且一致
+    if (!reference) return false;
+    const target = originOf(url, reference);
+    return target !== undefined && target === reference;
+  };
+}
+
+/**
+ * 请求目标是否与请求级 baseURL（或浏览器当前页）同源。
+ * 兼容旧调用点；装配期应使用 `createRequestOriginChecker` 固定实例基准 origin。
+ */
+export function isSameOriginRequest(config: RequestOriginConfig): boolean {
+  return createRequestOriginChecker(config.baseURL)(config);
 }

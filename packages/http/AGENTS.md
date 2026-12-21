@@ -80,8 +80,11 @@
   token 快照（`restore()` 仍会水合 `storage`），请求链路保持空快照：
   `anonymous`、不派发事件、不写 storage；
   认证判定与实际请求脱钩，仅 API-KEY 下 `isAuthenticated()` 不可用作守卫，401 不刷新不重放。
-- 认证头 origin 约束：绝对 / 协议相对 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，
-  不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。
+- 认证头 origin 约束（`1.1.0` 加固）：基准 origin 在装配期由 `createRequestOriginChecker(baseURL)`
+  固定（`options.baseURL ?? instance.defaults.baseURL`，相对地址取 `location.origin`），
+  **不得**随请求级 `config.baseURL` 漂移；请求级 `baseURL` 覆盖为不同源、相对 baseURL 落在不同页源、
+  非字符串 `url`（`new String` / 带 `toString` 对象）一律 fail-closed 不注入认证头。
+  绝对 / 协议相对 URL 与基准不同源时不注入 JWT / API Key，也不因它的 401 触发刷新；`allowCrossOriginAuth` 才能放行。
   请求级 `config.allowCrossOriginAuth` 优先于实例级（`??` 合并，显式 `false` 可收紧），
   三个读取点必须保持一致：api-key 注入、jwt 注入、jwt 401 刷新判定。
   SSR 无法确定基准 origin 时按跨域处理；`instance` 没有 `baseURL` 的接入方需要在
@@ -100,6 +103,16 @@
   （公开客户端也命中，因此只提示、不抛错）；显式 `refreshLockName` + `storage: false` 时提示锁不会生效。
 - `options.headers` 属于实例默认头，**不经过 origin 过滤**，会随跨域绝对 URL 发送；
   安全文档必须明确不要把长期凭据放在静态 headers 里。
+- Node / SSR 重定向防护（`1.1.0`）：`createHttp` 为内部实例与自定义实例（`defaults` 未显式配置时）
+  设置 `sensitiveHeaders`（`Authorization` / `Cookie` / `Proxy-Authorization` / `X-Api-Key` /
+  `apiKey.headerName` / `options.headers` 全部头名）与 `beforeRedirect`（目标 origin 与当前请求
+  不同或无法判定时清理上述头）。不得移除或改成仅在「host 变化」时清理；不要默认强制
+  `maxRedirects: 0`（改变既有行为）。
+- 请求头 / 凭据控制字符（`1.1.0`）：`header-safety.ts` 提供 RFC 7230 token 头名校验与 C0 控制字符检测。
+  1.x 不收紧已接受入参——装配期 / `setTokens` 只 `warnDev` 不抛错；但 jwt / api-key 请求段在写入前
+  拒绝控制字符并跳过注入（token/tokenType 控制字符时重放路径移除旧 `Authorization`）。
+- 日志脱敏（`1.1.0`）：`requestPath` / `baseURL` 剥离 userinfo 并截掉 query / hash；`apiMsg` /
+  `statusText` 折叠换行 / 制表并移除其余 C0 控制字符。不得把原始 `baseURL` 或含换行的后端文案直接输出。
 - 重放只默认对幂等 method（GET / HEAD / OPTIONS）开启；非幂等请求需
   `retryOnUnauthorized`（实例）或 `retryUnauthorized`（请求）显式开启。
   默认规则命中的业务码 401 在非幂等请求上不刷新；HTTP 401 或自定义 `refreshWhen`
@@ -108,7 +121,8 @@
   `sessionId` 在 `login` 生成；cookieMode 下首次写入 token（bootstrap / refresh）也会补发，
   水合旧快照时同样补发，后续 refresh 保留、logout 清除，并随快照持久化。
   未绑定 `sessionId` 的请求只有在发送时没有任何 Authorization 头（冷启动）时，才允许
-  跟随刷新后的新会话重放；静态 / 请求级 Authorization 不算冷启动。
+  跟随刷新后的新会话重放；静态 / 请求级 Authorization 不算冷启动。该行为（匿名幂等请求在途时
+  登录 / 切号后以新账号 token 重放）在 `1.x` 保留不做行为变更，文档（API / session / README）已明确警示。
 - 刷新结果缺 `expiresAt` / `expiresIn` 时，仅当旧 `expiresAt` 仍在未来才沿用；只有
   `refresh()` 路径如此（`setTokens` 省略过期信息会清空旧 `expiresAt`，`updateTokens` 作为局部更新保留旧值）。
   旧值已过期时保持 `unknown`，不能刷新成功后立即判过期。
@@ -162,7 +176,10 @@
   `createHttp` 对「显式 `refreshLockName` + `storage: false`」给开发期提示，不抛错。
 - `restore()` 的 `status` 只表示身份：`authenticated` 允许“刷新失败但 token 仍可用”；
   刷新结果看 `refresh`，业务判断用 `authenticated` / `isAuthenticated()`，不要用 `status === "expired"` 推断刷新失败。
-- token / snapshot 脏数据在入口归一化：空字符串视为缺失，`version` 必须是非负有限数。
+- token / snapshot 脏数据在入口归一化：空字符串视为缺失，`version` 必须是 `< Number.MAX_SAFE_INTEGER`
+  的非负安全整数（否则回落 `0`，`1.1.0`）；`nextVersion()` 接近上限时回落 `Date.now()`，不得饱和。
+- 重放（`1.1.0`）：jwt 响应段不得预写 `Authorization`，由请求段在发送前按当前会话注入；
+  `_retry === true` 且当前无 token / token 非法时移除已有 `Authorization`。
 - `setTokens` / `login` 对非对象 `tokens` 抛 `TypeError`；负数 `expiresIn` / `refreshExpiresIn`
   抛 `RangeError`（非数字仍按未提供处理）。`updateTokens` 先校验参数对象、再校验是否已有
   token；`tokenType` 非字符串抛 `TypeError`。`cookieMode` 只认严格 `true`。
@@ -247,7 +264,8 @@
   存储层不校验 refreshToken 自身过期时间。
 - `same` / `omit` 写入主 key 时若存在不同名的遗留 `refreshKey` 会顺带移除；`separate` 无 `refreshToken`
   时移除独立 key；`read()` 返回的快照会剔除内部 `_savedAt`。
-- 订阅按 `event.storageArea` 过滤：localStorage / sessionStorage 同名 key 不能互相触发。
+- 订阅按 `event.storageArea` 过滤：localStorage / sessionStorage 同名 key 不能互相触发；
+  `storageArea` 为 `null` 或与其他存储不一致时忽略（`1.1.0`），仅 `undefined`（缺 source 的桩事件）放行。
 - 存储不可用、配额满、序列化失败都要静默降级，不能影响内存态；`deserialize` 抛错或返回非普通对象
   （`null` / 数组 / 原始值）一律视为无数据。
 - `serializer` 必须 **同步**（storage 事件回调里同步反序列化）。
@@ -276,9 +294,10 @@
 - 属性读取抛错的错误（Proxy / 抛错 getter）必须按 `kind: "unknown"` 兜底（消息无法读取时为
   `"Unknown error"`），不得让原生属性读取异常穿透归一化通道；`sanitizeErrorForPayload` 读取属性也要
   `try/catch`，否则刷新失败事件派发会被异常中断、覆盖原始错误。`safeAxiosRaw` 同理只保留最小标识。
-  **已知残留边界**：`normalize` 对 `Error` 实例的 `__business__` 标记读取未单独包 `try/catch`，
-  该 getter 抛错会透出；`toErrorText` 读取 `error.message` 也未捕获 Proxy / 抛错 getter。
-  修复时需保持现有测试语义并补对应边界用例。
+  **`1.1.0` 已补齐**：`normalize` 的 `__business__` 判定与业务错误字段读取、`hideConfig` 读取 `config`、
+  `toErrorText` 读取 `message`、`logger` 失败分支读取 `normalized.config` / `raw.config` / `message`
+  全部包 `try/catch`，抛错 getter / Proxy 不得透出或覆盖 `NormalizedError`；jwt 响应段读取
+  `error.config` / `response` / 业务标记同样兜底。
 - `sanitizeErrorForPayload` 对读取属性抛错的对象按普通错误**原样透传**（不脱敏、不包装），
   `refresh-failed.payload.error` 与 `RestoreResult.error` 可能因此拿到原始对象。
 - `refreshWhen` 的 `AuthFailure.message` 来自原始错误（AxiosError 的 message 或业务 Error 的 message），
@@ -296,12 +315,16 @@
   失败用 `warn`（`canceled` 用 `debug`）；`logger.child` 存在时刷新实例作用域为 `"refresh"`，否则复用原 logger。
 - 业务注入的 logger 抛错必须被隔离，不能中断请求链路；`logger.child` 抛错不在装配期 `runAssertion` 包内，
   当前会直接导致 `createHttp` 抛出，需注意自定义 logger 实现。
+- 开发期环境判断（`1.1.0`）：`isProductionEnv()` 必须直接读取字面量 `process.env.NODE_ENV`（放在 `try` 内），
+  禁止写成 `process ? process?.env?.NODE_ENV : ""`，否则打包器 define 后浏览器残留裸 `process` 引用，
+  ReferenceError 被 catch 成非生产环境。
+- 实例边界（`1.1.0`）：`instance === refreshInstance` 或同一自定义实例被多个 `createHttp` 复用时只
+  `warnDev`（1.x 不抛错），不得改为装配期抛错直到 2.0。
 - `unwrap` 的 `code` / `message` 候选会跳过 `null`；`data` 的 `null` 是合法业务值；
   `isResponseCode` 只按 `typeof` 判定，`NaN` / `Infinity` 也算数字业务码；`adapter` 返回非 `null` 非对象时
   读取 `code` 会抛错并归一化为 `unknown`。
-- **已知残留边界（日志）**：`logger` 失败分支构造日志数据时读取 `normalized.raw?.config` 未包
-  `try/catch`；若 `raw` 是抛错 Proxy，异常会在 logger 拦截器抛出并覆盖 `NormalizedError`，
-  下游 `afterSettled` 可能收到原生异常（`errors.ts` 的归一化兜底本身正常）。修复时需补用例。
+- **日志异常兜底（`1.1.0` 已补齐）**：`logger` 失败分支的全部读取与输出都在 `safeLog` 内，
+  `raw.config` 为抛错 Proxy 时跳过该字段并保留原始错误；不得把读取移回 `safeLog` 之外。
 
 ## 测试方式
 
@@ -338,8 +361,8 @@ client.dispose();
 - 断言刷新次数、Authorization 头、事件次数，而不是只断言最终错误。
 - 新增公共导出 / 选项 / 兜底分支必须同时补测试：包括 `null` / `undefined` / 非对象 / 数组、
   非有限数字、Proxy / 抛错 getter、自定义实例缺字段、跨 tab / 异步竞态与清理路径。
-- 当前 http 包基线：415 个用例；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
-  （最近一次全量 `pnpm test:coverage`：语句 98.26% / 分支 95.37% / 函数 98.72% / 行 99.29%；
+- 当前 http 包基线：450 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
+  （最近一次全量 `pnpm test:coverage`：语句 98.69% / 分支 95.26% / 函数 99.06% / 行 99.70%；
   实际值以输出为准，并同步更新 `README.md` 覆盖率表）。
 
 ## 命令

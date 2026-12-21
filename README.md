@@ -244,22 +244,23 @@ pnpm build         # 所有包（tsup → dist）
 pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.config.ts）会失败
 ```
 
-最近一次全量结果（65 个测试文件 / 1515 条用例）：
+最近一次全量结果（65 个测试文件 / 1603 条用例）：
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |
-| [`@vueboot/composables`](packages/composables/README.md) | 98.39% | 98.20% | 99.09% | 98.82% |
-| [`@vueboot/mapper`](packages/mapper/README.md) | 99.52% | 98.66% | 99.12% | 99.73% |
+| [`@vueboot/composables`](packages/composables/README.md) | 98.04% | 98.28% | 99.11% | 98.48% |
+| [`@vueboot/mapper`](packages/mapper/README.md) | 99.25% | 98.17% | 99.10% | 99.38% |
 | [`@vueboot/event`](packages/event/README.md) | 100% | 100% | 100% | 100% |
-| [`@vueboot/helper`](packages/helper/README.md) | 99.36% | 99.28% | 100% | 100% |
-| [`@vueboot/http`](packages/http/README.md) | 98.26% | 95.37% | 98.72% | 99.29% |
-| **全部** | **98.85%** | **97.3%** | **99.31%** | **99.45%** |
+| [`@vueboot/helper`](packages/helper/README.md) | 99.44% | 99.32% | 100% | 100% |
+| [`@vueboot/http`](packages/http/README.md) | 98.69% | 95.26% | 99.06% | 99.70% |
+| **全部** | **98.86%** | **97.34%** | **99.36%** | **99.45%** |
 
 数字会随测试变化，以命令输出为准。
 
 ## 版本与发布
 
 - 五个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
+- 当前待发布版本为 `1.1.0`：面向极端输入、异常运行时环境与边界条件的预防性兜底加固，五个包均无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参；详见 [CHANGELOG.md](./CHANGELOG.md) 与各包 `docs/CHANGELOG.md`。
 - 自 `1.0.0` 起公开接口与函数签名冻结，进入 `1.x` 维护状态：仅做维护和迭代优化（向后兼容的修复、文档与测试完善及非破坏性优化）；详见 [CHANGELOG.md](./CHANGELOG.md)。
 - 自动发布（Changesets PR 模式）：
   1. 改动后执行 `pnpm changeset`，提交并 push `main`；

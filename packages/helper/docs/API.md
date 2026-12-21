@@ -19,7 +19,7 @@
 
 ## 版本约定
 
-除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前已发布版本为 `1.0.0`；`1.1.0` 为安全审计修复与加固（不新增公开接口、不改函数签名、不收紧已接受入参）。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前待发布版本为 `1.1.0`（安全审计修复与加固，不新增公开接口、不改函数签名、不收紧已接受入参）；`1.0.0` 已发布。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
 `1.0.0` 的变更：
 

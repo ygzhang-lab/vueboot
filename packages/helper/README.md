@@ -37,7 +37,7 @@
 - **转换与文件**：任意值转布尔、文件扩展名转 MIME；
 - **颜色**：HEX / `rgb()` 解析、OKLCH 转换与调整、WCAG 对比度与 CIEDE2000 色差（自 `0.5.0` 新增）。
 
-当前发布版本为 `1.0.0`。本版本完成断言能力扩充（`assertInteger` / `assertScope` / 9 个 `assertTo*` 包装与 `coerce`）、数值断言收紧与随机函数改名（`randomInt` → `randomIntegerWith`、`randomFloat` → `randomFloatWith`），并统一运行时错误 / 告警文案为英文；新增的形状异常兜底统一标注为 `1.0.0`，详见 [API.md](./docs/API.md) 与 [CHANGELOG.md](./docs/CHANGELOG.md)。
+当前待发布版本为 `1.1.0`（针对 1.0.0 安全审计的安全修复与加固，无破坏性变更，详见 [CHANGELOG.md](./docs/CHANGELOG.md)）；`1.0.0` 已完成断言能力扩充（`assertInteger` / `assertScope` / 9 个 `assertTo*` 包装与 `coerce`）、数值断言收紧与随机函数改名（`randomInt` → `randomIntegerWith`、`randomFloat` → `randomFloatWith`），并统一运行时错误 / 告警文案为英文；新增的形状异常兜底统一标注为 `1.0.0`，详见 [API.md](./docs/API.md) 与 [CHANGELOG.md](./docs/CHANGELOG.md)。
 
 ### 1.2 特性
 

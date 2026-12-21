@@ -4,6 +4,26 @@
 
 五个 `@vueboot/*` 包通过 Changesets `fixed` 锁步发布。本文件记录面向使用者的版本发布说明，各包详细接口与实现变更见对应包的 `docs/CHANGELOG.md`。
 
+## 1.1.0
+
+VueBoot `1.1.0` 是一次面向极端输入、异常运行时环境与边界条件的预防性兜底加固版本：补齐参数、浏览器 / SSR 环境、并发时序与生命周期上的检查与降级处理，降低潜在隐患出现的概率。本次加固属于预防性完善，并非针对已确认缺陷的修复。五个包保持锁步发布；**无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参、不改变合法输入的默认行为**，升级可直接替换。
+
+### 边界与健壮性加固概览
+
+| 包 | 版本 | 本版本重点 | 详细记录 |
+| --- | --- | --- | --- |
+| `@vueboot/http` | 1.1.0 | 认证头注入的基准 origin 在装配期固定（请求级 `baseURL` 覆盖时按跨域跳过注入）；Node/SSR 跨源重定向剥离认证头；401 重放去掉 `Authorization` 预写；日志 URL 脱敏与控制字符清洗；`version` 上界防饱和；控制字符头与凭据跳过写入；异常对象兜底补齐；`isProductionEnv` 打包器兼容调整；同实例误用告警 | [CHANGELOG](./packages/http/docs/CHANGELOG.md) |
+| `@vueboot/event` | 1.1.0 | 残缺自定义 manager 辅助方法兜底；`useEvent` / `useEventOnce` 校验卸载返回值；`off` 读取 Symbol 标记容错；选项仅读自有属性；`EventPlugin` 安装顺序与异常保护；SSR `isolate: true` 未传独立 manager 告警；日志事件名转义 | [CHANGELOG](./packages/event/docs/CHANGELOG.md) |
+| `@vueboot/composables` | 1.1.0 | 服务端 `setupHttp` 共享实例告警；无作用域重复调用 `useColorMode` / `usePreferredDark` 告警；主题 class 失败降级与受限 DOM / rAF / HMR 容错；初始化回滚不再误删其他标签页写入；`isPlainObject` / 错误上报 / 探测信息等边界文档 | [CHANGELOG](./packages/composables/docs/CHANGELOG.md) |
+| `@vueboot/mapper` | 1.1.0 | 路径候选单次索引校验（避免二次遍历差异与非字符串段绕过 key 守卫）；`MapperError.issues` 显式索引归一；`array(item)` 稀疏空洞与抛错元素处理；解析期字段表复验与循环 / 深度防护；选项数组（`map` / `oneOf` / 真假集合）固定快照；纯文本错误与共享默认引用警示 | [CHANGELOG](./packages/mapper/docs/CHANGELOG.md) |
+| `@vueboot/helper` | 1.1.0 | `stripHtml` 单遍线性扫描避免 O(n²)；随机源读取容错与 `randomFloatWith` 极大区间舍入处理；`deepClone` 显式任务栈迭代实现；断言数组 `length` 形状异常统一校验；颜色转换溢出返回 fallback；`isPlainObject` / `stripHtml` / 随机函数边界警示 | [CHANGELOG](./packages/helper/docs/CHANGELOG.md) |
+
+### 兼容性与验证
+
+- `1.x` 接口冻结策略保持不变：`1.1.0` 仅包含兜底加固、边界完善与文档更新，无破坏性变更与迁移步骤；建议阅读各包 `docs/CHANGELOG.md` 了解行为细节（如 `stripHtml` 改线性实现、`deepClone` 改迭代实现、事件名日志转义、`setupHttp` 服务端 dev 告警等）。
+- `pnpm typecheck`、`pnpm test`、`pnpm test:coverage`、`pnpm build` 全部通过：65 个测试文件 / 1603 条用例，覆盖率语句 98.86% / 分支 97.34% / 函数 99.36% / 行 99.45%。
+- 保留的既有边界（均已在文档明确）：冷启动匿名请求重放、事件 payload 含完整 token（2.0 再评估脱敏视图）、`event` 多副本 `EVENT_MANAGER_KEY` 去重、`mapper` 共享默认引用与 `optionObject` 继承选项、`helper` 随机函数无 Web Crypto 时静默回退 `Math.random` 且 `randomString` 无内置长度上限。
+
 ## 1.0.0
 
 VueBoot 首个稳定版本。历经 `0.2.0` 至 `1.0.0` 十余个版本的持续迭代，整合多个业务应用的实践反馈与改进意见，核心能力已在生产环境落地验证，达到生产环境落地标准。自 `1.0.0` 起冻结公开接口与函数签名，进入 `1.x` 维护状态：后续 `1.x` 版本仅提供向后兼容的问题修复、文档与测试完善及非破坏性内部优化，不引入破坏性变更；破坏性调整留待下一个主版本 `2.0.0`。

@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/http",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "状态化 HTTP 客户端（基于 Axios）：JWT、刷新编排、持久化、解包与错误归一化",
   "keywords": [
     "vue",

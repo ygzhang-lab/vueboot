@@ -335,7 +335,7 @@
 | `helpers.ts` | 共享 adapter / error 工厂、内存存储、跨 tab 存储、假 Web Locks、`rejectionOf` |
 | `client.test.ts` | 装配、插槽顺序、基础刷新重放、API Key、日志 |
 | `client-edge.test.ts` | 登出/跨 tab 竞态、主动刷新、refreshWhen 边界、超时、dispose、日志隔离、origin 约束、开发期警告、装配期校验 |
-| `session.test.ts` / `session-edge.test.ts` | 状态/事件/持久化/恢复/冷却/水合竞态/过期调度/跨 tab 刷新单飞/只读视图与时间边界/异常兜底 |
+| `session.test.ts` / `session-edge.test.ts` | 状态/事件/持久化/恢复/冷却/水合竞态/过期调度/跨 tab 刷新单飞/只读视图与时间边界/异常兜底/会话标识与版本机制（sessionId / version）/基于 sessionId 的业务身份隔离 |
 | `storage.test.ts` / `storage-edge.test.ts` | 三种策略、maxAge、serializer、storageArea、损坏数据、Storage 读取异常 |
 | `unwrap.test.ts` | 信封解码、adapter、非 JSON、业务错误形状、脏值兜底 |
 | `errors.test.ts` / `errors-edge.test.ts` | 归一化分类、文案、二进制错误体、Proxy / 抛错 getter 兜底、`toErrorText` 边界 |
@@ -361,7 +361,7 @@ client.dispose();
 - 断言刷新次数、Authorization 头、事件次数，而不是只断言最终错误。
 - 新增公共导出 / 选项 / 兜底分支必须同时补测试：包括 `null` / `undefined` / 非对象 / 数组、
   非有限数字、Proxy / 抛错 getter、自定义实例缺字段、跨 tab / 异步竞态与清理路径。
-- 当前 http 包基线：450 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
+- 当前 http 包基线：458 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
   （最近一次全量 `pnpm test:coverage`：语句 98.66% / 分支 95.13% / 函数 98.81% / 行 99.63%；
   实际值以输出为准，并同步更新 `README.md` 覆盖率表）。
 

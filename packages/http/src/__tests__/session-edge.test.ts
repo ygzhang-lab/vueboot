@@ -12,8 +12,10 @@ import type { SessionStorage, TokenSnapshot } from "../types";
 import { resetDevWarnings } from "../dev-warning";
 import {
   createFakeLockManager,
+  createFakeStorage,
   createSharedSessionStorage,
 } from "./helpers";
+import { createSessionStorage } from "../storage";
 
 const sessions: Session[] = [];
 
@@ -2857,5 +2859,318 @@ describe("安全加固：版本上界与敏感文本告警", () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("Token or tokenType contains control characters"),
     );
+  });
+});
+
+describe("会话标识与版本机制（sessionId / version）", () => {
+  it("updateTokens 与默认事件的重复 setTokens 沿用 sessionId，clear 后重新写入生成新值", () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    session.login({ accessToken: "a", expiresIn: 3_600 });
+    const first = session.getSessionId();
+    expect(typeof first).toBe("string");
+    expect(first).toBeTruthy();
+
+    session.updateTokens({ expiresIn: 1_800 });
+    expect(session.getSessionId()).toBe(first);
+
+    // 不传 event 且此前已有 accessToken：按 refresh 处理，沿用 sessionId
+    session.setTokens({ accessToken: "b", expiresIn: 3_600 });
+    expect(session.getSessionId()).toBe(first);
+
+    session.clear();
+    expect(session.getSessionId()).toBeUndefined();
+    expect(session.getViewState().sessionId).toBeUndefined();
+
+    // 匿名声明的 setTokens 按 login 处理，生成新的会话标识
+    session.setTokens({ accessToken: "c", expiresIn: 3_600 });
+    expect(session.getSessionId()).toBeTruthy();
+    expect(session.getSessionId()).not.toBe(first);
+  });
+
+  it("关闭页面后重新恢复：token 有效或经 refresh 续期都保留 sessionId，刷新会推进 version", async () => {
+    const validStorage: SessionStorage = {
+      read: () =>
+        snapshot({
+          accessToken: "a",
+          refreshToken: "r",
+          sessionId: "sid-persisted",
+          version: 5,
+        }),
+      write: vi.fn(),
+    };
+    const validSession = track(
+      new Session({ storage: validStorage, refreshTimeoutMs: 0 }),
+    );
+
+    const validResult = await validSession.restore();
+
+    expect(validResult).toMatchObject({
+      status: "authenticated",
+      refresh: "not-needed",
+    });
+    expect(validSession.getSessionId()).toBe("sid-persisted");
+    expect(validSession.getVersion()).toBe(5);
+
+    const refresh = vi.fn(async () => ({
+      accessToken: "refreshed",
+      expiresIn: 3_600,
+    }));
+    const expiredStorage: SessionStorage = {
+      read: () =>
+        snapshot({
+          accessToken: "old",
+          refreshToken: "rt",
+          expiresAt: nowSec() - 10,
+          sessionId: "sid-persisted",
+          version: 5,
+        }),
+      write: vi.fn(),
+    };
+    const refreshedSession = track(
+      new Session({ storage: expiredStorage, refresh, refreshTimeoutMs: 0 }),
+    );
+
+    const refreshResult = await refreshedSession.restore();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refreshResult).toMatchObject({
+      status: "refreshed",
+      refresh: "succeeded",
+    });
+    expect(refreshedSession.getAccessToken()).toBe("refreshed");
+    expect(refreshedSession.getSessionId()).toBe("sid-persisted");
+    expect(refreshedSession.getVersion()).toBeGreaterThan(5);
+  });
+
+  it("separate 策略仅从独立 refresh key 恢复时补发新的 sessionId", async () => {
+    const store = createFakeStorage();
+    const storage = createSessionStorage({
+      key: "auth",
+      storage: store,
+      strategy: "separate",
+    });
+    storage.write(
+      snapshot({
+        accessToken: "old",
+        refreshToken: "rt",
+        sessionId: "sid-old",
+        version: 7,
+      }),
+    );
+    // 模拟主 key 过期 / 丢失，只剩独立 refresh key
+    store.removeItem("auth");
+
+    const refresh = vi.fn(async (_refreshToken: string | undefined) => ({
+      accessToken: "fresh",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({ storage, refresh, refreshTimeoutMs: 0 }),
+    );
+
+    const result = await session.restore();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.calls[0]?.[0]).toBe("rt");
+    expect(result.status).toBe("refreshed");
+    expect(session.getSessionId()).toBeTruthy();
+    expect(session.getSessionId()).not.toBe("sid-old");
+    // 刷新沿用补发的新值，不再次更换
+    expect(session.getSessionId()).toBe(session.getViewState().sessionId);
+  });
+
+  it("跨 tab 共享同一 sessionId：登录、切号同步为新值，登出清除", async () => {
+    const shared = createSharedSessionStorage();
+    const tabA = track(
+      new Session({ storage: shared.storage, refreshTimeoutMs: 0 }),
+    );
+    const tabB = track(
+      new Session({ storage: shared.storage, refreshTimeoutMs: 0 }),
+    );
+    await Promise.all([tabA.restore(), tabB.restore()]);
+
+    tabA.login({ accessToken: "a1", refreshToken: "r1", expiresIn: 3_600 });
+    shared.emit();
+    const first = tabA.getSessionId();
+    expect(first).toBeTruthy();
+    expect(tabB.getSessionId()).toBe(first);
+
+    tabA.login({ accessToken: "a2", refreshToken: "r2", expiresIn: 3_600 });
+    shared.emit();
+    const second = tabA.getSessionId();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect(tabB.getSessionId()).toBe(second);
+
+    tabA.logout();
+    shared.emit();
+    expect(tabA.getSessionId()).toBeUndefined();
+    expect(tabB.getSessionId()).toBeUndefined();
+  });
+});
+
+describe("业务场景：基于 sessionId 的身份隔离", () => {
+  it("subscribeView 比较 sessionId 可识别登录、切号、登出，同会话刷新不误判", async () => {
+    const refresh = vi.fn(async () => ({
+      accessToken: "refreshed",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({ refreshTimeoutMs: 0, refresh }),
+    );
+    let current = session.getViewState().sessionId;
+    const transitions: Array<[string | undefined, string | undefined]> = [];
+    const stop = session.subscribeView((view) => {
+      if (view.sessionId === current) return;
+      transitions.push([current, view.sessionId]);
+      current = view.sessionId;
+    });
+
+    session.login({ accessToken: "u1", refreshToken: "r1", expiresIn: 3_600 });
+    const id1 = session.getSessionId();
+
+    // 同会话刷新：sessionId 不变，不应被业务识别为切换账号
+    await session.refresh("unauthorized");
+    expect(session.getSessionId()).toBe(id1);
+    expect(transitions).toHaveLength(1);
+
+    session.login({ accessToken: "u2", refreshToken: "r2", expiresIn: 3_600 });
+    const id2 = session.getSessionId();
+    session.logout();
+    session.login({ accessToken: "u3", refreshToken: "r3", expiresIn: 3_600 });
+    const id3 = session.getSessionId();
+    stop();
+
+    expect(id2).not.toBe(id1);
+    expect(id3).not.toBe(id2);
+    expect(id3).not.toBe(id1);
+    expect(transitions).toEqual([
+      [undefined, id1],
+      [id1, id2],
+      [id2, undefined],
+      [undefined, id3],
+    ]);
+  });
+
+  it("强关联身份的异步操作：切号后丢弃旧账号结果，同会话刷新仍可应用", async () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    let identityEpoch = 0;
+    let lastSessionId = session.getViewState().sessionId;
+    const stop = session.subscribeView((view) => {
+      if (view.sessionId !== lastSessionId) {
+        lastSessionId = view.sessionId;
+        identityEpoch += 1;
+      }
+    });
+
+    const applied: string[] = [];
+    async function runForCurrentIdentity(pending: Promise<string>) {
+      const startedEpoch = identityEpoch;
+      const result = await pending;
+      if (startedEpoch !== identityEpoch) return "stale";
+      applied.push(result);
+      return "applied";
+    }
+
+    session.login({ accessToken: "u1", expiresIn: 3_600 });
+    const firstTask = deferred<string>();
+    const firstRun = runForCurrentIdentity(firstTask.promise);
+
+    // 任务进行中切换账号
+    session.login({ accessToken: "u2", expiresIn: 3_600 });
+    firstTask.resolve("report-for-u1");
+    await expect(firstRun).resolves.toBe("stale");
+    expect(applied).toEqual([]);
+
+    const secondTask = deferred<string>();
+    const secondRun = runForCurrentIdentity(secondTask.promise);
+
+    // 同会话续期：sessionId 不变，进行中的任务结果仍属于当前账号
+    const beforeRefresh = session.getViewState();
+    session.setTokens(
+      { accessToken: "u2-renewed", expiresIn: 3_600 },
+      { event: "refresh" },
+    );
+    expect(session.getSessionId()).toBe(beforeRefresh.sessionId);
+    secondTask.resolve("report-for-u2");
+    await expect(secondRun).resolves.toBe("applied");
+    expect(applied).toEqual(["report-for-u2"]);
+
+    stop();
+  });
+
+  it("匿名发起、期间登录又登出：sessionId 回到 undefined，业务身份纪元仍丢弃旧结果", async () => {
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+    let identityEpoch = 0;
+    let lastSessionId = session.getViewState().sessionId;
+    const stop = session.subscribeView((view) => {
+      if (view.sessionId !== lastSessionId) {
+        lastSessionId = view.sessionId;
+        identityEpoch += 1;
+      }
+    });
+
+    const applied: string[] = [];
+    async function runForCurrentIdentity(pending: Promise<string>) {
+      const startedEpoch = identityEpoch;
+      const result = await pending;
+      if (startedEpoch !== identityEpoch) return "stale";
+      applied.push(result);
+      return "applied";
+    }
+
+    const anonymousIdAtStart = session.getSessionId();
+    const startedEpoch = identityEpoch;
+    const pending = deferred<string>();
+    const running = runForCurrentIdentity(pending.promise);
+
+    session.login({ accessToken: "u1", expiresIn: 3_600 });
+    session.logout();
+    expect(session.getSessionId()).toBe(anonymousIdAtStart);
+    expect(identityEpoch).toBe(startedEpoch + 2);
+
+    pending.resolve("anonymous-report");
+    await expect(running).resolves.toBe("stale");
+
+    // 直接比较 sessionId 会误判为同一身份（undefined === undefined），身份纪元可识别往返
+    expect(session.getSessionId()).toBe(anonymousIdAtStart);
+    expect(applied).toEqual([]);
+    stop();
+  });
+
+  it("跨 tab 切号时另一 tab 的 subscribeView 也能观察到 sessionId 变化", async () => {
+    const shared = createSharedSessionStorage();
+    const tabA = track(
+      new Session({ storage: shared.storage, refreshTimeoutMs: 0 }),
+    );
+    const tabB = track(
+      new Session({ storage: shared.storage, refreshTimeoutMs: 0 }),
+    );
+    await Promise.all([tabA.restore(), tabB.restore()]);
+
+    let current = tabB.getViewState().sessionId;
+    const changed: Array<string | undefined> = [];
+    const stop = tabB.subscribeView((view) => {
+      if (view.sessionId === current) return;
+      changed.push(view.sessionId);
+      current = view.sessionId;
+    });
+
+    tabA.login({ accessToken: "a1", refreshToken: "r1", expiresIn: 3_600 });
+    shared.emit();
+    const first = tabA.getSessionId();
+
+    tabA.login({ accessToken: "a2", refreshToken: "r2", expiresIn: 3_600 });
+    shared.emit();
+    const second = tabA.getSessionId();
+
+    tabA.logout();
+    shared.emit();
+    stop();
+
+    expect(first).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect(changed).toEqual([first, second, undefined]);
   });
 });

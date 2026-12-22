@@ -205,3 +205,22 @@ describe("maskSensitive", () => {
     expect(maskSensitive("京A123456")).toBe("京A****56");
   });
 });
+
+describe("stripHtml 线性扫描与边界（1.1.0）", () => {
+  it("未闭合标签 / 注释 / 脚本块按线性时间处理", () => {
+    const start = Date.now();
+    expect(stripHtml("<a".repeat(16_000))).toBe("<a".repeat(16_000));
+    expect(stripHtml("<script".repeat(16_000))).toBe("<script".repeat(16_000));
+    expect(stripHtml("<!--".repeat(16_000))).toBe("<!--".repeat(16_000));
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  it("保持注释 / script / style / 标签的既有移除语义", () => {
+    expect(stripHtml("<>")).toBe("<>");
+    expect(stripHtml("<!-- a > b")).toBe("b");
+    expect(stripHtml("<!-- unclosed")).toBe("<!-- unclosed");
+    expect(stripHtml("<SCRIPT>x</SCRIPT>ok")).toBe("ok");
+    expect(stripHtml("<style>.a{}</style>ok")).toBe("ok");
+    expect(stripHtml("a < b > c")).toBe("a  c");
+  });
+});

@@ -28,6 +28,7 @@ MapperQuery(api).keys("nickname", "name", ["user", "displayName"]).string("匿�
 - 多个候选可并排传入，也可多次调用 `.keys()` 累积（先调用的先尝试）；`.keys()` 无参数或传入空数组抛 `Error`。
 - 候选不是字符串 / 字符串数组，或路径段不是字符串 / 非负整数时抛 `TypeError`。运行时路径段接受非负整数（测试 / 内部用法），公开类型 `KeysInput = string | string[]` 只声明字符串。
 - 传入的路径数组会被复制，调用后修改原数组不影响查询。
+- 自 `1.1.0` 起候选与路径数组按显式索引单次遍历校验并快照，不依赖自定义 `Symbol.iterator`（防二次遍历 TOCTOU）；`length` / 索引读取抛错或路径段非字符串 / 非负整数统一抛 `TypeError`；非字符串段不会经 `ToPropertyKey` 绕过 `__proto__` / `constructor` / `prototype` 守卫。
 - 候选按声明顺序尝试，`null` / `undefined` 视为缺失继续下一候选；第一个可达且类型匹配的胜出，全部失败返回 `defaultVal`（或在 `required()` 时抛错）。
 - 未调用 `.keys()` 时没有候选路径：普通终结器直接返回 `defaultVal`；标记 `required()` 后因无候选抛 `MapperError`。
 
@@ -106,7 +107,7 @@ MapperQuery(api)
 - 执行顺序：`abs` 先取绝对值再 `map`（兜底值不取绝对值但仍过 `map`）；`integer` 先取整再 `map`；`float` 先按 `precision` / `roundMode` 舍入再 `map`；兜底值同样先经过终结器再 `map`。
 - 返回类型仍由终结器决定，转换函数必须保持同类型。
 - 数字终结器的 `boolean` 简写（`integer(0, true)`）只开启 `coerce`，不携带 `map`；需要 `map` 时传对象选项。
-- `map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`。
+- `map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`；自 `1.1.0` 起 `map` 数组按显式索引单次遍历并复制快照后执行，`length` / 索引读取抛错统一抛 `TypeError`，校验与执行不会再二次遍历原数组。
 
 ## 不可变性与复用
 
@@ -128,7 +129,7 @@ const avatar = base.keys("avatarUrl", "avatar").string("");
 - **默认值归一化**：`string(null)` / `string(42)` 回退 `""`；数字 `NaN` / `Infinity` 回退 `0`；`bool(1)` 回退 `false`；`array("x")` 回退 `[]`；`record([])` 回退 `{}`；合法值与引用原样保留。
 - **options 入参**：`null` / 非对象按默认选项；真正的数组抛 `TypeError`；Proxy / 抛错 getter / revoked Proxy 整份按未传选项处理（revoked Proxy 即使目标原本是数组也按未传选项）。
 - **类型签名边界**：运行时接受 `null` options 与非负整数路径段，但 TypeScript 签名仍声明为对象 options 与 `string | string[]` 候选，留待后续 minor 放宽。
-- **`oneOf`**：白名单非数组 / 含非字符串或数字项 / 默认值不在白名单内都在构造时抛 `TypeError`。
+- **`oneOf`**：白名单非数组 / 含非字符串或数字项 / 默认值不在白名单内都在构造时抛 `TypeError`；自 `1.1.0` 起白名单按显式索引校验并快照，解析期使用快照，不依赖可被覆盖的 `includes` 属性。
 - **`map` 默认值**：`required` 抛错时 `map` 不执行；`map` 数组含非函数项时在终结调用时抛 `TypeError`。
 
 完整签名、版本标注与边界见 [API.md 的 MapperQuery 一节](./API.md#mapperquery)。

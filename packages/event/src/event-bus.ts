@@ -75,10 +75,87 @@ export const EVENT_MANAGER_KEY: InjectionKey<EventManager<any>> =
  */
 let activeManager: EventManager<any> | undefined
 
+/** 自定义适配器补全辅助方法后的包装缓存：同一实例复用同一个包装以保持身份稳定 */
+const normalizedManagers = new WeakMap<object, EventManager<any>>()
+
+function safeReadMethod(
+  target: unknown,
+  name: PropertyKey,
+): ((...args: any[]) => any) | undefined {
+  try {
+    const value = (target as Record<PropertyKey, unknown>)[name]
+    return typeof value === 'function'
+      ? (value as (...args: any[]) => any)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 为只实现核心方法（on / once / off / emit）的自定义 manager 补齐辅助方法：
+ * 缺失的 clear 退化为空操作、listenerCount 返回 0、hasListeners 返回 false。
+ * 完整的 EventManager 直接原样返回，不改变实例身份。
+ */
+export function normalizeEventManager<T extends EventManager<any>>(
+  manager: T,
+): T {
+  const hasAuxiliary =
+    safeReadMethod(manager, 'clear') !== undefined &&
+    safeReadMethod(manager, 'listenerCount') !== undefined &&
+    safeReadMethod(manager, 'hasListeners') !== undefined
+  if (hasAuxiliary) return manager
+  const cached = normalizedManagers.get(manager as unknown as object)
+  if (cached) return cached as T
+  const on = safeReadMethod(manager, 'on')
+  const once = safeReadMethod(manager, 'once')
+  const off = safeReadMethod(manager, 'off')
+  const emit = safeReadMethod(manager, 'emit')
+  const clear = safeReadMethod(manager, 'clear')
+  const listenerCount = safeReadMethod(manager, 'listenerCount')
+  const hasListeners = safeReadMethod(manager, 'hasListeners')
+  const setLogger = safeReadMethod(manager, 'setLogger')
+  const wrapper: Record<string, unknown> = {
+    on: (...args: any[]) => on?.apply(manager, args),
+    once: (...args: any[]) => once?.apply(manager, args),
+    off: (...args: any[]) => off?.apply(manager, args),
+    emit: (...args: any[]) => emit?.apply(manager, args),
+    clear: (...args: any[]) => {
+      if (clear) clear.apply(manager, args)
+    },
+    listenerCount: (event: EventKey) => {
+      if (!listenerCount) return 0
+      try {
+        const count = listenerCount.call(manager, event)
+        return typeof count === 'number' ? count : 0
+      } catch {
+        return 0
+      }
+    },
+    hasListeners: (event: EventKey) => {
+      if (!hasListeners) return false
+      try {
+        return Boolean(hasListeners.call(manager, event))
+      } catch {
+        return false
+      }
+    },
+  }
+  if (setLogger) {
+    wrapper.setLogger = (...args: any[]) => setLogger.apply(manager, args)
+  }
+  warnDev(
+    'Custom EventManager is missing clear / listenerCount / hasListeners; fallback defaults (no-op clear, 0 listeners) will be used.',
+  )
+  const normalized = wrapper as unknown as EventManager<any>
+  normalizedManagers.set(manager as unknown as object, normalized)
+  return normalized as T
+}
+
 /**
  * 获取当前活跃 manager（懒初始化，未 install 也不会报错）。
  *
- * @returns 活跃实例；指针被污染时自动重建
+ * @returns 活跃实例；指针被污染时自动重建；残缺自定义适配器会补齐辅助方法
  */
 export function getActiveEventManager(): EventManager<any> {
   // 正常路径下 activeManager 只由 setActiveEventManager 写入且已校验；
@@ -86,7 +163,7 @@ export function getActiveEventManager(): EventManager<any> {
   if (!isEventManagerLike(activeManager)) {
     activeManager = createEventManager()
   }
-  return activeManager
+  return normalizeEventManager(activeManager)
 }
 
 /**
@@ -129,7 +206,7 @@ export const eventBus = {
 export function useEventManager(): EventManager<any> {
   if (getCurrentInstance()) {
     const injected = inject(EVENT_MANAGER_KEY, null)
-    if (isEventManagerLike(injected)) return injected
+    if (isEventManagerLike(injected)) return normalizeEventManager(injected)
     if (injected) {
       // provide 了但值残缺：直接返回会在调用点抛 TypeError，回退并提示
       warnDev(
@@ -154,11 +231,20 @@ function resolveManager<T extends object>(
   if (manager === undefined || manager === null) {
     return useEventManager() as EventManager<T>
   }
-  if (isEventManagerLike(manager)) return manager
+  if (isEventManagerLike(manager)) return normalizeEventManager(manager)
   warnDev(
     'Invalid manager argument for useEvent / useEventOnce (missing on / once / off / emit); falling back to the active instance.',
   )
   return useEventManager() as EventManager<T>
+}
+
+/** 校验自定义 manager.on / once 的返回值：非函数时回退幂等空卸载函数并告警 */
+function normalizeOff(value: unknown, method: 'on' | 'once'): () => void {
+  if (typeof value === 'function') return value as () => void
+  warnDev(
+    `Custom EventManager ${method}() returned an invalid unsubscribe value; falling back to a no-op unsubscribe function.`,
+  )
+  return () => {}
 }
 
 /**
@@ -190,7 +276,8 @@ export function useEvent<
   const wrapped = (...args: T[K] & any[]) => {
     handler(...args)
   }
-  const off = m.on(event, wrapped)
+  const rawOff = m.on(event, wrapped)
+  const off = normalizeOff(rawOff, 'on')
   if (getCurrentScope()) {
     onScopeDispose(off)
   } else {
@@ -223,7 +310,8 @@ export function useEventOnce<
   const wrapped = (...args: T[K] & any[]) => {
     handler(...args)
   }
-  const off = m.once(event, wrapped)
+  const rawOff = m.once(event, wrapped)
+  const off = normalizeOff(rawOff, 'once')
   if (getCurrentScope()) {
     onScopeDispose(off)
   } else {

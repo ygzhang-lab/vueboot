@@ -217,9 +217,9 @@ html[data-orientation="portrait"] .panel {
 
 - **持久化**：主题默认存 `localStorage` 的 `vueboot-color-mode`（原始字符串 `"auto"` / `"light"` / `"dark"`）。兼容旧版本（原 key `h5.color-mode`）时在 `setupEnvironment` 显式传回 `storageKey: "h5.color-mode"`。
 - **不会覆盖未知数据**：storage 中若存了非三值内容，回落到 `initialValue`（`useEnvironment` 内部为 `"auto"`）且不改写该键；通过 setter 写入非法值会被忽略。
-- **只维护 `.light` / `.dark`**：默认不写任何第三方 UI class；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。两个 class 只接受**单个 class 名**：不要带前导 `.`，不要包含空格、逗号、制表符等字符（正确写法 `"van-theme-dark"`，不是 `".van-theme-dark"` 或 `"van-theme-dark other-class"`；本包不拆分、不 trim、不修正；带空白会由 `classList.toggle` 抛 `InvalidCharacterError`；非字符串 / 空字符串会被忽略）。
+- **只维护 `.light` / `.dark`**：默认不写任何第三方 UI class；Vant 4 等通过 `lightClass` / `darkClass` 显式开启。两个 class 只接受**单个 class 名**：不要带前导 `.`，不要包含空格、逗号、制表符等字符（正确写法 `"van-theme-dark"`，不是 `".van-theme-dark"` 或 `"van-theme-dark other-class"`；本包不拆分、不 trim、不修正；非字符串 / 空字符串会被忽略；带空白在 dev 构建会告警，`classList.toggle` 抛错自 1.1.0 起被捕获并跳过该 class，不再中断 watcher）。
 - **跨标签页同步**：其他标签页修改主题会自动同步到当前页（`storage` 事件，匹配 `storageArea` 与 key）；其他标签页 `clear()` 回到 `initialValue` 且不回写 storage（详见 [环境与主题专题](./docs/environment.md#33-跨标签页同步)）。
-- **直接使用 `useColorMode()`**：需要可写主题 ref 时可在模块 / 应用级作用域调用（默认 key 是 `"vueuse-color-scheme"`，与 `useEnvironment` 内部的 `"vueboot-color-mode"` 不同）；**不要在组件 `setup()` 里随意创建**——组件卸载后持久化与 `<html>` 同步都会停止，dev 构建只 `console.warn` 一次。选项与 VueUse 差异见 [docs/API.md](./docs/API.md#usecolormode)。
+- **直接使用 `useColorMode()`**：需要可写主题 ref 时可在模块 / 应用级作用域调用（默认 key 是 `"vueuse-color-scheme"`，与 `useEnvironment` 内部的 `"vueboot-color-mode"` 不同）；**不要在组件 `setup()` 里随意创建**——组件卸载后持久化与 `<html>` 同步都会停止，dev 构建只 `console.warn` 一次；也不要在 watch / 事件回调里重复调用（无活跃 scope 时监听与 watcher 会累积，自 1.1.0 从第二次起 dev 告警）。选项与 VueUse 差异见 [docs/API.md](./docs/API.md#usecolormode)。
 - **SSR**：无 `window` / `document` 时默认退化为纯内存主题，不监听、不写 `localStorage`、不抛错；若显式传入合法的自定义 `storage`，仍会读写该后端（但不注册监听、不写 `<html>`）。
 
 ### 3.3 横竖屏与视口状态
@@ -413,7 +413,7 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 - **先 `setupEnvironment()` 再首次 `useEnvironment()`**；插件方式只能在 `app.use()` 时传 options；初始化后配置固定。同源多应用使用不同 `storageKey`。
 - **第三方 UI class 只传单个 class 名**：不带 `.`、不含空白 / 逗号，例如 `"van-theme-dark"`。
 - **`useColorMode()` 在模块 / 应用级作用域创建**：组件 `setup()` 内创建会随组件卸载停止持久化与 DOM 同步（dev 构建只告警一次，生产静默）。
-- **SSR / Node 只用纯函数做请求级判断**：服务端 `useEnvironment` / `useUserAgent` 是进程级单例且降级为默认值；需要按请求 UA / 方向时用 `parseUserAgent` / `resolveOrientation`。首屏不要用 `isMobile` / `isPortrait` 决定渲染分支，避免 hydration 不一致。
+- **SSR / Node 只用纯函数做请求级判断**：服务端 `useEnvironment` / `useUserAgent` 是进程级单例且降级为默认值；需要按请求 UA / 方向时用 `parseUserAgent` / `resolveOrientation`。首屏不要用 `isMobile` / `isPortrait` 决定渲染分支，避免 hydration 不一致。UA、方向、视口、`isWeChat`、`isTouch` 等探测结果可被客户端或请求头伪造，只能用于展示与渐进增强，**不能作为支付、风控、鉴权、强制升级等安全决策依据**。
 - **视口为 0 是合法降级态**：不要当真实设备尺寸；需要物理尺寸请直接读 `window.screen`。
 - **UA 不做持续观测**：只在 `pageshow` 与 `refreshUserAgent()` 重算；切换桌面 / 移动模式后主动刷新。带版本门控先判平台，再用 `isVersionKnown` + `isVersionAtLeast`；`deviceBrand` 仅作展示。
 - **`useEnvironment` 的自动更新范围**：视口缩放、`visualViewport`、横竖屏切换、系统亮暗切换、其他标签页修改主题、`pageshow` 自动更新；主题配置与 UA 快照不随路由或组件卸载重置。
@@ -421,6 +421,9 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 - **`useHttp()` / `useSyncHttp()` 的状态不要解构**，方法可以解构；`watch` 传 getter；每次调用创建独立 runtime，需要共享 `pendingCount` / `cancelKey` 时复用同一实例。
 - **取消与 Promise**：`useSyncHttp` 与响应式句柄 `execute()` / `handle.promise` 的 rejection 需要调用方处理；句柄取消后状态在 settle 时更新；`cancelKey` 仅同一 runtime 互斥；`AbortController` 不可用时取消能力降级为空操作（合法用户 `signal` 仍透传）。
 - **实例形状与入参**：`setupHttp` 要求 12 个方法（含 `getUri`）且支持 `axios.create()` 返回的可调用函数对象；非法实例 / 无可用实例抛 `TypeError`。`config` 的 `cancelKey` / `immediate` / `initialData` / `signal` 不会转发给 axios。
+- **SSR 不要用 `setupHttp` 注入请求级实例**：默认实例是模块级全局可变单例（同源代码可替换，且并发请求会互相覆盖导致认证 / 租户上下文串号）；SSR / 多请求场景请在每请求内使用 `useHttp({ instance })` / `useSyncHttp({ instance })`，服务端调用非 `null` 的 `setupHttp` 会在 dev 构建一次性告警。
+- **错误上报先脱敏**：`handle.error`、Promise rejection 与 `AxiosError.toJSON()` 可能带有 `config.headers`（含 `Authorization` / `Cookie`）、`request`、`response`，上报或序列化前请剥离这些字段。
+- **取消判定边界**：任意错误对象带 `code: "ERR_CANCELED"` / `__CANCEL__: true` / `name: "CanceledError"` 会被判为取消（句柄 `canceled = true`、`error = null`，Promise 仍 reject 原错误）；业务错误不要复用这些字段。
 - **不在本包范围**：认证头注入、JWT 刷新、响应信封解包、错误归一化、session 持久化不属于 `useHttp`；这些能力请使用 `@vueboot/http` 或在应用层处理。
 - **防御性细节**：`lightClass` / `darkClass` 原样交给 `classList.toggle`；受保护 WebView 的 `querySelector` 抛错会触发初始化回滚；`storage` 读写 / `StorageEvent` / 禁过渡样式异常吞掉；Proxy / 抛错 getter / revoked Proxy 在各公开入口按文档兜底（见 FAQ 首条与 [docs/API.md 的「边界条件与当前边界」](./docs/API.md#边界条件与当前边界)）。
 
@@ -428,7 +431,7 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 
 **传 `null` 或错误类型会抛错吗？**
 
-自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。自 `1.0.0` 起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例；`document.querySelector("html")` 与 classList 异常按设计向上抛（供初始化回滚）。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
+自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。自 `1.0.0` 起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例；`useColorMode` 的 `document.querySelector("html")` 与 `.light` / `.dark` classList 异常按设计向上抛（供初始化回滚）；`useEnvironment` 的第三方 class toggle 与 DOM 属性写入异常自 `1.1.0` 起逐项降级。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
 
 **a) 如何自定义主题持久化 key 和 Vant 等框架的亮 / 暗 class？**
 
@@ -626,11 +629,11 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 
 ### 测试覆盖率
 
-`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，34 个测试文件 / 440 条用例）：
+`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，34 个测试文件 / 451 条用例）：
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.39% | 98.20% | 99.09% | 98.82% |
+| 98.04% | 98.27% | 99.11% | 98.48% |
 
 剩余未覆盖点为不可达或依赖 HMR 的防御分支（`useEnvironment.ts` 的 `hot.dispose` 回调，以及
 `user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支）。

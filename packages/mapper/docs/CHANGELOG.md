@@ -2,6 +2,19 @@
 
 ← [VueBoot](../../../README.md) · [Mapper 使用指南（README）](../README.md) · [Mapper 接口参考（API）](./API.md)
 
+## 1.1.0
+
+> `1.1.0` 预防性兜底加固（仅加固与文档，不新增公开接口、不改函数签名、不收紧已接受入参）。
+
+### Patch Changes
+
+- **路径段校验 TOCTOU 修复（MAP-01）**：`normalizeKeys` 改为单次显式索引遍历校验并复制路径段，不再依赖自定义 `Symbol.iterator` 的二次遍历；候选 / 路径数组的 `length`、索引读取抛错或路径段非字符串 / 非负整数时统一抛文档化 `TypeError`。`resolvePath` 拒绝非 `string` / `number` 段，非字符串段不再经 `ToPropertyKey` 绕过 `__proto__` / `constructor` / `prototype` 守卫。
+- **`MapperError.issues` 归一化加固（MAP-02）**：`readIssues` 改为显式索引遍历并分别捕获 `length` 与索引读取异常，不再依赖可被覆盖的 `issues.map`；抛错索引 getter / Proxy trap 归一为空串条目，`length` 读取抛错归一为空列表，不再掩盖原始错误。
+- **`array(item)` 稀疏与异常元素加固（MAP-03）**：`arrayCore.parse` 改为显式索引遍历 `0..length-1`，稀疏数组空洞按缺失处理（`required` 报 `field missing`，可选 / 默认取对应值）并输出稠密数组；元素读取抛错按 `type mismatch` 记录 issue 继续聚合，`length` 读取抛错按数组不匹配处理，不再被覆盖 `map` 属性或原生异常中断。
+- **Schema 解析期复验与循环防护（MAP-04）**：解析期再次安全读取 `Object.keys(fields)` 与 `fields[key]` 并校验字段描述符，失败记录 `invalid field map` / `invalid field descriptor` issue；新增活动字段表集合与最大嵌套深度（128）检测，循环 schema 记录 `circular schema reference`、过深嵌套记录 `schema nesting too deep`，统一转为 `MapperError` 而非原生异常 / 栈溢出。
+- **选项数组形状异常兜底（MAP-07）**：`resolveStringList` 按显式索引复制快照（`length` 读取抛错回退默认集合、单索引抛错跳过该条目），`normalizeMap` 按显式索引校验并复制新数组后执行（校验与执行不再二次遍历原数组，异常统一抛 `TypeError`）；`assertOneOfAllowed` 显式索引校验并返回安全快照，`Mapper.oneOf` / `MapperQuery.oneOf` 解析期使用快照且不依赖可被覆盖的 `includes` 属性。
+- **文档警示（MAP-05 / MAP-06 与设计观察）**：补充数组元素缺省默认值同样共享同一引用（跨次解析共享，SSR 多请求复用 Schema 时需先拷贝，2.0 再评估改为新引用）；明确 `MapperError.message` / `issues[].path` 为纯文本不做 HTML 转义，渲染前按纯文本处理（勿交 `v-html` / `innerHTML`）；补充 `optionObject` 保留继承可枚举选项在全局 `Object.prototype` 污染下的安全影响说明（1.x 保持行为，2.0 再评估仅读自有键）。
+
 ## 1.0.0
 
 > 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。

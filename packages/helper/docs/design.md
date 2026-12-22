@@ -165,3 +165,9 @@
 | [API.md](./API.md) | 使用者 | 完整签名、参数、返回值、执行规则、入参兜底、错误形状、边界条件与版本标注 |
 | [AGENTS.md](../AGENTS.md) | 协作者 | 内部契约、文件职责、易错点、测试方式与发布检查 |
 | [CHANGELOG.md](./CHANGELOG.md) | 使用者 / 协作者 | 版本变更记录 |
+## 安全边界补充（1.1.0）
+
+- **stripHtml 线性扫描**：单遍 `indexOf` 定位注释 / script / style / 标签闭合，保持既有移除与未闭合保留语义，避免 O(n²) 正则回溯；它仍是展示清理工具，不是 XSS sanitizer（不要交 `v-html` / `innerHTML`）。
+- **随机函数**：无 Web Crypto 时仍静默退回 `Math.random`（既有 1.x 契约），仅保证一般标识 / 验证码串用途；`randomString` 无内置长度上限，调用方须校验长度上限；`randomFloatWith` 极大区间溢出时返回未缩放随机值。
+- **deepClone 迭代实现**：显式任务栈处理数千层嵌套与循环引用，避免栈溢出后静默按引用返回；`isPlainObject` 是结构性启发式，不是安全信任边界。
+- **断言与颜色兜底**：Proxy 数组 `length` 读取统一校验非负安全整数并抛文档化 `TypeError`；颜色转换输出非有限时走 fallback。

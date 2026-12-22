@@ -466,7 +466,10 @@ describe("EventPlugin", () => {
       }),
     ).not.toThrow();
     app.mount({});
-    expect(provided).toBe(partial);
+    // 残缺适配器由 useEventManager 补齐辅助方法（1.1.0），不再返回原始残缺点对象
+    expect(provided).toBeDefined();
+    expect(typeof (provided as EventManager<any>).clear).toBe("function");
+    expect(typeof (provided as EventManager<any>).listenerCount).toBe("function");
     app.unmount();
   });
 
@@ -639,5 +642,69 @@ describe("开发期警告的生产判断", () => {
     } finally {
       console.warn = originalWarn;
     }
+  });
+});
+
+describe("安全加固：自定义适配器返回值与隔离告警（1.1.0）", () => {
+  it("useEvent / useEventOnce 对非法卸载返回值回退幂等空函数", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const manager = {
+      on: () => undefined,
+      once: () => 42,
+      off: () => {},
+      emit: () => {},
+    } as any;
+    const scope = effectScope();
+    let offEvent: (() => void) | undefined;
+    let offOnce: (() => void) | undefined;
+    scope.run(() => {
+      offEvent = useEvent("demo", () => {}, manager);
+      offOnce = useEventOnce("demo", () => {}, manager);
+    });
+
+    expect(typeof offEvent).toBe("function");
+    expect(typeof offOnce).toBe("function");
+    expect(() => scope.stop()).not.toThrow();
+    expect(() => offEvent?.()).not.toThrow();
+    expect(() => offOnce?.()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("invalid unsubscribe value"),
+    );
+  });
+
+  it("运行时存在 window 时安装插件不输出非浏览器提示", () => {
+    vi.stubGlobal("window", {});
+    try {
+      resetDevWarnings();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const app = testRenderer.createApp(
+        defineComponent({ setup: () => () => h("div") }),
+      );
+      app.use(EventPlugin);
+      app.mount({});
+      expect(warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Non-browser environment"),
+      );
+      app.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("isolate: true 但未传独立 manager 时告警仍共享活跃实例", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const active = getActiveEventManager();
+    const app = testRenderer.createApp(
+      defineComponent({ setup: () => () => h("div") }),
+    );
+    app.use(EventPlugin, { isolate: true });
+    app.mount({});
+    expect(app._context.provides[EVENT_MANAGER_KEY]).toBe(active);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("without a dedicated manager"),
+    );
+    app.unmount();
   });
 });

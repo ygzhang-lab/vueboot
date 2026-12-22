@@ -20,6 +20,43 @@ function describeEvent(event: unknown): string {
   }
 }
 
+/**
+ * 日志文案里的事件名转义：普通事件名（如 demo）保持原样，
+ * 仅转义控制字符（含换行 / ESC）、反斜杠、双引号与 `%`，
+ * 防止事件名来自外部输入时造成日志注入或 console 格式化串替换。
+ */
+function describeEventForLog(event: unknown): string {
+  const raw = describeEvent(event)
+  let out = ''
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i)
+    const char = raw[i]
+    if (char === '\\') out += '\\\\'
+    else if (char === '"') out += '\\"'
+    else if (char === '%') out += '%%'
+    else if (ch === 0x09) out += '\\t'
+    else if (ch === 0x0a) out += '\\n'
+    else if (ch === 0x0d) out += '\\r'
+    else if (ch < 0x20 || ch === 0x7f) {
+      out += `\\u${ch.toString(16).padStart(4, '0')}`
+    } else out += char
+  }
+  return out
+}
+
+/** 仅读取自有属性（原型污染时继承的 onError / logger 等不得生效） */
+export function hasOwnOption(
+  source: unknown,
+  key: PropertyKey,
+): boolean {
+  if (source === null || source === undefined) return false
+  try {
+    return Object.prototype.hasOwnProperty.call(source, key)
+  } catch {
+    return false
+  }
+}
+
 export type EventHandler = (...args: any[]) => void
 export type EventKey = string | symbol
 export type EventMap = Record<EventKey, any[]>
@@ -43,9 +80,11 @@ function isEventLogger(value: unknown): value is EventLogger {
 }
 
 /**
- * 判断任意值是否具备 EventManager 的必要方法。
+ * 判断任意值是否具备 EventManager 的核心方法（on / once / off / emit）。
  * 用于 EventPlugin / useEvent / setActiveEventManager 等公开入口的入参兜底：
  * null、字符串或残缺对象在后续调用点会抛意外 TypeError，这里统一识别并回退。
+ * 1.x 为兼容既有自定义适配器不在此收紧 clear / listenerCount / hasListeners 校验，
+ * 缺失的辅助方法由 event-bus 的 normalizeEventManager 回落默认实现。
  * 仅供包内使用，不从包入口导出。
  */
 export function isEventManagerLike(value: unknown): value is EventManager<any> {
@@ -117,8 +156,12 @@ export class EventManager<T extends object = EventMap> {
     try {
       if (options !== null && options !== undefined) {
         const opts = options as EventManagerOptions
-        if (isEventLogger(opts.logger)) logger = opts.logger
-        if (isEventHandler(opts.onError)) onError = opts.onError
+        if (hasOwnOption(opts, 'logger') && isEventLogger(opts.logger)) {
+          logger = opts.logger
+        }
+        if (hasOwnOption(opts, 'onError') && isEventHandler(opts.onError)) {
+          onError = opts.onError
+        }
       }
     } catch {
       // 非法选项整体忽略，回落到默认上报链路
@@ -130,7 +173,7 @@ export class EventManager<T extends object = EventMap> {
         if (this.logger) {
           try {
             this.logger.error(
-              `[EventManager] Listener error for "${describeEvent(event)}":`,
+              `[EventManager] Listener error for "${describeEventForLog(event)}":`,
               err,
             )
             return
@@ -139,7 +182,7 @@ export class EventManager<T extends object = EventMap> {
           }
         }
         console.error(
-          `[EventManager] Listener error for "${describeEvent(event)}":`,
+          `[EventManager] Listener error for "${describeEventForLog(event)}":`,
           err,
         )
       })
@@ -268,9 +311,18 @@ export class EventManager<T extends object = EventMap> {
     // 直接遍历 Set 边删：省掉 Array.from 的 O(n) 数组分配。
     // 删除当前项不会让迭代器跳过后续元素，删除结果与快照扫描一致。
     for (const fn of set) {
-      if (fn === target || (fn as any)[ORIGINAL_HANDLER] === target) {
+      if (fn === target) {
         set.delete(fn)
+        continue
       }
+      // Proxy 函数读取 Symbol 属性可能抛错：按不匹配处理，不得中断遍历
+      let original: unknown
+      try {
+        original = (fn as any)[ORIGINAL_HANDLER]
+      } catch {
+        original = undefined
+      }
+      if (original === target) set.delete(fn)
     }
 
     if (set.size === 0) this.listeners.delete(event)
@@ -309,7 +361,7 @@ export class EventManager<T extends object = EventMap> {
         if (this.logger) {
           try {
             this.logger.error(
-              `[EventManager] onError callback failed for "${describeEvent(event)}":`,
+              `[EventManager] onError callback failed for "${describeEventForLog(event)}":`,
               reportError,
             )
             return
@@ -318,7 +370,7 @@ export class EventManager<T extends object = EventMap> {
           }
         }
         console.error(
-          `[EventManager] onError callback failed for "${describeEvent(event)}":`,
+          `[EventManager] onError callback failed for "${describeEventForLog(event)}":`,
           reportError,
         )
       } catch {

@@ -64,7 +64,7 @@ storage: false // 纯内存
 适配器监听 `window` 的 `storage` 事件（仅其他 tab 写入时触发）：
 
 - 只处理同 key（主 key / `refreshKey`）与 `key === null`（其他 tab 调用 `storage.clear()`）的通知；
-- 按 `event.storageArea` 过滤：只处理本适配器绑定的存储区域，`localStorage` / `sessionStorage` 同名 key 不会互相触发；
+- 按 `event.storageArea` 过滤：只处理本适配器绑定的存储区域，`localStorage` / `sessionStorage` 同名 key 不会互相触发；`event.storageArea` 为 `null` 或与其他存储不一致时忽略事件（`1.1.0`）；
 - `read()` 与跨 tab 订阅共用同一套读取逻辑（含 `separate` 的遗留 refresh key），因此其他 tab 看到的状态与本 tab 一致；
 - **共享范围**：多标签页共享登录态必须使用 `localStorage`（默认）。`sessionStorage` 每个标签页独立，即使在配置里显式传入也不会在 tab 之间同步，只适合单 tab 内刷新保留状态；
 - 当前 tab 自己写入不会触发自己的 `storage` 事件，事件只来自其他 tab；同 tab 的状态更新走 `session.on()` / `subscribeView()`。
@@ -75,7 +75,7 @@ storage: false // 纯内存
 - 采纳时：之前有 accessToken → 派发 `refresh`；之前无 accessToken → 派发 `login`；`reason` 均为 `"external-sync"`，并清空失败冷却；
 - 写入 `null`（外部登出；当前本地仍有 token 时）→ 清空状态并派发 `clear`（`reason: "external-sync"`）；本地本来就是空会话时忽略；
 - 旧版本写出的快照可能没有 `sessionId`，本 tab 采纳时补发一个；
-- 快照 `version` 取 `max(上一版本 + 1, Date.now())`；跨 tab 冲突检测依赖各端系统时间大致同步。
+- 快照 `version` 取 `max(上一版本 + 1, Date.now())`；跨 tab 冲突检测依赖各端系统时间大致同步。读取到的 `version` 必须是 `< Number.MAX_SAFE_INTEGER` 的安全整数，否则回落为 `0`（`1.1.0` 加固），避免损坏 / 篡改的极大值让版本号饱和、跨 tab 同步永久失效。
 
 ```ts
 // 两个 tab 共享同一 storage key：tab A 登录后，tab B 收到 login / refresh(external-sync)

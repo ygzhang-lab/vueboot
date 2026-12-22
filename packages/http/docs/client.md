@@ -124,7 +124,7 @@ refresh: async ({ http, refreshToken, signal, reason }) => {
 
 两种方式二选一或组合：
 
-1. `refreshInstance` 传入自己的 axios 实例：插件只往它上面追加解包 / 归一化 / 日志与 `refreshInterceptors` 插槽，不改它的 `defaults`；
+1. `refreshInstance` 传入自己的 axios 实例：插件只往它上面追加解包 / 归一化 / 日志与 `refreshInterceptors` 插槽，并补齐跨源重定向防护（`1.1.0` 起，仅当 `defaults.sensitiveHeaders` / `defaults.beforeRedirect` 未显式配置时设置），其余 `defaults` 不改；
 2. `refreshInterceptors` 在内部创建的刷新实例上声明插槽：`request`、`response.beforeUnwrap`、`response.afterSettled`（没有认证段插槽）。
 
 ```ts
@@ -151,10 +151,13 @@ createHttp({
 - 刷新链插槽抛错会让本次刷新失败并进入冷却，只适合加 header、埋点这类轻量处理；
 - **不要**在 `refreshInterceptors.response.afterSettled.onRejected` 里吞掉错误或改写成成功响应：刷新结果会被当作 `AuthTokens` 解析，改写会污染会话；
 - 刷新实例不挂 JWT / API Key，避免 401 递归。
+- `refreshInstance` 不得与 `instance` 为同一实例：同时传入时自 `1.1.0` 起开发期告警（`1.x` 不抛错），实际后果是刷新链与主链拦截器叠加、401 自动刷新失效、手动刷新请求携带主实例认证头，且日志 / 插槽重复执行。请为刷新回调单独创建无认证的 axios 实例。
 
 ## 自定义主实例与默认配置
 
-- 传入 `instance` 时插件只追加拦截器，不覆盖它的 `defaults`（例外：显式传 `adapter` 会写入 `instance.defaults.adapter`，显式传 `headers` 会安全合并进 `defaults.headers.common`）。
+- 传入 `instance` 时插件只追加拦截器，不覆盖它的 `defaults`（例外：显式传 `adapter` 会写入 `instance.defaults.adapter`，显式传 `headers` 会安全合并进 `defaults.headers.common`；跨源重定向防护会在 `sensitiveHeaders` / `beforeRedirect` 未配置时补齐）。
+- 同一自定义实例被多个 `createHttp` 复用时会再次挂载拦截器，自 `1.1.0` 起开发期告警；每个客户端请使用独立实例。
+- `1.1.0` 起，`options.headers` 中非法 HTTP 头名或含控制字符的值、`apiKey.headerName` 非法头名或 `authorizationScheme` 含控制字符只做开发期告警（`1.x` 不收紧已接受入参）；实际注入时非法头名 / 控制字符会被跳过，避免畸形头或被旧版 axios 透传造成 CRLF 注入。
 - 未传 `instance` 时 `baseURL` 必填，否则装配抛错；`timeout` 默认 `15_000`。
 - 同一实例不要共享给 `headers` 不同的多个客户端，否则静态头会互相覆盖。
 - 自定义实例上已有拦截器不受插件控制，执行时机可能先于 / 晚于插件链，推荐传干净实例。
@@ -170,7 +173,9 @@ const client = createHttp({
 });
 ```
 
-静态 `headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送，**不经过 origin 过滤**；长期凭据不要放这里。请求级同名头优先，认证头仍由 jwt 插件覆盖同名项。
+静态 `headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送，**不经过 origin 过滤**；长期凭据不要放这里。请求级同名头优先，认证头仍由 jwt 插件覆盖同名项。自 `1.1.0` 起，Node / SSR 跨源重定向会剥离 `Authorization` / `Cookie` / API Key 头与 `options.headers` 中配置的静态头。
+
+认证头的 origin 判定以装配期固定的实例 `baseURL` 为基准，**请求级 `config.baseURL` 覆盖为不同源时不会注入认证头**（`1.1.0`）；非字符串 `url` 同样按跨域处理。确需跨域携带认证时使用 `allowCrossOriginAuth`。
 
 ## 业务拦截器插槽
 
@@ -203,6 +208,7 @@ createHttp({
 - 刷新成功后的重放会**再走一遍**完整请求链与响应链：`beforeAuth` / `afterAuth` 会被再次调用，`config._retry === true`，非幂等副作用逻辑请据此跳过。
 - **重放时响应插槽的实际调用次数**：`beforeUnwrap` 按 HTTP 尝试次数各调用一次（先看到将被刷新的 401，再看到重放结果）；`afterSettled` 对最终结果调用**两次**（重放内层请求链一次 + 外层链继续传播一次），失败时 `onRejected` 同样收到两次同一 `NormalizedError`；`logger` 也会输出两轮请求 / 响应日志。在 `afterSettled` 中做埋点、提示或状态修改时必须幂等或自行去重。该行为属于当前实现边界，已在 [API.md](./API.md) 如实记录。
 - 主实例请求插槽抛错 → 该请求失败，经错误归一化后以 `NormalizedError`（通常 `kind: "unknown"`）拒绝。
+- 重放时不再预写 `Authorization`：由 jwt 请求段在真正发送前按当前会话注入；若重放期间已登出，会移除上一次尝试残留的 `Authorization`（`1.1.0` 加固）。
 - 拦截器插槽中的非法条目（非函数 / 非 `{ onFulfilled, onRejected }` 对象）在装配期以带路径的 `TypeError` 拒绝。
 
 ### `beforeUnwrap` 与 `afterSettled` 为什么看起来一样？

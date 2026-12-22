@@ -270,9 +270,12 @@ createHttp({
 其他重放守卫：
 
 - **body 不可重放**：`ReadableStream`、Node Readable（同时具备 `pipe` 与 `read`）或请求已 abort 时放弃重放；
-- **`sessionId` 守卫**：请求发送时绑定 `config._sessionId`；刷新返回后 `session.getSessionId()` 变化（跨 tab 重新登录 / 切换账号）则放弃重放；未绑定 `sessionId` 的冷启动请求（发送时没有任何 `Authorization` 头）允许跟随新会话重放，静态或请求级 `Authorization` 不算冷启动；
+- **`sessionId` 守卫**：请求发送时绑定 `config._sessionId`；刷新返回后 `session.getSessionId()` 变化（跨 tab 重新登录 / 切换账号）则放弃重放；未绑定 `sessionId` 的冷启动请求（发送时没有任何 `Authorization` 头）允许跟随新会话重放，静态或请求级 `Authorization` 不算冷启动。`1.x` 保留该语义（需开启 `refresh` 才会注册 401 重放拦截器）：匿名幂等请求在途时用户登录 / 切号，旧匿名请求会以新账号 token 重放；带副作用的“幂等”接口建议显式传 `skipRefresh: true`；
 - **版本守卫**：`config._tokenVersion` 与会话当前 `version` 不同时，不再发起刷新；若可重放且有可用 token 且同一会话，则直接用新 token 重放；
 - **空 token 守卫**：刷新后快照没有 `accessToken`（会话已被清空）时不重放，避免拼出 `Bearer undefined`。
+- **重放头注入时机（`1.1.0`）**：重放不预写 `Authorization`，统一由请求段在真正发送前按当前会话注入；重放期间若已登出，请求段会移除已有 `Authorization`，不会再发出刷新后的旧 token。
+- **控制字符（`1.1.0`）**：`setTokens` / `login` / `updateTokens` / 刷新结果中的 `accessToken` / `refreshToken` / `tokenType` 含 CR / LF 等控制字符时会发出开发告警；会话仍保存该值（`1.x` 不收紧入参），但请求拦截器不会把它写入认证头。
+- **版本号上界（`1.1.0`）**：水合与跨 tab 快照的 `version` 必须是 `< Number.MAX_SAFE_INTEGER` 的安全整数，异常值按 `0` 处理，避免极大值使版本号饱和、跨 tab 同步永久失效。
 
 ## 过期调度
 

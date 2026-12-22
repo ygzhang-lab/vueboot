@@ -230,24 +230,38 @@ function oklchToRgbRaw(oklch: Oklch): RGB {
  *
  * @param fallback 非法输入时返回的值，默认黑色 `{ l: 0, c: 0, h: 0 }`
  */
+function resolveOklchFallback(fallback: unknown): Oklch {
+  if (!isOklch(fallback)) return { l: 0, c: 0, h: 0 };
+  try {
+    return { l: fallback.l, c: fallback.c, h: fallback.h };
+  } catch {
+    // 两次读取之间抛错的 getter / 已撤销的 Proxy
+    return { l: 0, c: 0, h: 0 };
+  }
+}
+
 export function rgbToOklch(
   rgb: RGB,
   fallback: Oklch = { l: 0, c: 0, h: 0 },
 ): Oklch {
   if (!isRGB(rgb)) {
-    if (!isOklch(fallback)) return { l: 0, c: 0, h: 0 };
-    try {
-      return { l: fallback.l, c: fallback.c, h: fallback.h };
-    } catch {
-      // 两次读取之间抛错的 getter / 已撤销的 Proxy
-      return { l: 0, c: 0, h: 0 };
-    }
+    return resolveOklchFallback(fallback);
   }
   const lab = rgbToOklab(rgb);
   const c = Math.sqrt(lab.a * lab.a + lab.b * lab.b);
   let h = (Math.atan2(lab.b, lab.a) * 180) / Math.PI;
   if (h < 0) h += 360;
-  return { l: lab.L, c, h };
+  const result = { l: lab.L, c, h };
+  // 极大有限输入在 gamma / 立方根 / 矩阵运算中可能溢出为 Infinity - Infinity → NaN，
+  // 输出非有限值时走 fallback，保证调用方不会拿到 NaN（1.1.0）
+  if (
+    !Number.isFinite(result.l) ||
+    !Number.isFinite(result.c) ||
+    !Number.isFinite(result.h)
+  ) {
+    return resolveOklchFallback(fallback);
+  }
+  return result;
 }
 
 /**
@@ -267,7 +281,16 @@ export function oklchToRgb(
   if (!isOklch(oklch)) {
     return toPublicRgb(resolveRGBFallback(fallback, { r: 0, g: 0, b: 0 }));
   }
-  return oklabToRgb(oklchToOklab(oklch));
+  const result = oklabToRgb(oklchToOklab(oklch));
+  // 极大有限输入可能溢出为 NaN（Infinity - Infinity）：走 fallback，保证输出有限（1.1.0）
+  if (
+    !Number.isFinite(result.r) ||
+    !Number.isFinite(result.g) ||
+    !Number.isFinite(result.b)
+  ) {
+    return toPublicRgb(resolveRGBFallback(fallback, { r: 0, g: 0, b: 0 }));
+  }
+  return result;
 }
 
 /* ============================================================

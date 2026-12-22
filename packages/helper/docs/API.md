@@ -19,7 +19,7 @@
 
 ## 版本约定
 
-除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前已发布版本为 `1.0.0`。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
+除颜色函数自 `0.5.0` 新增外，本文件中的接口自 `0.4.0` 起提供 —— `0.4.0` 是本包的首次发布版本。`0.5.0` 新增颜色函数，见[颜色函数](#颜色函数050-新增)；`0.6.0` 将断言选项重构为 `from` / `message` / `allowEmpty` 并支持类型收窄，新增 `assertRecord` / `assertRecordArray` / `isHex` / `parseInteger`，`toInteger` 改为 `(value, mode)` 位置参数签名，`isNumeric` 收紧为只认十进制，并重构 `isPlainObject` 以支持跨 realm 普通对象。当前版本为 `1.1.0`（预防性兜底加固，不新增公开接口、不改函数签名、不收紧已接受入参）；`1.0.0` 已发布。本包与其余四个包同属 Changesets `fixed` 组，五包锁步发布，任一条 changeset 会把它们一起升到同一版本。
 
 `1.0.0` 的变更：
 
@@ -441,6 +441,8 @@ isHex("#FF0000"); // false
 
 ### `isPlainObject(value: unknown): value is Record<string, unknown>`
 
+> `1.1.0` 警示：第 5 步依赖原型可写 `constructor` 的源码启发式，伪造 `constructor = Object` 可绕过；`isPlainObject` 是结构性启发式，不是安全信任边界，严格判定请在业务层叠加原型白名单 / 字段校验。
+
 自 `0.4.0` 起提供。
 
 **行为与边界**：原型为当前 realm 的 `Object.prototype`、`null`，或跨 realm 的普通对象为 `true`；
@@ -669,6 +671,8 @@ cleanString("  a \n b  ", true, false); // "a \n b"
 ```
 
 ### `stripHtml(value: string): string`
+
+> `1.1.0` 加固：实现改为单遍线性 `indexOf` 扫描（注释 / script / style / 标签），保持原有移除与未闭合保留语义，避免未闭合标签 / 注释 / 脚本块触发 O(n²) 正则回溯。
 
 自 `0.4.0` 起提供。
 
@@ -1019,7 +1023,8 @@ formatKW(1000, -1); // 抛 RangeError
 **行为与边界**：
 
 - 优先使用 `globalThis.crypto.getRandomValues`，并通过拒绝采样消除取模偏差。
-- 运行环境不提供 Web Crypto 时退回 `Math.random`；该路径**不是密码学安全的**。
+- 运行环境不提供 Web Crypto（或读取 `globalThis.crypto` 抛错，`1.1.0`）时退回 `Math.random`；该路径**不是密码学安全的**且静默回退，不得用于 OTP / 令牌 / 密码等安全敏感场景；
+- `randomString` 没有内置长度上限（`1.x` 保持既有入参契约）：length 可控时必须由调用方校验并设上限（如 `Number.isSafeInteger` + 业务上限），`2.0.0` 再评估文档化最大长度。
 - 首字符不会取 ASCII 数字（`0`-`9`）；若 `chars` 全部是数字则允许数字开头。
 - 其余字符从 `chars` 中等概率抽取（字符集本身重复的字符会按出现次数加权）。
 - 字符集按 Unicode 码点切分，emoji 等代理对不会被拆成半个字符；字符集长度也按码点判断（自 `0.6.0`）。
@@ -1103,7 +1108,7 @@ randomIntegerWith(1.5, 3); // 抛 RangeError
 
 - 用 53 位随机分数生成 `[min, max)` 内的值，再按 `precision` 四舍五入。
 - 舍入后可能越过边界，结果会被限制回 `[min, max]` 闭区间。
-- 大数值区间（如 `1e15` 附近）同样保持随机分布，不会被安全整数范围钳制到边界（自 `0.6.0`）。
+- 大数值区间（如 `1e15` 附近）同样保持随机分布，不会被安全整数范围钳制到边界（自 `0.6.0`）；自 `1.1.0` 起极大有限区间下 `value * 10 ** precision` 溢出或超出安全整数范围时直接返回未缩放随机值，不再固定到端点。
 - `min === max` 直接返回该值。
 - `min` / `max` 不是有限数字、`min > max`、`max - min` 溢出（如 `-MAX_VALUE..MAX_VALUE`）时抛 `RangeError`；
   `precision` 非数字抛 `TypeError`，不在 `0..100` 抛 `RangeError`。
@@ -1121,6 +1126,8 @@ randomFloatWith(0, 1, 1.5); // 抛 RangeError
 `src/object.ts`：深拷贝与深合并。
 
 ### `deepClone<T>(value: T): T`
+
+> `1.1.0` 加固：改为显式任务栈迭代实现，深层嵌套（数千层）不再触发调用栈溢出后静默返回原对象；`deepMerge` 复制非合并值时同样受益。
 
 自 `0.4.0` 起提供。
 
@@ -1352,6 +1359,7 @@ import {
 | `getDeltaE`        | `(color1: string, color2: string, fallback?: number \| null) => number \| null` | CIEDE2000 ΔE00；非法输入返回 `fallback`（默认 `null`）       | 0.5.0 |
 
 `fallback` 传 `NaN` / `Infinity` 时，`getContrastRatio` / `getDeltaE` 仍返回 `null`。
+自 `1.1.0` 起：`rgbToOklch` 与 `oklchToRgb` 对极大有限输入（内部运算溢出为 `NaN` / `Infinity`）返回 `fallback`（`rgbToOklch` 默认黑色 Oklch，`oklchToRgb` 走 0-255 fallback 分支），不再返回 `NaN`。
 自 `1.0.0` 起：`rgbToOklch` 的 `fallback` 在首次校验通过、复制字段时再次读取抛错（getter 二次访问抛错 / 已撤销 Proxy）会回退到黑色 `{ l: 0, c: 0, h: 0 }`；`normalizeRGB` 同样捕获二次读取异常并按非法 RGB 回退默认兜底（既有行为，`1.0.0` 补充测试固化）。
 
 ## 错误
@@ -1396,6 +1404,7 @@ import {
 | 断言 `options` 非对象 / 已撤销 Proxy / 抛错 getter | 读取失败字段按未传；`from` / `message` 非字符串忽略；`allowEmpty` 仅布尔 `false` 生效；`coerce` 仅布尔 `true` 生效 | 保护 `[helper]` 前缀，不透出原生错误 |
 | `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用 | 1.0.0 新增；无额外兜底分支 |
 | `assertArray` / `assertRecordArray` 值为已撤销 Proxy | 按非数组抛文档化 `TypeError` | `1.0.0` |
+| `assertArray`（`allowEmpty: false`）/ `assertRecordArray` / `assertScope` 数组 `length` 读取抛错或为 Symbol / 负数 / 小数 / Infinity | 按文档化 `TypeError`（`must be an array` / `scope must be an array`）；`assertArray` 默认 `allowEmpty: true` 时不读取 length | `1.1.0` |
 | `assertRecord(..., { allowEmpty: false })` 键枚举抛错 | 按非普通对象抛文档化 `TypeError` | `1.0.0` |
 | `assertTo*` 包装断言非法入参 | 与其对应断言完全一致（内部复用源断言），成功时返回原值 / 原引用（数值包装开启 `coerce` 时返回转换后的数字；`assertToScope` 严格模式返回原值、`coerce` 时返回归一化值） | 1.0.0 新增；无额外兜底分支 |
 | `assertScope` 的 `scope` 形状异常 | 已撤销 Proxy / `length` 抛错按非数组 `TypeError`；元素读取抛错按非法 scope 元素 `TypeError`；非有限数值元素 `RangeError` | 1.0.0 新增 |

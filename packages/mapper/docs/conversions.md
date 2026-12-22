@@ -71,7 +71,7 @@
 - 默认集合：
   - `DEFAULT_TRUE_STRINGS`：`"true"` / `"1"` / `"t"` / `"on"` / `"yes"` / `"y"`；
   - `DEFAULT_FALSE_STRINGS`：`"false"` / `"0"` / `"f"` / `"off"` / `"no"` / `"n"`。
-- `trueStrings` / `falseStrings` 传入时**整体覆盖**对应默认集合（不是追加）；传空数组 `[]` 会把对应集合清空；非数组值（含字符串、`null`、revoked Proxy）回退默认集合；数组内元素不做类型校验，也不会预先归一化。
+- `trueStrings` / `falseStrings` 传入时**整体覆盖**对应默认集合（不是追加）；传空数组 `[]` 会把对应集合清空；非数组值（含字符串、`null`、revoked Proxy）回退默认集合；数组内元素不做类型校验，也不会预先归一化。自 `1.1.0` 起集合数组按显式索引复制快照（不依赖可被覆盖的 `includes` / 自定义 iterator），`length` 读取抛错回退默认集合，单个索引读取抛错跳过该条目。
 - 自定义集合元素本身不做 `trim` / 小写归一化，输入已转小写，因此集合请提供小写字符串；集合同时命中时以 `falseStrings` 为准。
 - 对象（含包装对象 `new Boolean` / `new String` / `new Number`）走 `valueOf()` 取原始值递归；`valueOf` 抛错、返回对象或返回自身时按 `true`；`valueOf` 返回 `null` / `undefined` 时也按 `true`。
 - 函数 / `symbol` 等无法归一的非空值按 `true`。
@@ -82,13 +82,13 @@
 - 值是白名单（`allowed`）中的字符串或数字时命中，不做类型转换（`"1"` 与 `1` 不同）。
 - `allowed` 必须是数组且元素只能是 `string` / `number`，否则构造时抛 `TypeError`。
 - `defaultVal` 必须位于白名单内（使用 `includes` 比较，`NaN` 同理按 `SameValueZero` 命中），否则构造时抛 `TypeError`。
-- 链式 `oneOf` 的 `defaultVal` 必填；声明式 `Mapper.oneOf` 的默认值同样必填且在构造阶段校验；`.default(v)` 也走白名单断言。
+- 链式 `oneOf` 的 `defaultVal` 必填；声明式 `Mapper.oneOf` 的默认值同样必填且在构造阶段校验；`.default(v)` 也走白名单断言。自 `1.1.0` 起白名单按显式索引校验并快照（不再依赖 `includes` 属性查找），`length` / 索引读取抛错或含非法项统一抛 `TypeError`。
 
 ## 数组 `array` 与对象 `record`
 
-- `array`：只接受 `Array.isArray(raw)`；类数组、字符串、普通对象不匹配；revoked Proxy / 抛错 getter 读取的数组值按非数组处理（`isArrayValue` 异常安全）。链式终结器只校验数组不解析元素；声明式 `Mapper.array(item)` 传 `item` 时逐项解析，错误路径带 `[i]`。
+- `array`：只接受 `Array.isArray(raw)`；类数组、字符串、普通对象不匹配；revoked Proxy / 抛错 getter 读取的数组值按非数组处理（`isArrayValue` 异常安全）。链式终结器只校验数组不解析元素；声明式 `Mapper.array(item)` 传 `item` 时逐项解析，错误路径带 `[i]`。自 `1.1.0` 起 `Mapper.array(item)` 按显式索引遍历 `0..length-1`，稀疏空洞按缺失处理、输出稠密数组，元素读取抛错记录 `type mismatch` issue 并继续聚合。
 - `record`：只接受普通对象——原型为 `Object.prototype` 或 `null`；数组、`Date`、`Map`、`Set`、class 实例、函数、`null`、原始值、revoked Proxy 不匹配。链式只校验；声明式 `Mapper.record(fields)` 传字段表时递归解析。
-- 不复制：链式 `array()` / `record()` 与声明式未传元素字段 / 字段表的 `array()` / `record()` 返回源引用；缺失兜底 `[]` / `{}` 为构造时同一引用。
+- 不复制：链式 `array()` / `record()` 与声明式未传元素字段 / 字段表的 `array()` / `record()` 返回源引用；缺失兜底 `[]` / `{}` 为构造时同一引用。自 `1.1.0` 起文档补充：数组元素缺失（如 `Mapper.array(Mapper.record())` 的元素）也共享元素字段的同一默认引用，且跨多次解析共享；SSR 多请求复用 Schema 时请在修改前拷贝（`2.0.0` 再评估返回新引用）。
 - 非法 `array(item)` 元素字段 / `record(fields)` 字段表在构造阶段抛 `TypeError`；`null` / `undefined` 等价于省略。
 
 ## 原样 `raw`

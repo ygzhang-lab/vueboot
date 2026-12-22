@@ -42,7 +42,7 @@
 
 `0.3.0` 是本包第一个公开版本；更早的版本号（初始发布 / 预发布线）在 npm 上已标记为弃用，不再作为可用版本出现。
 
-当前已发布版本为 `1.0.0`。`1.0.0` 将运行时错误 message 与 `MapperError.issues[].kind` 统一为英文（`field missing` / `type mismatch`），并完成文档、测试与入参兜底加固，公开 API 签名不变；`int()` / `Mapper.int()` 原计划在 `0.9.0` 移除但**实际未移除**，`1.0.0` 仍作为废弃别名保留，后续版本再移除。
+当前版本为 `1.1.0`（预防性兜底加固，不新增公开接口、不改函数签名、不收紧已接受入参）；`1.0.0` 已发布。`1.0.0` 将运行时错误 message 与 `MapperError.issues[].kind` 统一为英文（`field missing` / `type mismatch`），并完成文档、测试与入参兜底加固，公开 API 签名不变；`int()` / `Mapper.int()` 原计划在 `0.9.0` 移除但**实际未移除**，`1.0.0` 仍作为废弃别名保留，后续版本再移除。
 
 除特别标注外，本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；
 `0.4.1` 新增的链式 `required()` 与终结器 `map` 选项、`0.5.0` 的入参兜底、
@@ -170,6 +170,7 @@ MapperQuery(api).keys("nickname", ["user", "displayName"]).string("匿名");
 - 自 `0.5.0` 起，候选不是 `string` / `string[]`（如 `null`、数字、对象），或路径段不是
   `string` / 非负整数（`number` 须为整数且 `>= 0`）时抛显式 `TypeError`；空参数 / 空数组仍抛原有 `Error`。
 - 自 `1.0.0` 起，候选或候选数组为 revoked Proxy 时 `isArrayValue` 捕获原生异常，按非数组抛文档化 `TypeError`（不再抛 `Cannot perform 'IsArray' on a proxy that has been revoked`）。
+- 自 `1.1.0` 起，候选数组改为**单次显式索引遍历**校验并复制路径段：不依赖可被自定义的 `Symbol.iterator`，避免「校验与返回二次遍历内容不同」的 TOCTOU；候选 / 路径数组的 `length`、索引读取抛错，或路径段为非字符串 / 非负整数时统一抛文档化 `TypeError`。`resolvePath` 同时拒绝非 `string` / `number` 段，非字符串段不再经 `ToPropertyKey` 绕过 `__proto__` / `constructor` / `prototype` 守卫。
 
 ### 链式 required
 
@@ -232,6 +233,7 @@ MapperQuery(api)
 - `float` 的 `precision` 舍入在 `map` 之前执行，兜底值同样先舍入再 `map`（0.8.0）。
 - 返回类型仍由终结器决定，转换函数必须保持同类型。
 - 数字终结器的 `boolean` 简写（`integer(0, true)`）不携带 `map`；需要 `map` 时传对象选项。
+- 自 `1.1.0` 起，`map` 数组按显式索引单次遍历并复制为新数组后再执行（校验与执行不再二次遍历原数组）；`length` / 索引读取抛错或非函数项统一抛文档化 `TypeError`。
 - 自 `0.5.0` 起，`map` 不是函数 / 函数数组，或数组含非函数项时抛 `TypeError`；
   `null` / `undefined` 视为不转换，空数组原样返回。
 - 自 `1.0.0` 起，`map` 为 revoked Proxy 时按非法 `map` 抛文档化 `TypeError`；`map` 数组中含 revoked Proxy 项同样抛 `TypeError`。
@@ -296,11 +298,11 @@ class Mapper {
 `Mapper.int` 自 `0.8.0` 起为废弃别名（原计划 `0.9.0` 移除，当前 `1.0.0` 仍保留，后续版本移除）。
 `Mapper.array(null)` / `Mapper.record(null)` 的类型重载自 `0.6.1` 起提供，与省略参数等价。
 
-- `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item`（或传 `null`）时只校验是数组。
+- `array(item)`：逐项用 `item` 解析，错误路径带下标；不传 `item`（或传 `null`）时只校验是数组。自 `1.1.0` 起改为显式索引遍历 `0..length-1`：稀疏数组空洞也执行元素字段校验（按缺失处理，`required` 报 `field missing`、默认字段取默认值），输出为稠密数组；元素读取抛错按 `type mismatch` 记录 issue 并继续聚合，`length` 读取抛错按数组不匹配处理（`required` 报 `type mismatch` / 可选字段回退默认）。
   `item` 不是本包字段描述符（含 `{}`、函数、数字、revoked Proxy、`getPrototypeOf` 抛错 Proxy 等）时在构造阶段抛 `TypeError`。
 - `record(fields)`：按字段表递归解析；不传字段表（或传 `null`）时只校验是普通对象。
   `fields` 不是普通对象字段表（含数组、revoked Proxy、字段表条目不是字段描述符）时在构造阶段抛 `TypeError`。
-- `oneOf` 的 `defaultVal` 不在 `allowed` 内时，构造阶段直接抛 `TypeError`。
+- `oneOf` 的 `defaultVal` 不在 `allowed` 内时，构造阶段直接抛 `TypeError`。自 `1.1.0` 起 `allowed` 白名单按显式索引校验并快照为新数组（后续解析 / `.default()` 校验不再触碰原数组），白名单 `length` / 索引读取抛错或含非法项统一抛文档化 `TypeError`，不依赖 `includes` 属性查找。
 - `array()` / `record()` 的缺失兜底 `[]` / `{}` 是构造时原值，**不会**再用元素字段 / 字段表二次解析。
 
 ### Field 修饰器
@@ -368,7 +370,7 @@ interface Field<T> {
 | `oneOf`  | 默认值必须位于 `allowed` 白名单内，否则抛 `TypeError`；`.default(v)` 同样校验                | 0.3.0 / 0.6.1 |
 | `raw`    | 不归一化，原样接受 `defaultVal`；省略时为 `undefined`；显式传 `null` 会原样返回（已知限制）   | 0.3.0 |
 
-- 缺失时返回的 `[]` / `{}` 兜底值不会按元素字段 / 字段表二次解析，且多次解析缺失返回同一兜底引用（构造时给定原值）。
+- 缺失时返回的 `[]` / `{}` 兜底值不会按元素字段 / 字段表二次解析，且多次解析缺失返回同一兜底引用（构造时给定原值）。自 `1.1.0` 起文档补充：数组元素缺失（如 `Mapper.array(Mapper.record())` 解析 `[null, null]`）同样共享元素字段的同一默认引用，且跨多次 `parse()` 共享；SSR / 多请求复用同一 Schema 实例时需在消费前拷贝或改为 `optional()`。
 - `.map(fn)` 会立即对当时的默认值执行一次 `fn` 并**清除归一化器**；之后 `.default(v)` 原样接受当前输出域的值，不再做基础类型归一化。
 - 显式 `null` / `undefined` 选项或非对象选项按默认选项处理；`Mapper.number()` / 链式 `.number()` / `.integer()` / `.abs()` 不识别 `precision` / `roundMode`，传入会被忽略（只有 `Mapper.float()` / 链式 `.float()` 校验这两个选项）。
 
@@ -456,7 +458,7 @@ Mapper.float(0, { precision: 1, roundMode: "ceil" });
 - 字符串先 `trim()` 再转小写，**先判假集合**（`falseStrings`），再判真集合（`trueStrings`）；两者都没命中的**非空**字符串按 `true`，空字符串（含纯空白）按 `false`。
 - 默认真集合 `DEFAULT_TRUE_STRINGS`：`true` / `1` / `t` / `on` / `yes` / `y`；默认假集合 `DEFAULT_FALSE_STRINGS`：`false` / `0` / `f` / `off` / `no` / `n`。
 - `trueStrings` / `falseStrings` 传入时**整体覆盖**默认集合（不是追加；空数组也是合法覆盖）；集合元素**不做** `trim` / 小写归一化，调用方应自行传小写值。
-- 集合属性不是数组（含 `null` / 字符串 / revoked Proxy）时回退默认集合；`trueStrings` 与 `falseStrings` 同时命中时以假集合为准（先判假）。
+- 集合属性不是数组（含 `null` / 字符串 / revoked Proxy）时回退默认集合；`trueStrings` 与 `falseStrings` 同时命中时以假集合为准（先判假）。自 `1.1.0` 起集合数组按显式索引复制快照，不依赖可被覆盖的 `includes` / 自定义 iterator；`length` 读取抛错回退默认集合，单个索引读取抛错跳过该条目，不再透出原生异常。
 - 对象走 `valueOf()` 取原始值递归；`valueOf()` 抛错或取不到原始值（返回对象 / `null` / `undefined`）时按 `true`；`Symbol` 与函数按 `true`。
 
 `trueStrings` / `falseStrings` 选项自 `0.3.0` 起提供。
@@ -499,7 +501,7 @@ const entity = card.parse(raw, { api: "card/list" });
   数组元素由 `parseDirect` 直接解析，文案只有 `field missing` / `type mismatch`（无候选列表）。
 - `optional` 缺失的结果键**存在**，值为 `undefined`。
 - 输出对象用 `Object.defineProperty` 写入字段，字段名是 `__proto__` 时仍作为普通自有属性保存。
-- 字段表按 `Object.keys()` 遍历：Symbol 键字段被忽略；`Schema` 持有构造时的 `fields` 引用**不复制**，构造后修改原字段表会绕开构造期校验（请勿在定义后改写）。
+- 字段表按 `Object.keys()` 遍历：Symbol 键字段被忽略；`Schema` 持有构造时的 `fields` 引用**不复制**，构造后修改原字段表会绕开构造期校验（请勿在定义后改写）。自 `1.1.0` 起解析期会再次校验：`Object.keys(fields)` 抛错记录 `{ path: parentPath || "<root>", message: "invalid field map" }`；字段读取抛错或非字段描述符记录 `{ path: 字段路径, message: "invalid field descriptor" }`；循环 schema 记录 `circular schema reference`，嵌套深度超过 128 层记录 `schema nesting too deep`（均转为 `MapperError` 而不是原生异常 / 栈溢出）。
 - 自 `0.5.0` 起：`Mapper.define(fields)` / `new Schema(fields)` 要求字段表是普通对象且每项
   是字段描述符（由本包字段构造器创建），`Mapper.array(item)` / `Mapper.record(fields)` 的非法元素字段 / 字段表在
   构造阶段抛 `TypeError`（`null` / `undefined` 按未传处理）；`parse(source, null)` 按空选项
@@ -764,3 +766,10 @@ export function parseEntity(schema, source, api) {
 ```
 
 判断口径：**「结构与类型对不对」→ 本包；「这个接口怎么报错 / 怎么展示」→ 应用层。**
+
+## 安全说明（`1.1.0` 补充）
+
+- **错误文本是纯文本**：`MapperError.message` 拼接 `api`、`issues[].path` 与 `issues[].message` 时不做 HTML 转义；自动 issue 不包含源字段值。若字段名 / `api` 可能来自外部输入，展示前请用纯文本插值（Vue 模板 `{{ }}` / `v-text`），不要交给 `v-html` / `innerHTML`，必要时自行做 HTML 转义并校验来源。
+- **继承可枚举选项**：`optionObject` 为兼容以原型方式声明的选项对象，使用 `for...in` 复制继承自原型的可枚举属性；若应用存在全局 `Object.prototype` 污染，继承属性可能被当作选项（如 `map`）执行。请在应用层避免原型污染；`2.0.0` 再评估改为仅读取自有已知选项键。
+- **共享默认引用**：`array()` / `record()` 的缺失默认 `[]` / `{}`、数组元素默认值以及 `.default(v)` 传入的合法数组 / 对象保留引用并在多次解析间共享；SSR / 跨请求复用 Schema 时，消费方若原地修改返回值会污染后续请求，请先拷贝再修改（`2.0.0` 再评估返回新引用或冻结默认值）。
+- **白名单与 `map` 快照**：`oneOf` 白名单与 `map` 数组在构造 / 终结调用时复制为安全快照，之后修改原数组不会影响已创建的字段 / 本次调用（`1.1.0`）。

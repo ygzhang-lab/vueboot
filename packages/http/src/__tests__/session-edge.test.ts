@@ -9,6 +9,7 @@ import {
   type SessionView,
 } from "../session";
 import type { SessionStorage, TokenSnapshot } from "../types";
+import { resetDevWarnings } from "../dev-warning";
 import {
   createFakeLockManager,
   createSharedSessionStorage,
@@ -2810,5 +2811,51 @@ describe("会话边界兜底补充", () => {
 
     expect(refreshImpl).not.toHaveBeenCalled();
     expect(session.getAccessToken()).toBe("external");
+  });
+});
+
+describe("安全加固：版本上界与敏感文本告警", () => {
+  it("持久化快照 version 为 MAX_VALUE 时回落到安全版本，跨 tab 同步仍可生效", async () => {
+    const store = controllableStorage({
+      accessToken: "T1",
+      tokenType: "Bearer",
+      expiresAt: nowSec() + 3_600,
+      version: Number.MAX_VALUE,
+    });
+    const session = track(new Session({ storage: store.storage, refreshTimeoutMs: 0 }));
+
+    await session.restore();
+    expect(session.getVersion()).toBeLessThan(Number.MAX_SAFE_INTEGER);
+
+    const beforeLogin = session.getVersion();
+    session.login({
+      accessToken: "T1",
+      refreshToken: "rt",
+      expiresIn: 3_600,
+    });
+    expect(beforeLogin).toBeLessThan(Number.MAX_SAFE_INTEGER);
+    expect(session.getVersion()).toBeGreaterThan(beforeLogin);
+
+    store.emit({
+      accessToken: "T2",
+      tokenType: "Bearer",
+      expiresAt: nowSec() + 3_600,
+      version: Date.now() + 1_000_000_000,
+    });
+
+    expect(session.getAccessToken()).toBe("T2");
+  });
+
+  it("setTokens 遇到含控制字符的 token / tokenType 时告警但仍写入会话", () => {
+    resetDevWarnings();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = track(new Session({ refreshTimeoutMs: 0 }));
+
+    session.setTokens({ accessToken: "tok\r\nX-Inj: 1", expiresIn: 60 });
+
+    expect(session.getAccessToken()).toBe("tok\r\nX-Inj: 1");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Token or tokenType contains control characters"),
+    );
   });
 });

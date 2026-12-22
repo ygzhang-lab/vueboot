@@ -13,6 +13,8 @@
 
 判断顺序：排除原始值与 `null` → 原型为 `null` → 排除 `arguments`（同 realm 与跨 realm）→ 原型为当前 realm 的 `Object.prototype` → 原型自有 `constructor` 源码与原生 `Object` 一致（覆盖跨 realm 普通对象）。
 
+> 安全边界（`1.1.0` 警示）：第 5 步依赖原型上可写的 `constructor` 源码启发式，`class Evil {}; Evil.prototype.constructor = Object` 或 `Object.create({ constructor: Object })` 可被误判为 `true`。`isPlainObject` 是**结构性启发式，不是安全信任边界**；需要严格判定或防伪造时请在业务层结合 `Object.getPrototypeOf` 白名单、字段校验或可信 schema。
+
 > 通过 `Object.setPrototypeOf` 伪造原型的极端对象无法内省，按非纯对象处理。
 
 ## `deepClone`
@@ -54,6 +56,7 @@ deepMerge({ list: [1, 2] }, { list: [3] }).list; // [3]
 行为与边界：
 
 - 返回新对象，不修改任何入参；没有参数时返回 `{}`；
+- `deepClone` 自 `1.1.0` 起改为显式任务栈迭代实现，数千层嵌套不再因递归触发调用栈溢出而静默返回原对象；`deepMerge` 经 `deepClone` 复制非合并值时同样受益；
 - 后传入的属性覆盖先传入的；只有**两侧都是普通对象**时才递归合并，数组、`Date`、`Map`、`Set` 等值整体覆盖并深拷贝；
 - `null` / 顶层非普通对象（数组、`Date` 等）入参被忽略；
 - 跳过 `__proto__` 键，防止原型污染；双侧循环引用不会栈溢出；

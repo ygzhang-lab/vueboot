@@ -15,7 +15,13 @@ const dom = createDomStub();
 let useColorMode: typeof import("../useColorMode").useColorMode;
 
 /** 用例用到的 storage key，结束时统一清掉 */
-const STORAGE_KEYS = ["warn-a", "warn-b", "warn-c"];
+const STORAGE_KEYS = [
+  "warn-a",
+  "warn-b",
+  "warn-c",
+  "warn-prod-a",
+  "warn-prod-b",
+];
 
 function storage(): Storage {
   return dom.window.localStorage as Storage;
@@ -95,6 +101,25 @@ describe("useColorMode 组件作用域告警", () => {
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
       app.unmount();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("无作用域重复调用告警的生产静默（1.1.0）", () => {
+  it("生产构建下重复调用 useColorMode / usePreferredDark 不告警", async () => {
+    vi.stubEnv("DEV", false);
+    try {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.resetModules();
+      const colorMod = await import("../useColorMode");
+      const mediaMod = await import("../useMediaQuery");
+      colorMod.useColorMode({ storageKey: "warn-prod-a", initialValue: "auto" });
+      colorMod.useColorMode({ storageKey: "warn-prod-b", initialValue: "auto" });
+      mediaMod.usePreferredDark();
+      mediaMod.usePreferredDark();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
       vi.unstubAllEnvs();
     }
   });

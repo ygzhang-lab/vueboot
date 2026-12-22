@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Mapper, MapperError, MapperQuery, Schema } from "../index";
 import type { Field } from "../index";
 import { mapperErrorOf, revokedProxy } from "./helpers";
+import { normalizeKeys, resolvePath } from "../internal";
 
 describe("MapperQuery source 任意值", () => {
   it("null / undefined / 原始值作为 source 时按不可达处理", () => {
@@ -689,5 +690,398 @@ describe("空字段表与特殊源", () => {
       [symbol]: Mapper.string("S"),
     } as never);
     expect(shape.parse({})).toEqual({ a: "A" });
+  });
+});
+
+describe("安全加固：路径归一、issues、数组解析与字段表（1.1.0）", () => {
+  it("候选数组的自定义 iterator 二次遍历无法绕过危险 key 守卫", () => {
+    const weird: unknown[] = ["a"];
+    let turn = 0;
+    (weird as unknown as Record<PropertyKey, unknown>)[Symbol.iterator] = function* () {
+      turn += 1;
+      if (turn === 1) {
+        yield "a";
+        yield { toString: () => "__proto__" };
+      } else {
+        yield { toString: () => "__proto__" };
+      }
+    };
+    const source = JSON.parse('{"__proto__":{"polluted":true}}') as Record<
+      string,
+      unknown
+    >;
+
+    expect(
+      MapperQuery(source)
+        .keys(weird as never)
+        .string("fallback"),
+    ).toBe("fallback");
+  });
+
+  it("候选数组索引 / 长度读取抛错时统一抛文档化 TypeError", () => {
+    const badIndex: unknown[] = ["a"];
+    Object.defineProperty(badIndex, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("idx boom");
+      },
+    });
+    expect(() => MapperQuery({}).keys(badIndex as never)).toThrow(TypeError);
+
+    const badLength = new Proxy(["a"], {
+      get(target, prop, receiver) {
+        if (prop === "length") throw new Error("len boom");
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(() => MapperQuery({}).keys(badLength as never)).toThrow(TypeError);
+
+    const badSegment: unknown[] = ["a"];
+    Object.defineProperty(badSegment, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("seg boom");
+      },
+    });
+    expect(() =>
+      MapperQuery({}).keys([badSegment] as never),
+    ).toThrow(TypeError);
+  });
+
+  it("MapperError.issues 遇到抛错索引 / 覆盖 map / Proxy trap 时正常归一", () => {
+    const badIndex = new Array(1);
+    Object.defineProperty(badIndex, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("issue idx boom");
+      },
+    });
+    expect(new MapperError("api", badIndex as never).issues).toEqual([
+      { path: "", message: "" },
+    ]);
+
+    const noMap = [{ path: "a", message: "b" }];
+    (noMap as unknown as { map: unknown }).map = 123;
+    expect(new MapperError(undefined, noMap as never).message).toBe("a: b");
+
+    const proxyIssues = new Proxy([{ path: "p", message: "m" }], {
+      get(target, prop, receiver) {
+        if (prop === "map") throw new Error("trap map");
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(new MapperError(undefined, proxyIssues as never).issues).toEqual([
+      { path: "p", message: "m" },
+    ]);
+
+    const badLength = new Proxy([], {
+      get(target, prop, receiver) {
+        if (prop === "length") throw new Error("length boom");
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(new MapperError(undefined, badLength as never).issues).toEqual([]);
+  });
+
+  it("array 对稀疏数组空洞执行元素校验，元素 getter 抛错按 type mismatch 聚合", () => {
+    const sparse = new Array(2);
+    sparse[1] = 5;
+    const required = Mapper.define({
+      items: Mapper.array(Mapper.integer().required()),
+    });
+    const err = mapperErrorOf(() => required.parse({ items: sparse }));
+    expect(err.issues.map((issue) => issue.path)).toEqual(["items[0]"]);
+    expect(err.issues[0]?.message).toBe("field missing");
+
+    const optional = Mapper.define({
+      items: Mapper.array(Mapper.integer()),
+    });
+    const result = optional.parse({ items: sparse });
+    expect(0 in result.items).toBe(true);
+    expect(result.items).toEqual([0, 5]);
+
+    const throwing = [1, 2];
+    Object.defineProperty(throwing, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("element boom");
+      },
+    });
+    const err2 = mapperErrorOf(() =>
+      optional.parse({ items: throwing }),
+    );
+    expect(err2.issues[0]).toEqual({
+      path: "items[0]",
+      message: "type mismatch",
+    });
+  });
+
+  it("array 忽略被覆盖的 map 属性与 length 抛错时降级", () => {
+    const overridden = [1, 2];
+    (overridden as unknown as { map: unknown }).map = () => {
+      throw new Error("map boom");
+    };
+    expect(
+      Mapper.define({ items: Mapper.array(Mapper.integer()) }).parse({
+        items: overridden,
+      }),
+    ).toEqual({ items: [1, 2] });
+
+    const badLength = new Proxy([1], {
+      get(target, prop, receiver) {
+        if (prop === "length") throw new Error("length boom");
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(
+      Mapper.define({ items: Mapper.array(Mapper.integer()).optional() }).parse({
+        items: badLength,
+      }),
+    ).toEqual({ items: undefined });
+  });
+
+  it("循环 schema 与过深嵌套 schema 转为 MapperError 而不是栈溢出", () => {
+    const fieldMap: Record<string, unknown> = {};
+    const rec = Mapper.record(fieldMap as never);
+    fieldMap.self = rec;
+    const root = Mapper.define({ root: rec });
+    const err = mapperErrorOf(() =>
+      root.parse({ root: { self: {} } }),
+    );
+    expect(
+      err.issues.some((issue) => issue.message.includes("circular schema reference")),
+    ).toBe(true);
+
+    let inner = Mapper.string();
+    for (let i = 0; i < 130; i += 1) {
+      inner = Mapper.record({ x: inner }) as never;
+    }
+    const deepSchema = Mapper.define({ r: inner });
+    let source: Record<string, unknown> = {};
+    let cursor = source;
+    for (let i = 0; i < 130; i += 1) {
+      const next: Record<string, unknown> = {};
+      cursor.x = next;
+      cursor = next;
+    }
+    const deepErr = mapperErrorOf(() => deepSchema.parse({ r: source }));
+    expect(
+      deepErr.issues.some((issue) => issue.message.includes("schema nesting too deep")),
+    ).toBe(true);
+  });
+
+  it("字段表构造后被改写为 getter 抛错或 ownKeys 抛错时记录 issue", () => {
+    let reads = 0;
+    const fieldMap: Record<string, unknown> = {};
+    Object.defineProperty(fieldMap, "a", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return reads === 1 ? Mapper.string() : null;
+      },
+    });
+    const schema = Mapper.define(fieldMap as never);
+    const err = mapperErrorOf(() => schema.parse({ a: "x" }));
+    expect(err.issues[0]).toEqual({
+      path: "a",
+      message: "invalid field descriptor",
+    });
+
+    let shouldThrow = false;
+    const target = { a: Mapper.string() };
+    const proxyFields = new Proxy(target, {
+      ownKeys(target) {
+        if (shouldThrow) throw new Error("ownKeys boom");
+        return Reflect.ownKeys(target);
+      },
+    });
+    const proxySchema = Mapper.define(proxyFields as never);
+    shouldThrow = true;
+    const proxyErr = mapperErrorOf(() => proxySchema.parse({ a: "x" }));
+    expect(proxyErr.issues[0]).toEqual({
+      path: "<root>",
+      message: "invalid field map",
+    });
+  });
+
+  it("bool 集合数组与 map 数组的形状异常被安全归一", () => {
+    const badFalse: unknown[] = ["no"];
+    Object.defineProperty(badFalse, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("fs boom");
+      },
+    });
+    expect(() =>
+      MapperQuery({ v: "no" })
+        .keys("v")
+        .bool(true, { falseStrings: badFalse as never }),
+    ).not.toThrow();
+    expect(() =>
+      Mapper.define({
+        b: Mapper.bool(false, { trueStrings: badFalse as never }),
+      }).parse({ b: "yes" }),
+    ).not.toThrow();
+
+    const badMap: unknown[] = [() => 1];
+    Object.defineProperty(badMap, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("map idx boom");
+      },
+    });
+    expect(() =>
+      MapperQuery({ v: 1 }).keys("v").int(0, { map: badMap as never }),
+    ).toThrow(TypeError);
+
+    const customMap: Array<(v: number) => number> = [(v) => v + 1];
+    (customMap as unknown as Record<PropertyKey, unknown>)[Symbol.iterator] =
+      function* () {
+        yield "not-a-function";
+      };
+    expect(
+      MapperQuery({ v: 1 }).keys("v").int(0, { map: customMap }),
+    ).toBe(2);
+  });
+
+  it("oneOf 白名单索引 getter 抛错或 includes 被劫持时安全处理", () => {
+    const badAllowed: unknown[] = ["a"];
+    Object.defineProperty(badAllowed, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("allowed idx boom");
+      },
+    });
+    expect(() =>
+      Mapper.oneOf(badAllowed as never, "a" as never),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({}).keys("v").oneOf(badAllowed as never, "a" as never),
+    ).toThrow(TypeError);
+
+    const hijacked = ["a", "b"];
+    (hijacked as unknown as { includes: unknown }).includes = () => {
+      throw new Error("includes boom");
+    };
+    expect(
+      MapperQuery({ v: "a" }).keys("v").oneOf(hijacked as never, "a"),
+    ).toBe("a");
+    expect(
+      Mapper.define({ v: Mapper.oneOf(hijacked as never, "a") }).parse({
+        v: "a",
+      }),
+    ).toEqual({ v: "a" });
+  });
+});
+
+describe("安全加固：防御分支覆盖（1.1.0）", () => {
+  function arrayWithLength(read: () => unknown): unknown[] {
+    return new Proxy([] as unknown[], {
+      get(target, prop, receiver) {
+        if (prop === "length") return read();
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  }
+
+  it("resolvePath 直接拒绝非字符串 / 非整数段，normalizeKeys 拒绝非数组候选", () => {
+    expect(
+      resolvePath({ a: 1 }, [{ toString: () => "a" }] as never),
+    ).toBeUndefined();
+    expect(resolvePath({ a: 1 }, [1.5] as never)).toBeUndefined();
+    expect(resolvePath({ a: 1 }, [-1] as never)).toBeUndefined();
+    expect(() => normalizeKeys(null as never)).toThrow(Error);
+  });
+
+  it("候选数组 / 路径数组的 length 异常形状统一抛 TypeError", () => {
+    expect(() =>
+      MapperQuery({}).keys(arrayWithLength(() => "1") as never),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({}).keys(arrayWithLength(() => -1) as never),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({}).keys([
+        arrayWithLength(() => {
+          throw new Error("candidate len boom");
+        }),
+      ] as never),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({}).keys([arrayWithLength(() => "2")] as never),
+    ).toThrow(TypeError);
+  });
+
+  it("选项集合 / map / oneOf 白名单的 length 异常按契约兜底或抛 TypeError", () => {
+    expect(
+      MapperQuery({ v: "no" })
+        .keys("v")
+        .bool(false, {
+          falseStrings: arrayWithLength(() => {
+            throw new Error("list len boom");
+          }) as never,
+        }),
+    ).toBe(false);
+    expect(
+      MapperQuery({ v: "no" })
+        .keys("v")
+        .bool(false, {
+          falseStrings: arrayWithLength(() => "2") as never,
+        }),
+    ).toBe(false);
+
+    expect(() =>
+      MapperQuery({ v: 1 }).keys("v").int(0, {
+        map: arrayWithLength(() => {
+          throw new Error("map len boom");
+        }) as never,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      MapperQuery({ v: 1 }).keys("v").int(0, {
+        map: arrayWithLength(() => "2") as never,
+      }),
+    ).toThrow(TypeError);
+
+    expect(() =>
+      Mapper.oneOf(
+        arrayWithLength(() => {
+          throw new Error("allowed len boom");
+        }) as never,
+        "a" as never,
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      Mapper.oneOf(arrayWithLength(() => "2") as never, "a" as never),
+    ).toThrow(TypeError);
+  });
+
+  it("array 的 length 为非整数 / 负值时按不匹配处理", () => {
+    for (const length of ["2", -1, 1.5]) {
+      expect(
+        Mapper.define({
+          items: Mapper.array(Mapper.integer()).optional(),
+        }).parse({ items: arrayWithLength(() => length) }),
+      ).toEqual({ items: undefined });
+    }
+  });
+
+  it("字段表 getter 在解析期抛错时记录 invalid field descriptor", () => {
+    let reads = 0;
+    const fieldMap: Record<string, unknown> = {};
+    Object.defineProperty(fieldMap, "a", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        if (reads === 1) return Mapper.string();
+        throw new Error("field getter boom");
+      },
+    });
+    const schema = Mapper.define(fieldMap as never);
+    const err = mapperErrorOf(() => schema.parse({ a: "x" }));
+    expect(err.issues[0]).toEqual({
+      path: "a",
+      message: "invalid field descriptor",
+    });
   });
 });

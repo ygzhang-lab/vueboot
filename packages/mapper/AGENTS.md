@@ -21,7 +21,7 @@
 - 用户可见用法或示例变化 → 同步 `README.md`（必要时 `docs/*.md`）；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
 - 版本变更记录维护在 `docs/CHANGELOG.md`。Changesets 发布 PR 可能在包根重新生成标准 `CHANGELOG.md`，发布前需将其合并回 `docs/CHANGELOG.md` 并保持仅 `docs/` 一份。
-- 文档中提到的版本号必须与已发布状态一致：当前包版本 `1.0.0` 已发布，不得把 `1.0.0` 标成未发布；`int()` / `Mapper.int()` 原计划 `0.9.0` 移除但实际在 `1.0.0` 仍保留，文档必须如实说明。
+- 文档中提到的版本号必须与已发布状态一致：当前包版本为 `1.1.0`（预防性兜底加固）；`1.0.0` 已发布，不得把已发布版本标成未发布；`int()` / `Mapper.int()` 原计划 `0.9.0` 移除但实际在 `1.0.0` 仍保留，文档必须如实说明。
 - `1.0.0` 为文档与测试整理、形状异常兜底加固与运行时文案英文化（`MapperError.issues[].kind` 改为 `field missing` / `type mismatch`，错误 message 改为英文），不改公开 API 签名；新增的形状异常兜底在 `docs/API.md` 中统一标注为 `1.0.0`。
 
 ## 文件职责
@@ -57,16 +57,16 @@
 3. issues 非空 → 抛 MapperError(api, issues)；否则返回输出对象
 ```
 
-- 数组元素不经过 `resolvePath`，由 `parseDirect(field, entry, ctx)` 直接解析：`path = "${ctx.path}[${index}]"`；元素字段的 `.keys()` 被忽略；缺失时 required 文案只有 `field missing` / `type mismatch`（无候选列表）；可选 / 默认 / map 规则与字段一致。
+- 数组元素不经过 `resolvePath`，由 `parseDirect(field, entry, ctx)` 直接解析：`path = "${ctx.path}[${index}]"`；自 `1.1.0` 起 `arrayCore` 必须显式索引遍历 `0..length-1`（不得用 `raw.map`，会跳过稀疏空洞并可能被覆盖 `map` 属性劫持）：空洞按 `undefined` 走 `parseDirect`（缺失语义），元素读取抛错记录 `{ path, message: "type mismatch" }` 并继续聚合，`length` 读取抛错或非整数 / 负数返回 `INVALID`；元素字段的 `.keys()` 被忽略；缺失时 required 文案只有 `field missing` / `type mismatch`（无候选列表）；可选 / 默认 / map 规则与字段一致。
 - 嵌套 `record(fields)` 内部调用 `parseShape(fields, raw, ctx.path, ctx.issues)`；`array(item)` 用 `parseDirect` 逐项解析。
-- `Schema` 持有构造时的 `fields` 引用不复制；构造后修改原对象会绕开构造期校验，文档已提醒避免。
+- `Schema` 持有构造时的 `fields` 引用不复制；构造后修改原对象会绕开构造期校验，文档已提醒避免。自 `1.1.0` 起解析期 `parseShape` 会再次安全读取 `Object.keys(fields)` 与 `fields[key]` 并校验 `isField`：ownKeys 抛错记录 issue `{ path: parentPath || "<root>", message: "invalid field map" }`，字段读取抛错 / 非字段记录 `{ path: 字段路径, message: "invalid field descriptor" }`；并通过 `ParseContext.depth` / `activeFields` 做循环检测与最大嵌套深度（128）限制，循环记录 `circular schema reference`、过深记录 `schema nesting too deep`，均转为 `MapperError`；`activeFields` 必须在 `finally` 中删除。
 - Symbol 键字段被 `Object.keys(fields)` 忽略；`parse(source, { api: "" })` 保留 `api === ""` 但不加 `[api:...]` 前缀。
 
 ### 链式 `MapperQuery`
 
 ```text
 构造：MapperQuery(source) → paths = []
-.keys(...)：normalizeKeys 校验并复制路径段，返回新实例（追加到 paths 末尾）
+.keys(...)：normalizeKeys 单次显式索引遍历校验并复制路径段（不得 for...of / 展开二次迭代），返回新实例（追加到 paths 末尾）；长度 / 索引读取异常统一转 TypeError
 .required()：返回 isRequired = true 的新实例
 终结器（string / integer / float / number / abs / bool / array / record / oneOf / raw）：
   1. optionObject(options)（数组抛 TypeError；Proxy / 抛错 getter / revoked Proxy 按空选项）
@@ -100,7 +100,11 @@
   新增校验不得改变已文档化的候选语义、`required` 聚合与原型安全。
   - `null` / 原始值 options 按省略处理；**数组不是 options**，`optionObject` 抛 `TypeError`。
     `optionObject` 浅拷贝到无原型副本并跳过危险键，保留继承选项；Proxy / 抛错 getter 在拷贝阶段按「未传选项」处理，
-    后续读取不得再触碰原对象；任一属性读取抛错整份选项按默认处理。
+    后续读取不得再触碰原对象；任一属性读取抛错整份选项按默认处理。注意：保留继承选项意味着全局 `Object.prototype`
+    污染可被当作选项（如 `map`）执行；1.x 保持该文档化语义，只做文档警示，2.0 再评估仅读自有已知键。
+  - `resolveStringList`（`trueStrings` / `falseStrings`）与 `normalizeMap` 必须显式索引遍历复制为安全快照，不依赖 `.includes` / `Symbol.iterator`；`resolveStringList` 长度读取抛错或异常形状回退默认集合、单索引抛错跳过该条目；`normalizeMap` 长度 / 索引抛错或非函数项统一抛 TypeError。
+  - `assertOneOfAllowed` 必须显式索引校验并返回安全快照（`Mapper.oneOf` / `query.oneOf` 使用快照创建 `oneOfCore` 闭包，之后不再触碰调用方数组），不得使用 `.includes` 访问原数组；`MapperError.readIssues` 必须显式索引遍历（长度 / 索引读取 try/catch，非法条目归一为空串条目），不得调用 `issues.map`。
+  - `normalizeKeys` 只接受 string / 非负整数路径段并对候选数组单次索引快照；`resolvePath` 对非 string / number 段与非法数字段直接返回 undefined（1.1.0）。
   - `.default(v)` 必须走与构造器 `defaultVal` 相同的归一化器（`FieldConfig.normalizeDefault`）；
     基础类型注入 `normalize*Default`，`oneOf` 注入白名单断言，`raw` 不注入。
     `.map()` 改变输出域时必须清除归一化器。
@@ -108,7 +112,7 @@
   - **形状异常安全**（`1.0.0` 新增；抛错 getter 的 options 归一自 `0.6.1`）：`isArrayValue` 用 `try/catch` 包住 `Array.isArray`（revoked Proxy 按非数组）；`isPlainRecord`
     捕获 `Object.getPrototypeOf` 抛错（按非普通对象）；`resolvePath` 捕获 `hasOwnProperty` / 属性读取抛错（按不可达）；
     `assertFieldMap` 捕获 `Object.keys` / 字段读取抛错并抛文档化 `TypeError`；`isField` 捕获 `instanceof FieldImpl` 在 revoked Proxy / `getPrototypeOf` trap 抛错时的异常并按非字段描述符处理（调用方抛文档化 `TypeError`）；
-    `MapperError` 对 issues 非数组 / 条目属性读取抛错归一为空列表 / 空串。
+    `MapperError` 对 issues 非数组 / 长度读取抛错归一为空列表，索引 / 条目属性读取抛错归一为空串条目；不得依赖 `issues.map`（1.1.0）。
   - **类型签名当前边界**：运行时接受 `null` options、非负整数路径段与 `MapperError` 脏入参，但 TypeScript 签名仍为对象 options / `string | string[]` / `api: string | undefined`；
     这是已记录的边界，留待后续 minor 统一放宽，不要为了传非法值改公共签名。
 - **不可变**：`.keys()` / `.required()` / `.optional()` / `.default()` / `.map()` 都返回新实例，
@@ -128,14 +132,14 @@
 - **转换顺序**：先 core 解析，再按声明顺序执行 `map()` transforms。
   `map()` 会立即对 **当时的** 默认值执行一次转换（默认值属于当前输出域）；
   `.default(v)` 传入的是当前字段输出域的值，不会再被 transforms 处理。
-- **数组 / 对象**：`array(item)` 逐项解析且错误路径带 `[i]`；`record(fields)` 递归解析字段表。
+- **数组 / 对象**：`array(item)` 逐项解析且错误路径带 `[i]`（显式索引遍历，稀疏空洞按缺失处理，元素读取抛错记录 `type mismatch`）；`record(fields)` 递归解析字段表（循环 / 过深嵌套与字段表改写转为 `MapperError` issue）。
   缺失兜底 `[]` / `{}` 是构造时原值，**不会** 再按元素字段 / 字段表解析（`docs/API.md` 已注明）；
-  多次解析缺失返回同一兜底引用。不带元素字段 / 字段表的 `array()` / `record()` 返回源引用，不复制。
+  多次解析缺失返回同一兜底引用；数组元素缺省同样共享元素字段的同一默认引用（跨次解析共享，1.1.0 文档补充，2.0 再评估改新引用）。不带元素字段 / 字段表的 `array()` / `record()` 返回源引用，不复制。
 - **oneOf**：`defaultVal` 必须在白名单内，否则构造时抛 `TypeError`；白名单只能含字符串 / 数字。
 - **错误**：`.parse()` 一次遍历聚合全部 issue 后抛 `MapperError`；`path` 用点号 + 数组下标。
   顶层非普通对象源只报 `{ path: "<root>", message: "not a plain object" }`。
   `issues` 顺序按 `Object.keys(fields)`（整数键按数值升序）。
-  `MapperError` 只做结构归一，不做业务错误类型映射或敏感信息脱敏：自动产生的 issue 不含原始字段值，调用方传入的 `api` / `issues` 原样进入 `message`。
+  `MapperError` 只做结构归一，不做业务错误类型映射或敏感信息脱敏：自动产生的 issue 不含原始字段值，调用方传入的 `api` / `issues` 原样进入 `message`；错误文本是纯文本，不做 HTML 转义，文档警示渲染前按纯文本转义（勿交 `v-html`）。
   `MapperError` 不认识业务层 `ApiMappingError`，业务包装不要反向依赖。
 - **无事件 / 拦截器 / 存储 / 生命周期**：本包无事件、无拦截器、无存储、无全局状态 / 单例、无生命周期清理；
   纯函数无状态，不访问 DOM / `window` / 浏览器存储。
@@ -204,7 +208,7 @@
 新增能力至少覆盖：正常值、缺失、类型不符、候选回退、默认值、错误路径、非法入参兜底。
 错误期望用 `expect(() => ...).toThrow(...)` 或 `mapperErrorOf`（成功 / 其他异常显式失败），禁止空 `catch` 吞掉测试异常。
 
-当前 7 个测试文件共 208 条用例，`packages/mapper/src` 覆盖率：语句 99.52% / 分支 98.66% / 函数 99.12% / 行 99.73%
+当前 7 个测试文件共 223 条用例，`packages/mapper/src` 覆盖率：语句 99.25% / 分支 98.16% / 函数 99.09% / 行 99.37%
 （`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为不可达防御分支（`oneOfCore` 重复的非数组校验、`toFiniteNumber` 的有限数字分支、`clampToSafeRange` 的 NaN 分支、`rawCore`/`boolCore` 在公共路径已被跳过的 nullish 分支）与 `Mapper` 私有构造器。
 
 ```bash

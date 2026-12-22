@@ -218,6 +218,20 @@ type RequestMethod = Exclude<(typeof INSTANCE_METHODS)[number], "getUri">;
 /** 模块级默认实例；仅由 setupHttp 写入，两种风格共用 */
 let defaultInstance: AxiosInstance | null = null;
 
+/** 服务端环境下 setupHttp 的 dev 告警只输出一次 */
+let warnedServerSetupHttp = false;
+
+function warnServerSetupHttp(): void {
+  if (typeof window !== "undefined") return;
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV !== true) return;
+  if (warnedServerSetupHttp) return;
+  warnedServerSetupHttp = true;
+  console.warn(
+    "[@vueboot/composables] setupHttp() was called in a server / SSR environment: the default axios instance is shared across requests and can leak auth or tenant context. Pass options.instance to useHttp() / useSyncHttp() per request instead.",
+  );
+}
+
 function isAxiosInstanceLike(value: unknown): value is AxiosInstance {
   // axios.create() 返回的是带请求方法的可调用函数对象，不能只接受普通 object
   if (
@@ -256,6 +270,7 @@ export function setupHttp(instance: AxiosInstance | null): void {
       "[@vueboot/composables] setupHttp: instance must be a valid axios instance with request/get/post methods",
     );
   }
+  warnServerSetupHttp();
   defaultInstance = instance;
 }
 

@@ -801,3 +801,50 @@ describe("useSyncHttp 作用域自动取消", () => {
     }
   });
 });
+
+describe("服务端 setupHttp 告警（1.1.0）", () => {
+  it("服务端环境调用 setupHttp 输出一次 SSR 隔离告警", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.resetModules();
+    const mod = await import("../useHttp");
+    const { instance } = createFakeAxios();
+
+    mod.setupHttp(instance);
+    mod.setupHttp(createFakeAxios().instance);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0] ?? "")).toContain(
+      "setupHttp() was called in a server / SSR environment",
+    );
+    mod.setupHttp(null);
+  });
+
+  it("生产构建下 setupHttp 服务端告警静默", async () => {
+    vi.stubEnv("DEV", false);
+    try {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.resetModules();
+      const mod = await import("../useHttp");
+      mod.setupHttp(createFakeAxios().instance);
+      expect(warn).not.toHaveBeenCalled();
+      mod.setupHttp(null);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("浏览器环境（存在 window）调用 setupHttp 不输出 SSR 告警", async () => {
+    vi.stubGlobal("window", {});
+    try {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.resetModules();
+      const mod = await import("../useHttp");
+      mod.setupHttp(createFakeAxios().instance);
+
+      expect(warn).not.toHaveBeenCalled();
+      mod.setupHttp(null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

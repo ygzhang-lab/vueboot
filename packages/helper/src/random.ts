@@ -30,7 +30,13 @@ interface RandomSource {
  * uint32 得到 53 位随机值；没有时退回 `Math.random`。
  */
 function createRandomSource(): RandomSource {
-  const cryptoApi = globalThis.crypto;
+  let cryptoApi: Crypto | undefined;
+  try {
+    cryptoApi = globalThis.crypto;
+  } catch {
+    // 宿主把 crypto 定义为抛错 getter：按不可用处理，走 Math.random 回退（1.1.0）
+    cryptoApi = undefined;
+  }
   if (typeof cryptoApi?.getRandomValues !== "function") {
     return {
       index: (size) => Math.floor(Math.random() * size),
@@ -202,7 +208,14 @@ export function randomFloatWith(min: number, max: number, precision = 2): number
   // 不使用 toRound：它的安全整数钳制会把大范围内的值截成 MAX_SAFE_INTEGER，
   // 导致结果被 clamp 回边界、失去随机性。这里只做展示所需的精度舍入。
   const factor = 10 ** precision;
-  const rounded = Math.round(value * factor) / factor;
+  const scaled = value * factor;
+  // 极大有限区间下 value * factor 会溢出为 ±Infinity，或被 clamp 到固定端点：
+  // 超出安全整数范围时直接返回未缩放的随机值，保持随机分布（1.1.0）
+  const scaledRounded = Math.round(scaled);
+  const rounded =
+    Number.isFinite(scaled) && Number.isSafeInteger(scaledRounded)
+      ? scaledRounded / factor
+      : value;
   // 四舍五入后可能越过边界，限制回闭区间
   return Math.min(Math.max(rounded, min), max);
 }

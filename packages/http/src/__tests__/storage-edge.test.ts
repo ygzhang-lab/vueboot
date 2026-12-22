@@ -521,3 +521,21 @@ describe("jsonTokenSerializer 入参边界", () => {
     );
   });
 });
+
+describe("storageArea 过滤边界", () => {
+  it("storageArea 为 null 或与其他存储不一致时忽略事件，一致时正常通知", () => {
+    const win = stubWindow();
+    const store = createFakeStorage();
+    const adapter = createSessionStorage({ key: "auth", storage: store });
+    adapter.write(snapshot());
+    const listener = vi.fn();
+    adapter.subscribe?.(listener);
+
+    win.fire("auth", null as unknown as Storage);
+    win.fire("auth", createFakeStorage());
+    expect(listener).not.toHaveBeenCalled();
+
+    win.fire("auth", store);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

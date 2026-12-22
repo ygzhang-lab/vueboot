@@ -233,7 +233,15 @@ export function createSessionStorage(
         const store = getStore();
         // localStorage / sessionStorage 可能使用同一个 key：
         // 只处理本适配器绑定的存储区域，避免被另一区域的同名写入误触发
-        if (event.storageArea && store && event.storageArea !== store) return;
+        // storageArea 为 null（无法判定来源区域）或与绑定存储不一致时忽略；
+        // undefined 仅出现在缺少 source 的测试 / 桩事件中，按不校验处理
+        if (
+          store &&
+          event.storageArea !== undefined &&
+          event.storageArea !== store
+        ) {
+          return;
+        }
         try {
           // 与其他 tab 的读取语义保持一致（含 separate 的遗留 refresh key）
           if (!store) {

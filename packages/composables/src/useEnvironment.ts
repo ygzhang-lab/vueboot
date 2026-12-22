@@ -77,10 +77,13 @@ function readStoredRawValue(storageKey: string): string | null | undefined {
 function discardStorageDefaults(
   storageKey: string,
   storedBeforeInit: string | null | undefined,
+  expectedDefault: string,
 ): void {
   if (storedBeforeInit !== null || !canUseDOM) return;
   try {
-    if (window.localStorage.getItem(storageKey) === null) return;
+    // 仅当当前值仍是本次 writeDefaults 写入的默认值时才删除：
+    // 其他标签页 / 进程在回滚窗口期写入的值不得误删（1.1.0）
+    if (window.localStorage.getItem(storageKey) !== expectedDefault) return;
     window.localStorage.removeItem(storageKey);
   } catch {
     /* 存储不可用（Safari 隐私模式 / 配额异常）：没有可清理的内容 */
@@ -108,13 +111,28 @@ function supportsAnimationFrame(): boolean {
 }
 
 function requestViewportFrame(cb: FrameRequestCallback): number {
-  if (supportsAnimationFrame()) return window.requestAnimationFrame(cb);
-  return setTimeout(() => cb(performance.now()), 16) as unknown as number;
+  if (supportsAnimationFrame()) {
+    try {
+      return window.requestAnimationFrame(cb);
+    } catch {
+      // 受限 WebView 暴露 rAF 但调用抛错：降级为定时器合帧并记住降级
+      animationFrameSupported = false;
+    }
+  }
+  // performance 在极少数受限环境不可用：回退 Date.now()
+  return setTimeout(() => cb(Date.now()), 16) as unknown as number;
 }
 
 function cancelViewportFrame(id: number): void {
-  if (supportsAnimationFrame()) window.cancelAnimationFrame(id);
-  else clearTimeout(id);
+  if (supportsAnimationFrame()) {
+    try {
+      window.cancelAnimationFrame(id);
+      return;
+    } catch {
+      animationFrameSupported = false;
+    }
+  }
+  clearTimeout(id);
 }
 
 interface ScreenOrientationSnapshot {
@@ -341,19 +359,38 @@ function createEnvironmentRuntime(): EnvironmentRuntime {
       }
     ).hot;
     hot?.dispose(() => {
-      if (refreshTimer) {
-        clearTimeout(refreshTimer);
-        refreshTimer = undefined;
+      // 每一步单独容错：前一步异常不得跳过后续清理（1.1.0）
+      try {
+        if (refreshTimer) clearTimeout(refreshTimer);
+      } catch {
+        /* 忽略清理异常 */
       }
+      refreshTimer = undefined;
       if (viewportFrame !== undefined) {
-        cancelViewportFrame(viewportFrame);
+        try {
+          cancelViewportFrame(viewportFrame);
+        } catch {
+          /* 忽略清理异常 */
+        }
         viewportFrame = undefined;
       }
       // watch 可能在首次 useEnvironment() 后才创建，这里一并停掉，避免 HMR 残留旧状态
-      stopEnvironmentWatch?.();
-      environmentScope?.stop();
+      try {
+        stopEnvironmentWatch?.();
+      } catch {
+        /* 忽略清理异常 */
+      }
+      try {
+        environmentScope?.stop();
+      } catch {
+        /* 忽略清理异常 */
+      }
       // preferredDark 的 matchMedia 监听与 window 监听都挂在 mediaScope 上，随它一并摘除
-      mediaScope.stop();
+      try {
+        mediaScope.stop();
+      } catch {
+        /* 忽略清理异常 */
+      }
       stopEnvironmentWatch = undefined;
       environmentScope = undefined;
     });
@@ -384,6 +421,15 @@ function getRuntime(): EnvironmentRuntime {
 
 let initialized = false;
 
+/** 主题 class 切换失败的 dev 告警只输出一次 */
+let warnedThemeClassToggle = false;
+
+function warnDevMeta(message: string): void {
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV !== true) return;
+  console.warn(message);
+}
+
 /** 应用主题与屏幕方向到 document.root 属性 */
 function applyEnvironment(): void {
   if (!canUseDOM || !isDark) return;
@@ -396,17 +442,46 @@ function applyEnvironment(): void {
     root = null;
   }
   if (root) {
-    root.dataset.theme = isDark.value ? "dark" : "light";
-    root.dataset.orientation = rt.resolvedOrientation.value;
-    root.dataset.orientationSource = rt.orientationSource.value;
-    root.style.colorScheme = isDark.value ? "dark" : "light";
-    // 默认不写第三方 UI 的亮色 / 暗色 class；Vant 等项目按需配置
+    // 每项 DOM 写入独立容错：受限 WebView 的 Proxy DOM 缺 dataset / style / classList
+    // 或读写抛错时降级跳过该项，不得中断初始化或 watcher（1.1.0）
     const dark = isDark.value;
-    if (darkThemeClass) {
-      root.classList.toggle(darkThemeClass, dark);
+    try {
+      root.dataset.theme = dark ? "dark" : "light";
+    } catch {
+      /* 跳过该项 */
     }
+    try {
+      root.dataset.orientation = rt.resolvedOrientation.value;
+    } catch {
+      /* 跳过该项 */
+    }
+    try {
+      root.dataset.orientationSource = rt.orientationSource.value;
+    } catch {
+      /* 跳过该项 */
+    }
+    try {
+      root.style.colorScheme = dark ? "dark" : "light";
+    } catch {
+      /* 跳过该项 */
+    }
+    // 默认不写第三方 UI 的亮色 / 暗色 class；Vant 等项目按需配置
+    const toggleClass = (name: string, active: boolean): void => {
+      try {
+        root!.classList.toggle(name, active);
+      } catch {
+        // classList 缺失 / 非法 class 名（空白等）：降级跳过，不中断 watcher 队列
+        if (!warnedThemeClassToggle) {
+          warnedThemeClassToggle = true;
+          warnDevMeta(
+            "[@vueboot/composables] Failed to toggle theme class on <html>; verify lightClass / darkClass is a valid single class name without whitespace.",
+          );
+        }
+      }
+    };
+    if (darkThemeClass) toggleClass(darkThemeClass, dark);
     if (lightThemeClass && lightThemeClass !== darkThemeClass) {
-      root.classList.toggle(lightThemeClass, !dark);
+      toggleClass(lightThemeClass, !dark);
     }
   }
 }
@@ -456,6 +531,15 @@ function ensureEnvironment(options?: EnvironmentOptions | null): void {
     typeof opts.lightClass === "string" && opts.lightClass
       ? opts.lightClass
       : undefined;
+  // 1.x 保持原样传给 classList.toggle（不 trim / 不拆分），只做 dev 告警提醒
+  if (
+    (darkThemeClass && /\s/.test(darkThemeClass)) ||
+    (lightThemeClass && /\s/.test(lightThemeClass))
+  ) {
+    warnDevMeta(
+      "[@vueboot/composables] lightClass / darkClass contains whitespace; classList.toggle will reject it and the class will not be applied. Pass a single class name without spaces.",
+    );
+  }
 
   // 运行时创建时读到的视口可能已经过期（预渲染、隐藏容器、首帧 0），
   // 首次初始化补读一次，避免 width / height 一直停在旧值直到下一次 resize。
@@ -511,7 +595,7 @@ function ensureEnvironment(options?: EnvironmentOptions | null): void {
     stopEnvironmentWatch = undefined;
     darkThemeClass = undefined;
     lightThemeClass = undefined;
-    discardStorageDefaults(storageKey, storedBeforeInit);
+    discardStorageDefaults(storageKey, storedBeforeInit, "auto");
     throw error;
   }
 

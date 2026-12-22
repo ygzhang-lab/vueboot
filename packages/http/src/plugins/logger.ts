@@ -44,15 +44,46 @@ function toNumberOrNull(value: unknown): number | null {
   return null;
 }
 
-/** 去掉 query / hash，避免把 URL 里的敏感值写进日志 */
+/** C0 控制字符与 DEL：日志注入防护（换行 / 制表等一律不进入日志） */
+const CONTROL_CHARS = /[\u0000-\u001F\u007F]/g;
+/** 多行控制字符折叠为空格，其余控制字符移除 */
+const LINE_BREAK_CHARS = /[\r\n\t]+/g;
+
+/** 去掉 query / hash，保留路径，避免把 URL 里的敏感值写进日志 */
+function stripQueryAndHash(value: string): string {
+  const index = value.search(/[?#]/);
+  return index === -1 ? value : value.slice(0, index);
+}
+
+/** 剥离绝对 / 协议相对 URL 中的 userinfo（user:pass@） */
+function stripUserInfo(value: string): string {
+  return value.replace(/^((?:[a-z][a-z\d+\-.]*:)?\/\/)([^/?#]*)@/i, "$1");
+}
+
+/** 日志用 URL 路径：去 userinfo、query / hash 与控制字符 */
 function requestPath(config?: InternalAxiosRequestConfig): string {
-  const url = config?.url ?? "";
-  const index = url.search(/[?#]/);
-  return index === -1 ? url : url.slice(0, index);
+  const url = config?.url;
+  if (typeof url !== "string") return "";
+  const cleaned = url.replace(CONTROL_CHARS, "");
+  return stripUserInfo(stripQueryAndHash(cleaned));
+}
+
+/** 日志用 baseURL：去 userinfo、query / hash 与控制字符 */
+function sanitizeBaseURL(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value.replace(CONTROL_CHARS, "");
+  return stripUserInfo(stripQueryAndHash(cleaned));
+}
+
+/** 日志文案清洗：换行 / 制表折叠为空格，其余控制字符移除，防止日志注入伪造行 */
+function sanitizeLogMessage(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(LINE_BREAK_CHARS, " ").replace(CONTROL_CHARS, "");
 }
 
 function requestMethod(config?: InternalAxiosRequestConfig): string {
-  return (config?.method ?? "").toUpperCase();
+  const method = config?.method;
+  return typeof method === "string" ? method.toUpperCase() : "";
 }
 
 function requestLabel(config: InternalAxiosRequestConfig): string {
@@ -65,7 +96,7 @@ function requestContext(
   return {
     apiPath: requestPath(config),
     apiMethod: requestMethod(config),
-    baseURL: config?.baseURL ?? "",
+    baseURL: sanitizeBaseURL(config?.baseURL),
   };
 }
 
@@ -120,7 +151,7 @@ export function createLoggerInterceptors(
             ...requestContext(response.config),
             apiStatus: toNumberOrNull(response.status),
             apiCode: null,
-            apiMsg: response.statusText || "",
+            apiMsg: sanitizeLogMessage(response.statusText),
             durationMs: elapsed(response.config),
             hasData: response.data !== undefined && response.data !== null,
           }),
@@ -128,30 +159,44 @@ export function createLoggerInterceptors(
         return response;
       },
       onRejected: (error) => {
-        const normalized = error as Partial<NormalizedError>;
-        const config =
-          normalized.config ??
-          (
-            normalized.raw as
-              | { config?: InternalAxiosRequestConfig }
-              | undefined
-          )?.config;
-        const label = config ? requestLabel(config) : "request";
-        const kind = toKind(normalized.kind);
-        const data: HttpLogData = {
-          ...requestContext(config),
-          apiStatus: toNumberOrNull(normalized.status),
-          apiCode: toNumberOrNull(normalized.code),
-          apiMsg: normalized.message ?? "",
-          durationMs: config ? elapsed(config) : null,
-          kind,
-        };
-        // 取消是预期行为，不打 warn 噪音
-        if (kind === "canceled") {
-          safeLog(() => console.debug(`✕ ${label} canceled`, data));
-        } else {
-          safeLog(() => console.warn(`✕ ${label}`, data));
-        }
+        // 全部读取与归一化都在 safeLog 内：Proxy / 抛错 getter 不得覆盖原始错误
+        safeLog(() => {
+          const normalized = error as Partial<NormalizedError> | null;
+          let config: InternalAxiosRequestConfig | undefined;
+          try {
+            config =
+              normalized?.config ??
+              (
+                normalized?.raw as
+                  | { config?: InternalAxiosRequestConfig }
+                  | undefined
+              )?.config;
+          } catch {
+            config = undefined;
+          }
+          const label = config ? requestLabel(config) : "request";
+          const kind = toKind(normalized?.kind);
+          let message = "";
+          try {
+            message = normalized?.message ?? "";
+          } catch {
+            message = "";
+          }
+          const data: HttpLogData = {
+            ...requestContext(config),
+            apiStatus: toNumberOrNull(normalized?.status),
+            apiCode: toNumberOrNull(normalized?.code),
+            apiMsg: sanitizeLogMessage(message),
+            durationMs: config ? elapsed(config) : null,
+            kind,
+          };
+          // 取消是预期行为，不打 warn 噪音
+          if (kind === "canceled") {
+            console.debug(`✕ ${label} canceled`, data);
+          } else {
+            console.warn(`✕ ${label}`, data);
+          }
+        });
         return Promise.reject(error);
       },
     },

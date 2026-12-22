@@ -16,7 +16,7 @@
 | `assertScope` | `val` 属于 `scope` 允许值数组（元素为有限数字或字符串；`coerce: true` 时有限 JSON 数字字符串归一化为数字后比较） | `val` / `scope` 元素类型不符或 `scope` 非数组 `TypeError`；非有限 `RangeError`；不在范围内 `RangeError`（`value must be in scope`） |
 | `assertRangeNumber(min, max)` | 两侧都是有限数字（或 `coerce: true` 时的严格 JSON 数字字符串）且 `min <= max` | 非数字 / 非法字符串 `TypeError`；非有限或 `min > max` `RangeError` |
 | `assertPrecision` | `0..100` 的整数（`coerce: true` 时接受严格 JSON 数字字符串） | 非数字 / 非法字符串 `TypeError`；越界 / 小数 / 非有限 `RangeError` |
-| `assertArray` | `Array.isArray(val)`；`allowEmpty: false` 时拒绝空数组 | 非数组 `TypeError`；空数组 `RangeError` |
+| `assertArray` | `Array.isArray(val)`；`allowEmpty: false` 时安全读取 `length` 并拒绝空数组（`1.1.0`：`length` 读取抛错 / 非非负安全整数统一抛 `TypeError`） | 非数组 `TypeError`；空数组 `RangeError` |
 | `assertRecord` | `isPlainObject(val)`；`allowEmpty: false` 时拒绝无自有可枚举字符串键 | 非普通对象 `TypeError`；空对象 `RangeError` |
 | `assertRecordArray` | 数组且每个元素都是普通对象；`allowEmpty: false` 时拒绝空数组 | 非数组 / 元素非法 `TypeError`；空数组 `RangeError` |
 
@@ -43,7 +43,7 @@ assertToScope("ok", ["ok"], { coerce: true }); // "ok" —— 非 JSON 字符串
 
 - 严格模式（默认 `coerce: false`）按原始类型与值匹配：`1` 只匹配数字 `1`，`"1"` 只匹配字符串 `"1"`；
 - `coerce: true` 时 `val` 与 `scope` 中符合严格 JSON 数字文法的有限字符串先归一化为数字再比较（`"18"` / `18`、`"3.14"` / `3.14`、`"1e3"` / `1000` 互通）；`"0x10"` / `"01"` 等非 JSON 字符串保持字符串比较；`"1e999"` 溢出抛 `RangeError`（`must be a finite number` / `scope elements must be finite numbers`）；
-- `val` 或 `scope` 元素类型不符（非数字 / 字符串）抛 `TypeError`；`scope` 非数组（含已撤销 Proxy / 数组代理读取 `length` 抛错）抛 `TypeError scope must be an array`；元素读取抛错按非法 scope 元素抛 `TypeError`；数值非有限抛 `RangeError`；
+- `val` 或 `scope` 元素类型不符（非数字 / 字符串）抛 `TypeError`；`scope` 非数组（含已撤销 Proxy / 数组代理读取 `length` 抛错或 `length` 非非负安全整数，`1.1.0`）抛 `TypeError scope must be an array`；元素读取抛错按非法 scope 元素抛 `TypeError`；数值非有限抛 `RangeError`；
 - `assertToScope` 严格模式返回原值（保持 `T` 类型），`coerce: true` 时返回归一化后的 `number | string`；`assertScope` 通过后把 `val` 收窄为 `number | string`。
 
 ### 断言并返回目标值：`assertTo*` 包装函数（`1.0.0` 新增）
@@ -116,7 +116,7 @@ function handle(input: unknown) {
 
 ### 形状异常边界
 
-- 已撤销 Proxy 作为 `assertArray` / `assertRecordArray` 的值时按非数组处理，抛 `TypeError`（`1.0.0`）；
+- 已撤销 Proxy 作为 `assertArray` / `assertRecordArray` 的值时按非数组处理，抛 `TypeError`（`1.0.0`）；自 `1.1.0` 起 `assertArray`（`allowEmpty: false`）/ `assertRecordArray` / `assertScope` 将 Proxy 数组 `length` 读取抛错、`Symbol`、负数、小数、`Infinity` 统一转文档化 `TypeError`（不再透出原生异常或绕过空数组校验）；`assertArray` 默认 `allowEmpty: true` 时不读取 `length`；
 - `assertRecord` 在 `allowEmpty: false` 且对象代理的 `ownKeys` / `getOwnPropertyDescriptor` 抛错时，抛 `TypeError`（`1.0.0`）；
 - `assertRecordArray` 的数组代理读取 `length` 抛错时按非数组抛 `TypeError`，读取元素抛错时按元素非法抛 `TypeError` 并保留 `from[index]` / `message`（`1.0.0`）。
 
@@ -143,7 +143,7 @@ function handle(input: unknown) {
 | --- | --- | --- |
 | `isNumeric` | 有限 `number`，或 `trim` 后可完整转为有限数字的十进制字符串（可带符号、小数、科学计数法） | `0x` / `0b` / `0o`、`1e999`、布尔、数组、`null`、`BigInt` 均为 `false`；十六进制用 `isHex` / `parseInteger` |
 | `isHex` | 字符串，可选符号与 `0x` / `0X` 前缀，至少一位 `[0-9a-fA-F]`，首尾空白忽略 | 只校验字符集：`"bad"` / `"dead"` 也是 `true`；不认 `#RRGGBB`、小数、空串 |
-| `isPlainObject` | 原型为当前 realm 的 `Object.prototype`、`null`，或跨 realm 普通对象（`constructor` 源码匹配原生 `Object`） | 排除 `arguments`、class 实例、包装对象、内置对象、`Object.create({})`、已撤销 Proxy |
+| `isPlainObject` | 原型为当前 realm 的 `Object.prototype`、`null`，或跨 realm 普通对象（`constructor` 源码匹配原生 `Object`） | 排除 `arguments`、class 实例、包装对象、内置对象、`Object.create({})`、已撤销 Proxy；`1.1.0` 警示：依赖可写 `constructor` 源码是结构启发式，伪造 `constructor = Object` 可绕过，不是安全信任边界 |
 | `isEmail` | `local@domain.tld` 轻量规则：不支持 `+` 标签，不 trim，拒绝连续点与域名中的下划线；总长 ≤ 254、local ≤ 64、domain ≤ 253 | 不实现 RFC 5322（引号、注释、IP 字面量、多字节域名均不认） |
 | `isHttpUrl` | `new URL(value)` 解析后协议为 `http:` 或 `https:` | 相对路径、缺协议、`ftp:` / `javascript:` / `mailto:` / `file:` 均为 `false` |
 | `isChinaMobile` | `^1[3-9]\d{9}$`，仅字符串 | 不接受空格、连字符、`+86`、数字类型；不校验号段归属 |

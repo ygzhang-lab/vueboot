@@ -299,11 +299,12 @@ export class Mapper {
     allowed: readonly T[],
     defaultVal: T,
   ): Field<T> {
-    assertOneOfAllowed(allowed, defaultVal);
+    // 先快照安全副本：后续解析与 .default() 校验都不再触碰调用方数组（1.1.0）
+    const allowedSnapshot = assertOneOfAllowed(allowed, defaultVal);
     return createField(
-      oneOfCore(allowed),
+      oneOfCore(allowedSnapshot),
       defaultVal,
-      oneOfDefaultNormalizer(allowed),
+      oneOfDefaultNormalizer(allowedSnapshot),
     );
   }
 

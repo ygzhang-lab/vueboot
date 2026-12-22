@@ -515,11 +515,14 @@ class MapperInstance implements MapperQuery {
     defaultVal: T,
     options: MapperMapOption<T> = {},
   ): T {
-    assertOneOfAllowed(allowed, defaultVal);
+    // 快照白名单：解析期不再触碰调用方可能被代理 / 改写的数组（1.1.0）
+    const allowedSnapshot = assertOneOfAllowed(allowed, defaultVal);
     const opts = optionObject<MapperMapOption<T>>(options);
     return this.resolve<T>(
       (raw) =>
-        (allowed as readonly unknown[]).includes(raw) ? (raw as T) : INVALID,
+        (allowedSnapshot as readonly unknown[]).includes(raw)
+          ? (raw as T)
+          : INVALID,
       defaultVal,
       opts.map,
     );

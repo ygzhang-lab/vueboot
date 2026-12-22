@@ -63,8 +63,8 @@ stripHtml("<span>a &amp; b</span>"); // "a &amp; b" —— 不解码实体
 边界：
 
 - `cleanString` 默认 `trim` 首尾空白并删除 `\r` / `\n`；两个开关可分别关闭；非字符串返回 `""`；
-- `stripHtml` 依次移除 HTML 注释、`<script>` / `<style>` 块（大小写不敏感）与其余标签，最后 `trim`；纯正则实现，不依赖 `DOMParser`，**不解码 HTML 实体**；
-- `stripHtml` 适合展示前清理，不可作为安全过滤器：需要防 XSS 时仍应转义或在渲染层使用可信方案。
+- `stripHtml` 依次移除 HTML 注释、`<script>` / `<style>` 块（大小写不敏感）与其余标签，最后 `trim`；不依赖 `DOMParser`，**不解码 HTML 实体**。自 `1.1.0` 起改为单遍线性状态机扫描（`indexOf` 定位闭合符），不再使用链式惰性正则，未闭合标签 / 注释 / 脚本块保持原有保留语义并避免 O(n²) CPU DoS；
+- `stripHtml` 适合展示前清理，**不是 XSS 清洗器**：未闭合标签、实体编码内容可能保留；禁止把结果直接交给 `v-html` / `innerHTML` / 服务端模板，需要防 XSS 时使用 DOMPurify 等可信 sanitizer 或在渲染层按纯文本转义。
 
 ## 敏感信息脱敏 `maskSensitive`
 

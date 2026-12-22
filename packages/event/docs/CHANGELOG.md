@@ -1,5 +1,20 @@
 # @vueboot/event
 
+## 1.1.0
+
+> `1.1.0` 预防性兜底加固（仅加固与文档，不新增公开接口、不改函数签名、不收紧已接受入参）。核心派发、once、快照遍历与错误上报链语义保持不变。
+
+### Patch Changes
+
+- **残缺自定义 manager 辅助方法兜底（EVT-01）**：`isEventManagerLike` 仍只校验 `on` / `once` / `off` / `emit`（1.x 不收紧既有适配器接受范围）；`getActiveEventManager`、`useEventManager` 与 `EventPlugin` 的 `$event` 对缺失 `clear` / `listenerCount` / `hasListeners` 的自定义适配器补齐默认实现（空操作 / `0` / `false`）并输出一次开发期告警，调用 `eventBus.clear()` / `listenerCount()` / `hasListeners()` 不再抛原生 `TypeError`。
+- **卸载返回值校验（EVT-02）**：`useEvent` / `useEventOnce` 校验自定义 manager `on` / `once` 的返回值，非函数时回落幂等空卸载函数并输出开发期告警，避免 EffectScope 停止时执行非函数 cleanup 抛 `TypeError` 中断后续清理。
+- **`off` 遍历属性读取保护（EVT-03）**：读取 `once` 包装原始 handler 标记包 `try/catch`，Proxy 函数抛错按不匹配处理，不中断其他监听卸载。
+- **选项仅读取自有属性（EVT-04）**：`EventManager` 构造选项与 `EventPlugin` 选项改用 `hasOwnOption` 读取，原型污染继承的 `onError` / `logger` / `manager` / `isolate` 不再生效。
+- **SSR / 多 App 隔离提示（EVT-05）**：非浏览器环境判断改为 `EventPlugin.install` 时按需读取 `typeof window`（读取抛错按非浏览器处理）；`isolate: true` 但未传独立 `manager` 时输出开发期告警，文档强化「仅 `isolate: true` 不构成隔离，必须每请求传入独立 `createEventManager()`」。
+- **插件安装异常保护（EVT-06）**：`EventPlugin.install` 先完成 `app.provide` 与 `globalProperties.$event` 写入再切换活跃指针；`provide` 抛错时告警并跳过安装（不切换活跃指针），`$event` 赋值抛错（如冻结 `globalProperties`）只告警不抛出。
+- **事件名日志转义（EVT-07）**：默认错误日志与自定义 logger 文案中的事件名转义双引号、反斜杠、换行 / 制表 / 其他 C0 控制字符（含 ESC）与 `%`（`%%`），普通事件名（如 `demo`）文案保持不变，防止日志注入与 `console` 格式化串替换。
+- **文档警示（EVT-08 / EVT-09 / EVT-07）**：`README.md`、`docs/API.md`、`docs/isolation.md`、`docs/lifecycle.md`、`docs/events.md`、`docs/design.md` 与 `AGENTS.md` 同步上述改动，并补充多副本 `EVENT_MANAGER_KEY` 去重提示（`Symbol.for` 方案留待 2.0）与「隔离是多 App / SSR 正确性机制、不是安全边界」声明。
+
 ## 1.0.0
 
 > 本包随 Changesets `fixed` 组与其他四包同步升至 `1.0.0`。

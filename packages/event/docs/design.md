@@ -61,7 +61,9 @@ logger 实现、`console.error`）都做了异常保护：任何一环抛错都�
 - 未传 `manager`（或 `manager` 非法回退）时 `isolate: true` 仍复用活跃实例（可能懒初始化 / 重建），
   此时唯一可见效果是抑制 SSR 提示；
 - 组件内 `useEvent` 优先走 `inject(EVENT_MANAGER_KEY)`，因此隔离场景用 `useEvent` 即可；
-- 门面在隔离场景下不可用，文档明确禁止 SSR 使用门面。
+- 门面在隔离场景下不可用，文档明确禁止 SSR 使用门面；
+- `isolate: true` 未传独立 manager 时并不隔离（开发期告警），完整隔离必须同时传 `manager: createEventManager()`；
+- 隔离仅用于多 App / SSR 正确性，同源 JS 内不构成权限或信任边界（`EVENT_MANAGER_KEY` / `setActiveEventManager` 公开导出，`emit` 无来源认证）。
 
 ### 性能与内存
 
@@ -75,21 +77,22 @@ logger 实现、`console.error`）都做了异常保护：任何一环抛错都�
 1. **ESM only**：不产出 CJS，不引入 Node 内置模块。
 2. **包边界**：不 import 其他 `@vueboot/*` 包，不引入应用层代码 / 日志实现 / store。
 3. **事件核心零依赖**：`event-manager.ts` 不得 import `vue`，不得访问 DOM / `window`。
-4. **DOM / SSR 安全**：除模块加载时以 `typeof window !== 'undefined'` 计算一次 `isBrowser`
-   （仅用于判断是否输出 SSR 提示）外，运行时不访问 DOM / `window`，不读写任何 window 属性。
+4. **DOM / SSR 安全**：仅在 `EventPlugin.install` 时按需以 `typeof window !== 'undefined'` 判断
+   是否输出 SSR 提示（`1.1.0` 起不再在模块加载时缓存），其余运行时不访问 DOM / `window`，不读写任何 window 属性。
    不出现 `typeof process !== "undefined" && process.env.NODE_ENV === "production"` 这类写法，
    生产判断统一走 `isProductionEnv()`。
-5. **原型安全**：事件名用 `Map` 存储，不用普通对象属性，`__proto__` / `constructor` 等名称正常工作。
-6. **浏览器基线**：只用 `Map` / `Set` / `Symbol` / `Array.from` 与 ES2020 语法，构建目标 ES2020。
-7. **入参兜底**：公开入口对非法 handler / manager / options / app 做静默兜底或回退并输出 dev 警告，
+5. **原型安全**：事件名用 `Map` 存储，不用普通对象属性，`__proto__` / `constructor` 等名称正常工作；构造选项与插件选项只读取自有属性，不受 `Object.prototype` 污染影响。
+6. **日志安全**：错误文案中的事件名做转义（控制字符 / 引号 / 反斜杠 / `%`），普通事件名文案保持不变。
+7. **浏览器基线**：只用 `Map` / `Set` / `Symbol` / `Array.from` 与 ES2020 语法，构建目标 ES2020。
+8. **入参兜底**：公开入口对非法 handler / manager / options / app 做静默兜底或回退并输出 dev 警告，
    不抛原生 `TypeError`；形状守卫与 options / 属性读取对 Proxy / 抛错 getter 异常安全；
    `EventPlugin` 调用 `setLogger` 前先检查方法形状，缺失或读取抛错时忽略 `logger` 选项，
    `setLogger` 自身抛错也不中断安装。
-8. **开发期警告**：统一走 `warnDev`——仅非生产构建输出、同一条完整文案只输出一次（模块级去重表）、
+9. **开发期警告**：统一走 `warnDev`——仅非生产构建输出、同一条完整文案只输出一次（模块级去重表）、
    不改变运行时行为；对非字符串消息、`console` / `console.warn` 缺失或抛错、`process.env` 读取抛错容错。
-9. **双层入口共享实现**：主入口与 `./core` 子路径在构建时开启 `splitting`，共用同一份 `EventManager`，
+10. **双层入口共享实现**：主入口与 `./core` 子路径在构建时开启 `splitting`，共用同一份 `EventManager`，
    跨入口 `instanceof` 结果一致。
-10. **文档分层**：用户用法看 `README.md`，接口与边界看 `docs/API.md`，协作者不变量看 `AGENTS.md`，
+11. **文档分层**：用户用法看 `README.md`，接口与边界看 `docs/API.md`，协作者不变量看 `AGENTS.md`，
     专题细节看 `docs/*.md`。
 
 ## 依赖

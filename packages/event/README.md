@@ -46,7 +46,7 @@
 - **非 Vue 入口**：`@vueboot/event/core` 只含 `EventManager` / `createEventManager` 与类型，产物不引入 `vue`。
 - **入参兜底**：非法 handler / manager / options / app 静默兜底或回退并输出 dev 警告，不抛原生 `TypeError`。
 - **开发期提示**：无 EffectScope、组件内未 provide、mount 后安装插件、非浏览器环境未隔离、非法入参等只在非生产构建提示，且同文案只输出一次。
-- **ESM only、可 Tree-shaking、不操作 DOM**：核心只依赖 `Map` / `Set` / `Symbol` / `Array.from`；Vue 集成仅在模块加载时用 `typeof window` 做环境判断，不访问 DOM API；构建目标 ES2020，现代浏览器与微信内置浏览器行为一致。
+- **ESM only、可 Tree-shaking、不操作 DOM**：核心只依赖 `Map` / `Set` / `Symbol` / `Array.from`；Vue 集成仅在 `EventPlugin.install` 时按需用 `typeof window` 做环境判断，不访问 DOM API；构建目标 ES2020，现代浏览器与微信内置浏览器行为一致。
 
 ### 1.3 应用场景
 
@@ -285,7 +285,10 @@ export function createRequestApp(App: Component) {
 - `isolate: true` 只 `provide`、不修改活跃指针，因此组件内 `useEvent` / `useEventManager()` 拿到隔离实例，而 `eventBus` 门面仍指向原 manager；隔离场景下不要使用门面。
 - `isolate` 只认严格 `true`，字符串 `"false"` 等非布尔真值不生效。
 - 活跃 manager 是模块级变量，不隔离时多 App 会互相覆盖，SSR 并发请求也会串数据。
+- **仅 `isolate: true` 不构成隔离**：必须同时传入独立的 `manager: createEventManager()`；只传 `isolate: true` 时仍共享活跃实例（自 `1.1.0` 起开发期会告警）。
 - 非浏览器环境（SSR / Node）未开启 `isolate` 时，开发环境会提示 SSR / 多 app 应传入独立 manager 并设置 `isolate: true`。
+- 依赖树中务必只保留一份 `@vueboot/event`：`EVENT_MANAGER_KEY` 是模块级 `Symbol`，多副本会各自持有不同 key 与活跃实例，`inject` 失败后静默回退可能导致监听挂错管理器（可用 `pnpm why @vueboot/event` 检查）。
+- 隔离是多 App / SSR 的**正确性机制，不是安全边界**：同源 JS 可 `inject` / `provide` 获取或替换 manager，`emit` 不带来源认证；需要可信事件来源请在业务层增加校验。
 - 需要在组件外访问某个隔离实例时，直接从创建处持有 manager 引用，或用 `eventBus` 以外的方式传递；不要在隔离请求间共享模块级 manager。
 
 完整隔离策略与测试重置方法见 [docs/isolation.md](./docs/isolation.md)。
@@ -314,6 +317,7 @@ manager.emit("tick");
 **安全实践**
 
 - 事件名存储在 `Map` 中，`__proto__` / `constructor` 等原型属性名不会造成污染；不要把敏感信息只放在事件名或默认日志文案里。
+- 错误日志中的事件名自 `1.1.0` 起会转义控制字符 / 引号 / 反斜杠 / `%`，普通事件名文案不变；构造选项与插件选项只读取自有属性，避免受原型污染影响。
 - 组件内监听依赖 EffectScope 自动清理：只在 setup 同步阶段或 `effectScope()` 内调用 `useEvent` / `useEventOnce`。
 - 插件必须在 `app.mount()` 之前安装；SSR 下不要使用模块级活跃门面。
 - 示例中的 `localStorage` / `window` 访问需按项目做 SSR 守卫；本包只做 SSR 安全的 `typeof window` 环境判断，不提供浏览器存储封装。
@@ -415,7 +419,7 @@ ESM only、`sideEffects: false`，按名导入即可移除未使用的导出；�
 - **once 自移除**：先移除自身再执行，handler 抛错也不残留。
 - **错误隔离**：单个 handler 抛错不中断派发，按 `onError` → `logger.error` → `console.error` 上报；上报链自身抛错不冒泡。
 - **自动清理靠 EffectScope**：setup 同步阶段注册才随组件卸载清理，KeepAlive / bfcache 不触发。
-- **不操作 DOM**：核心只用 `Map` / `Set` / `Symbol` / `Array.from`，Vue 集成仅在模块加载时以 `typeof window` 做环境判断；构建目标 ES2020，浏览器与微信内置浏览器行为一致。
+- **不操作 DOM**：核心只用 `Map` / `Set` / `Symbol` / `Array.from`，Vue 集成仅在 `EventPlugin.install` 时按需以 `typeof window` 做环境判断；构建目标 ES2020，浏览器与微信内置浏览器行为一致。
 - **入参兜底**：非法 handler / manager / options / app 不抛原生 `TypeError`；`isolate` 只认严格 `true`。
 - **开发期警告**：仅在非生产构建输出，同一条文案只打印一次，不改变运行时行为。
 

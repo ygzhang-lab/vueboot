@@ -1,4 +1,10 @@
-import { computed, getCurrentInstance, ref, watch } from "vue";
+import {
+  computed,
+  getCurrentInstance,
+  getCurrentScope,
+  ref,
+  watch,
+} from "vue";
 import type { WritableComputedRef } from "vue";
 import { useEventListener } from "./useEventListener";
 import { usePreferredDark } from "./useMediaQuery";
@@ -67,6 +73,22 @@ function removeTransitionStyle(style: HTMLStyleElement | undefined): void {
   }
 }
 
+/** 无活跃 scope 时多次调用会累积监听 / watcher：dev 下在第二次起提示一次 */
+let scopeLessColorModeCalls = 0;
+let warnedScopeLessColorMode = false;
+
+function warnRepeatedUnscopedUseColorMode(): void {
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV !== true) return;
+  if (getCurrentScope()) return;
+  scopeLessColorModeCalls += 1;
+  if (scopeLessColorModeCalls < 2 || warnedScopeLessColorMode) return;
+  warnedScopeLessColorMode = true;
+  console.warn(
+    "[@vueboot/composables] useColorMode() was called multiple times without an active effectScope: matchMedia / storage listeners and watchers will accumulate and never be cleaned up. Create it once at module or app level.",
+  );
+}
+
 /** 组件内创建会随卸载失效，dev 下只提示一次 */
 let warnedComponentScope = false;
 
@@ -127,6 +149,7 @@ export function useColorMode(
   options: UseColorModeOptions | null = {},
 ): WritableComputedRef<ColorMode> {
   if (getCurrentInstance()) warnComponentScope();
+  warnRepeatedUnscopedUseColorMode();
 
   // JS 调用方可能传 null / 非对象：按空配置处理（与不传 options 等价），
   // 不让解构直接抛 TypeError。逐字段读取：单个字段 getter 抛错只丢弃该字段；

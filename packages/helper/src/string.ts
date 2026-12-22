@@ -124,14 +124,81 @@ export function cleanString(
  * 依次移除注释、`<script>` / `<style>` 块和其余标签，最后 `trim`。
  * 实现为纯正则（不依赖 `DOMParser`），HTML 实体（如 `&amp;`）不会被解码。
  */
+/** ASCII 小写化：长度不变，供大小写不敏感的块查询使用 */
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) + 32),
+  );
+}
+
+/** 线性移除成对注释；未闭合的注释按原样保留（与既有权语义一致） */
+function removeHtmlComments(input: string): string {
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < input.length) {
+    const start = input.indexOf("<!--", cursor);
+    if (start === -1) break;
+    const end = input.indexOf("-->", start + 4);
+    // 找不到闭合符时后续任何 <!-- 也不会闭合，直接保留余下内容
+    if (end === -1) break;
+    chunks.push(input.slice(cursor, start));
+    cursor = end + 3;
+  }
+  chunks.push(input.slice(cursor));
+  return chunks.join("");
+}
+
+/** 线性移除 script / style 块（大小写不敏感）；未闭合块不匹配 */
+function removeHtmlBlock(input: string, tag: "script" | "style"): string {
+  const lower = asciiLower(input);
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf(open, cursor);
+    if (start === -1) break;
+    const end = lower.indexOf(close, start + open.length);
+    // 找不到闭合符时后续同名开标签同样无法闭合，直接保留余下内容
+    if (end === -1) break;
+    chunks.push(input.slice(cursor, start));
+    cursor = end + close.length;
+  }
+  chunks.push(input.slice(cursor));
+  return chunks.join("");
+}
+
+/** 线性移除 `<...>` 标签；`<>` 不算标签（与 `/ <[^>]+>/g` 语义一致） */
+function removeHtmlTags(input: string): string {
+  const chunks: string[] = [];
+  let cursor = 0;
+  let search = 0;
+  while (search < input.length) {
+    const start = input.indexOf("<", search);
+    if (start === -1) break;
+    const end = input.indexOf(">", start + 1);
+    if (end === -1) break;
+    if (end === start + 1) {
+      // `<` 与 `>` 相邻：不是标签，继续寻找下一个 `<`
+      search = start + 1;
+      continue;
+    }
+    chunks.push(input.slice(cursor, start));
+    cursor = end + 1;
+    search = cursor;
+  }
+  chunks.push(input.slice(cursor));
+  return chunks.join("");
+}
+
 export function stripHtml(value: string): string {
   if (typeof value !== "string") return "";
-  return value
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<[^>]+>/g, "")
-    .trim();
+  // 单遍线性扫描替代链式惰性正则，避免未闭合标签 / 注释 / 脚本块触发 O(n²)（1.1.0）
+  let result = removeHtmlComments(value);
+  result = removeHtmlBlock(result, "script");
+  result = removeHtmlBlock(result, "style");
+  result = removeHtmlTags(result);
+  return result.trim();
 }
 
 const MASK_PHONE_RE = /^1[3-9]\d{9}$/;

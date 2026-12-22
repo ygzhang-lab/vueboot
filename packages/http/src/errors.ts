@@ -18,10 +18,17 @@ export function createErrorNormalizer(): ResponseRejected {
  * config 里可能带 Authorization，只供代码读取，不参与 JSON / console 序列化。
  */
 function hideConfig(error: NormalizedError): NormalizedError {
-  if (!error.config) return error;
+  let config: NormalizedError["config"];
+  try {
+    config = error.config;
+  } catch {
+    // config 读取抛错（Proxy / 抛错 getter）：跳过隐藏，保留原始错误
+    return error;
+  }
+  if (!config) return error;
   try {
     Object.defineProperty(error, "config", {
-      value: error.config,
+      value: config,
       enumerable: false,
       configurable: true,
       writable: true,
@@ -131,23 +138,42 @@ function readConfig(error: unknown): InternalAxiosRequestConfig | undefined {
 async function normalize(error: unknown): Promise<NormalizedError> {
   if (isNormalized(error)) return error;
 
-  if (
-    error instanceof Error &&
-    "__business__" in error &&
-    (error as { __business__?: boolean }).__business__
-  ) {
-    const business = error as Error & {
-      code?: NormalizedError["code"];
-      raw?: unknown;
-      config?: InternalAxiosRequestConfig;
-    };
-    return {
-      kind: "business",
-      code: business.code,
-      message: business.message?.trim() ? business.message : "Business request failed",
-      config: business.config,
-      raw: business.raw ?? business,
-    };
+  // `__business__` 判定与业务错误字段读取都包 try/catch：
+  // Proxy / 抛错 getter 不得穿透归一化通道覆盖 NormalizedError
+  let isBusiness = false;
+  if (error instanceof Error) {
+    try {
+      isBusiness =
+        "__business__" in error &&
+        Boolean((error as { __business__?: boolean }).__business__);
+    } catch {
+      isBusiness = false;
+    }
+  }
+  if (isBusiness) {
+    try {
+      const business = error as Error & {
+        code?: NormalizedError["code"];
+        raw?: unknown;
+        config?: InternalAxiosRequestConfig;
+      };
+      return {
+        kind: "business",
+        code: business.code,
+        message: business.message?.trim()
+          ? business.message
+          : "Business request failed",
+        config: business.config,
+        raw: business.raw ?? business,
+      };
+    } catch {
+      return {
+        kind: "unknown",
+        message: "Unknown error",
+        config: readConfig(error),
+        raw: error,
+      };
+    }
   }
 
   let axiosError: AxiosError | undefined;
@@ -289,15 +315,18 @@ function pickServerMessage(data: unknown): string | undefined {
  * ```
  */
 export function toErrorText(error: unknown): string {
-  const normalized = error as Partial<NormalizedError> | null;
-  if (
-    normalized &&
-    typeof normalized === "object" &&
-    typeof normalized.message === "string" &&
-    normalized.message.trim()
-  ) {
-    return normalized.message;
+  try {
+    const normalized = error as Partial<NormalizedError> | null;
+    if (normalized && typeof normalized === "object") {
+      const message = normalized.message;
+      if (typeof message === "string" && message.trim()) return message;
+    }
+    if (error instanceof Error) {
+      const message = error.message;
+      if (typeof message === "string" && message.trim()) return message;
+    }
+  } catch {
+    // Proxy / 抛错 getter：回落到默认文案
   }
-  if (error instanceof Error && error.message.trim()) return error.message;
   return "Request failed, please try again later";
 }

@@ -16,7 +16,11 @@
  *   刷新实例响应：beforeUnwrap → unwrap → error-normalizer → logger → afterSettled
  */
 import axios from "axios";
-import type { AxiosAdapter, AxiosInstance } from "axios";
+import type {
+  AxiosAdapter,
+  AxiosInstance,
+  AxiosRequestConfig,
+} from "axios";
 import type {
   AuthFailure,
   HttpLogger,
@@ -44,8 +48,13 @@ import {
   type ResponseUnwrapOptions,
 } from "./plugins/unwrap";
 import { createLoggerInterceptors } from "./plugins/logger";
-import { isAbsoluteRequestUrl, referenceOriginOf } from "./request-origin";
+import {
+  createRequestOriginChecker,
+  isAbsoluteRequestUrl,
+  referenceOriginOf,
+} from "./request-origin";
 import { warnDev } from "./dev-warning";
+import { hasControlChars, isValidHeaderName } from "./header-safety";
 
 export interface HttpInterceptorsOptions {
   request?: {
@@ -413,6 +422,23 @@ function assertApiKeyOptions(value: unknown): void {
   ) {
     throw new TypeError("[createHttp] apiKey.authorizationScheme must be a string");
   }
+  if (
+    typeof options.headerName === "string" &&
+    options.headerName &&
+    !isValidHeaderName(options.headerName)
+  ) {
+    warnDev(
+      "apiKey.headerName is not a valid HTTP header name (RFC 7230 token); the API key header will not be injected.",
+    );
+  }
+  if (
+    typeof options.authorizationScheme === "string" &&
+    hasControlChars(options.authorizationScheme)
+  ) {
+    warnDev(
+      "apiKey.authorizationScheme contains control characters; the Authorization header will not be injected.",
+    );
+  }
 }
 
 function assertLogger(value: unknown): void {
@@ -439,28 +465,93 @@ function childLogger(
   return logger.child ? logger.child(scope) : logger;
 }
 
+/** 已挂载拦截器的自定义实例：重复 createHttp 共用同一实例时给出开发期告警 */
+const mountedInstances = new WeakSet<object>();
+
+/** 跨源 HTTP 重定向默认必须剥离的认证类头（Node / SSR 下由 beforeRedirect 兜底） */
+const DEFAULT_SENSITIVE_REDIRECT_HEADERS = [
+  "authorization",
+  "cookie",
+  "proxy-authorization",
+  "x-api-key",
+] as const;
+
+function originOfUrlText(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  try {
+    const parsed = new URL(value);
+    return parsed.origin !== "null" ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface RedirectGuard {
+  sensitiveHeaders: string[];
+  beforeRedirect: NonNullable<AxiosRequestConfig["beforeRedirect"]>;
+}
+
 /**
- * 装配状态化 HTTP 客户端。
- *
- * 一次创建会话核心、主实例、刷新实例，并按固定顺序注册插件与业务拦截器。
- *
- * @param options 客户端配置；必须是对象，非法字段在装配期抛带路径的 `TypeError`
- * @returns `{ http, refreshHttp, session, dispose }`
- * @throws {TypeError} options / headers 值 / 插槽 / unwrap / storage 等配置非法
- * @throws {Error} 未提供 `instance` 且缺少 `baseURL`，或认证插件组合冲突
- *
- * @example
- * ```ts
- * const client = createHttp({
- *   baseURL: "/api",
- *   refresh: async ({ http, refreshToken }) => {
- *     const { data } = await http.post("/auth/refresh", { refreshToken });
- *     return data;
- *   },
- * });
- * await client.session.restore();
- * ```
+ * 构造 Node/SSR 重定向防护：
+ * - `sensitiveHeaders` 告知 axios（>= 1.18）跨源重定向剥离自定义认证头（如 X-Api-Key）
+ * - `beforeRedirect` 在旧版 axios 下兜底，目标 origin 与当前请求不同（或无法判定）时
+ *   清理 Authorization / Cookie / API Key 头及静态配置头，避免凭据随 3xx 跨域转发
  */
+function createRedirectGuard(extraHeaderNames: Array<string | undefined>): RedirectGuard {
+  const sensitive = new Set<string>(
+    DEFAULT_SENSITIVE_REDIRECT_HEADERS.map((name) => name.toLowerCase()),
+  );
+  for (const name of extraHeaderNames) {
+    if (typeof name === "string" && name) sensitive.add(name.toLowerCase());
+  }
+  const strip = (headers: unknown): void => {
+    if (!headers || typeof headers !== "object") return;
+    const target = headers as Record<string, unknown>;
+    for (const key of Object.keys(target)) {
+      if (sensitive.has(key.toLowerCase())) delete target[key];
+    }
+  };
+  const beforeRedirect: NonNullable<AxiosRequestConfig["beforeRedirect"]> = (
+    options,
+    _responseDetails,
+    requestDetails,
+  ) => {
+    const targetOrigin =
+      originOfUrlText(
+        typeof options.href === "string" ? options.href : undefined,
+      ) ??
+      originOfUrlText(
+        typeof options.protocol === "string" &&
+          typeof options.host === "string"
+          ? `${options.protocol}//${options.host}`
+          : undefined,
+      );
+    const currentOrigin = originOfUrlText(requestDetails?.url);
+    if (!targetOrigin || !currentOrigin || targetOrigin !== currentOrigin) {
+      strip(options.headers);
+    }
+  };
+  return { sensitiveHeaders: [...sensitive], beforeRedirect };
+}
+
+/** 给自定义 axios 实例补齐重定向防护（不覆盖调用方已显式配置的值） */
+function applyRedirectGuard(instance: AxiosInstance, guard: RedirectGuard): void {
+  const defaults = instance.defaults as AxiosRequestConfig & {
+    sensitiveHeaders?: unknown;
+    beforeRedirect?: unknown;
+  };
+  if (defaults.sensitiveHeaders === undefined) {
+    defaults.sensitiveHeaders = guard.sensitiveHeaders;
+  }
+  const existing = defaults.beforeRedirect;
+  defaults.beforeRedirect = (options, responseDetails, requestDetails) => {
+    guard.beforeRedirect(options, responseDetails, requestDetails);
+    if (typeof existing === "function") {
+      existing(options, responseDetails, requestDetails);
+    }
+  };
+}
+
 const CREATE_HTTP_OPTION_KEYS = [
   "baseURL",
   "timeout",
@@ -510,6 +601,40 @@ function readCreateHttpOptions(input: unknown): CreateHttpOptions {
   }
 }
 
+/** 记录自定义实例首次挂载；同一实例被多个 createHttp 复用时告警并返回 true */
+function mountCustomInstance(instance: AxiosInstance): boolean {
+  if (mountedInstances.has(instance)) {
+    warnDev(
+      "The provided AxiosInstance is already mounted by another createHttp client: interceptors will be installed again. Use a separate axios instance per client.",
+    );
+    return true;
+  }
+  mountedInstances.add(instance);
+  return false;
+}
+
+/**
+ * 装配状态化 HTTP 客户端。
+ *
+ * 一次创建会话核心、主实例、刷新实例，并按固定顺序注册插件与业务拦截器。
+ *
+ * @param options 客户端配置；必须是对象，非法字段在装配期抛带路径的 `TypeError`
+ * @returns `{ http, refreshHttp, session, dispose }`
+ * @throws {TypeError} options / headers 值 / 插槽 / unwrap / storage 等配置非法
+ * @throws {Error} 未提供 `instance` 且缺少 `baseURL`，或认证插件组合冲突
+ *
+ * @example
+ * ```ts
+ * const client = createHttp({
+ *   baseURL: "/api",
+ *   refresh: async ({ http, refreshToken }) => {
+ *     const { data } = await http.post("/auth/refresh", { refreshToken });
+ *     return data;
+ *   },
+ * });
+ * await client.session.restore();
+ * ```
+ */
 export function createHttp(
   optionsInput: CreateHttpOptions,
 ): HttpClient {
@@ -575,6 +700,17 @@ export function createHttp(
       if (typeof value !== "string") {
         throw new TypeError(
           `[createHttp] headers["${name}"] must be a string`,
+        );
+      }
+      // 1.x 不收紧已接受入参：非法头名 / 含控制字符的值仅开发期告警，不抛错
+      if (!isValidHeaderName(name)) {
+        warnDev(
+          "headers contains an invalid HTTP header name (RFC 7230 token); the transport may reject or drop it.",
+        );
+      }
+      if (hasControlChars(value)) {
+        warnDev(
+          "headers contains a value with control characters; the transport may sanitize or reject it.",
         );
       }
     }
@@ -701,6 +837,29 @@ export function createHttp(
     ? createSessionStorage({ ...storageOptions, strategy })
     : null;
 
+  // 认证头 origin 判定基准在装配期固定为实例 baseURL，不随请求级 config.baseURL 漂移
+  const isSameOrigin = createRequestOriginChecker(baseURL);
+  const redirectGuard = createRedirectGuard([
+    options.apiKey?.headerName,
+    ...(options.headers ? Object.keys(options.headers) : []),
+  ]);
+
+  // 同一实例同时作为主实例与刷新实例：刷新链与主链拦截器会叠加，401 自动刷新失效
+  if (
+    options.instance &&
+    options.refreshInstance &&
+    options.instance === options.refreshInstance
+  ) {
+    warnDev(
+      "instance and refreshInstance are the same AxiosInstance: refresh requests will pass through the main auth chain, interceptors are registered twice and 401 auto-refresh will not work as intended. Pass a separate axios instance for refreshInstance.",
+    );
+  }
+  const refreshInstanceReused =
+    options.refreshInstance !== undefined &&
+    mountCustomInstance(options.refreshInstance);
+  const mainInstanceReused =
+    options.instance !== undefined && mountCustomInstance(options.instance);
+
   // ── 刷新实例：不挂认证插件，避免 401 递归 ──
   const refreshHttp =
     options.refreshInstance ??
@@ -708,8 +867,12 @@ export function createHttp(
       baseURL,
       timeout,
       withCredentials,
+      ...redirectGuard,
       ...(adapter ? { adapter } : {}),
     });
+  if (options.refreshInstance && !refreshInstanceReused) {
+    applyRedirectGuard(options.refreshInstance, redirectGuard);
+  }
   const refreshRequestIds: number[] = [];
   const refreshResponseIds: number[] = [];
 
@@ -822,9 +985,13 @@ export function createHttp(
       baseURL,
       timeout,
       withCredentials,
+      ...redirectGuard,
       ...(options.headers ? { headers: options.headers } : {}),
       ...(adapter ? { adapter } : {}),
     });
+  if (options.instance && !mainInstanceReused) {
+    applyRedirectGuard(options.instance, redirectGuard);
+  }
   // 自定义实例：显式传入的 adapter / 静态 headers 写入 defaults；
   // 请求级同名头会在 axios merge 时覆盖它们。
   if (options.instance) {
@@ -873,6 +1040,7 @@ export function createHttp(
         onFulfilled: createApiKeyInterceptor(
           options.apiKey,
           options.allowCrossOriginAuth,
+          isSameOrigin,
         ),
       },
     });
@@ -886,6 +1054,7 @@ export function createHttp(
           session,
           options.refreshBeforeExpirationMs,
           options.allowCrossOriginAuth,
+          isSameOrigin,
         ),
       },
     });
@@ -914,11 +1083,16 @@ export function createHttp(
     responseSteps.push({
       name: "jwt",
       spec: {
-        onRejected: createJwtResponseInterceptor(http, session, {
-          refreshWhen: options.refreshWhen,
-          allowCrossOriginAuth: options.allowCrossOriginAuth,
-          retryOnUnauthorized: options.retryOnUnauthorized,
-        }),
+        onRejected: createJwtResponseInterceptor(
+          http,
+          session,
+          {
+            refreshWhen: options.refreshWhen,
+            allowCrossOriginAuth: options.allowCrossOriginAuth,
+            retryOnUnauthorized: options.retryOnUnauthorized,
+          },
+          isSameOrigin,
+        ),
       },
     });
   }

@@ -1,9 +1,14 @@
 import type { App } from 'vue'
-import { EventManager, isEventManagerLike } from './event-manager'
+import {
+  EventManager,
+  hasOwnOption,
+  isEventManagerLike,
+} from './event-manager'
 import type { EventLogger } from './event-manager'
 import {
   EVENT_MANAGER_KEY,
   getActiveEventManager,
+  normalizeEventManager,
   setActiveEventManager,
   warnDev,
 } from './event-bus'
@@ -40,8 +45,14 @@ function isAppLike(app: unknown): app is App {
   }
 }
 
-/** 模块加载时判断一次即可：SSR / Node 下没有 window */
-const isBrowser = typeof window !== 'undefined'
+/** 按需判断当前是否存在浏览器 window（SSR / Node 下为 false） */
+function isBrowserEnvironment(): boolean {
+  try {
+    return typeof window !== 'undefined'
+  } catch {
+    return false
+  }
+}
 
 export interface EventPluginOptions {
   /**
@@ -106,9 +117,10 @@ export const EventPlugin = {
     let isolateOption: unknown
     try {
       const opts = (options ?? {}) as EventPluginOptions
-      managerOption = opts.manager
-      loggerOption = opts.logger
-      isolateOption = opts.isolate
+      // 仅接受自有属性，原型污染继承的 manager / logger / isolate 不得生效
+      managerOption = hasOwnOption(opts, 'manager') ? opts.manager : undefined
+      loggerOption = hasOwnOption(opts, 'logger') ? opts.logger : undefined
+      isolateOption = hasOwnOption(opts, 'isolate') ? opts.isolate : undefined
     } catch {
       managerOption = undefined
       loggerOption = undefined
@@ -116,10 +128,12 @@ export const EventPlugin = {
     }
 
     let manager: EventManager<any>
+    let hasDedicatedManager = false
     if (managerOption === undefined || managerOption === null) {
       manager = getActiveEventManager()
     } else if (isEventManagerLike(managerOption)) {
       manager = managerOption
+      hasDedicatedManager = true
     } else {
       // 非法 manager 若继续使用，会在 setLogger / provide 之后的调用点抛 TypeError
       warnDev(
@@ -154,9 +168,14 @@ export const EventPlugin = {
     // 只把明确的 true 视为隔离，避免 "false" 之类非布尔真值造成误导
     const isolate = isolateOption === true
 
-    if (!isBrowser && !isolate) {
+    if (!isBrowserEnvironment() && !isolate) {
       warnDev(
         'Non-browser environment detected: for SSR / multi-app, pass a dedicated manager and set isolate: true to avoid sharing the active instance across requests.',
+      )
+    }
+    if (isolate && !hasDedicatedManager) {
+      warnDev(
+        'isolate: true was set without a dedicated manager: the shared active instance is still provided, so SSR / multi-app requests are not isolated. Pass manager: createEventManager() per app.',
       )
     }
 
@@ -166,11 +185,28 @@ export const EventPlugin = {
       )
     }
 
+    // 先完成 app 侧写入再切换活跃指针：provide / 赋值失败时不得留下已切换的全局指针。
+    // 非常规 app 适配器或冻结的 globalProperties 只能告警，不能把异常抛给 app.use。
+    try {
+      app.provide(EVENT_MANAGER_KEY, manager)
+    } catch {
+      warnDev(
+        'EventPlugin install failed: app.provide threw an error; installation skipped and the active manager was not changed.',
+      )
+      return
+    }
+    try {
+      // $event 与 useEventManager 暴露补齐辅助方法后的 manager，残缺自定义适配器
+      // 调用 clear / listenerCount / hasListeners 不再抛原生 TypeError
+      app.config.globalProperties.$event = normalizeEventManager(manager)
+    } catch {
+      warnDev(
+        'EventPlugin install failed to attach $event to app.config.globalProperties; component $event will be unavailable.',
+      )
+    }
+
     // 默认让门面与组件注入共用同一个实例；SSR / 多 app 通过 isolate 关闭
     if (!isolate) setActiveEventManager(manager)
-
-    app.provide(EVENT_MANAGER_KEY, manager)
-    app.config.globalProperties.$event = manager
   },
 }
 

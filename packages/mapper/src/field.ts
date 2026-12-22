@@ -16,7 +16,6 @@ import {
 } from "./types";
 import {
   INVALID,
-  isArrayValue,
   normalizeKeys,
   optionObject,
   resolveStringList,
@@ -34,6 +33,10 @@ export interface ParseContext {
   path: string;
   /** 错误收集器 */
   issues: MapperIssue[];
+  /** 内部：当前 schema 递归深度（循环 schema / 过深嵌套防护，1.1.0） */
+  depth?: number;
+  /** 内部：当前解析链路正在使用的字段表集合（循环 schema 检测，1.1.0） */
+  activeFields?: Set<object>;
 }
 
 /** 字段类型核心：负责把原始值转成目标类型，或返回 `INVALID` */
@@ -264,9 +267,7 @@ export function boolCore(options: MapperBoolOptions): FieldCore<boolean> {
 export function oneOfCore<T extends string | number>(
   allowed: readonly T[],
 ): FieldCore<T> {
-  if (!isArrayValue(allowed)) {
-    throw new TypeError("[mapper] oneOf() allowed must be an array");
-  }
+  // 调用方（Mapper.oneOf / MapperQuery.oneOf）已通过 assertOneOfAllowed 校验并传入安全快照
   return {
     parse(raw) {
       return (allowed as readonly unknown[]).includes(raw)

@@ -1253,7 +1253,9 @@ const { data: orders, loading, error, run: loadOrders } = useRequest(
 
 **token 安全**：本包默认已经做了这些：
 
-- 跨域绝对 URL 不注入 JWT / API Key，避免凭据被带到第三方域名；确需放行必须显式开启 `allowCrossOriginAuth`。
+- 跨域绝对 URL 不注入 JWT / API Key，避免凭据被带到第三方域名；确需放行必须显式开启 `allowCrossOriginAuth`。认证判定以装配期固定的实例 `baseURL` 为基准，请求级 `baseURL` 覆盖为不同源或非字符串 URL 时同样不注入（自 `1.1.0`）。
+- Node / SSR 跨源重定向默认剥离 `Authorization` / `Cookie` / API Key 头与 `options.headers` 静态头（自 `1.1.0`）；仍建议使用 axios `>= 1.18`，高风险场景可自行设置 `maxRedirects: 0`。
+- 含 CR / LF 等控制字符的 token / tokenType / API Key 不会写入认证头（自 `1.1.0`）；日志会剥离 URL userinfo / query 并清洗控制字符。
 - `strategy: "omit"` 可让 refreshToken 只存在于 httpOnly cookie，前端 JS 只持有 accessToken 快照。
 - 错误脱敏：`error.config` 不可枚举，`raw` 丢弃请求配置，日志只记录路径、状态码等，不含 headers / token / query 值。
 - 刷新单飞、会话代际守卫与登出竞态守卫，降低并发刷新、跨账号重放和 `Bearer undefined` 的风险。
@@ -1272,7 +1274,7 @@ const { data: orders, loading, error, run: loadOrders } = useRequest(
 
 #### 3.4.9 边界提醒
 
-- 只支持 Axios，请选择安全的 axios 版本；不做 Fetch 抽象（`Session` 与传输无关，可自行另建适配）。
+- 只支持 Axios，请选择安全的 axios 版本（建议 `axios >= 1.18`，具备响应头清洗与 `sensitiveHeaders` 重定向加固）；不做 Fetch 抽象（`Session` 与传输无关，可自行另建适配）。
 - 不在 `session` 里存业务用户信息（如 profile），那是 Pinia 的职责。
 - 跨域绝对 URL 默认不注入 JWT / API Key，也不会因它的 401 触发刷新；确需携带时可开实例级 `allowCrossOriginAuth`，或只对单个请求传 `allowCrossOriginAuth: true`（请求级显式 `false` 可收紧实例级放行）。
 - `strategy: "same"`（默认）会把 refreshToken 明文写进 localStorage；存在 XSS / 第三方脚本风险时改用 `strategy: "omit"` + httpOnly cookie。
@@ -1282,7 +1284,10 @@ const { data: orders, loading, error, run: loadOrders } = useRequest(
 - `options.headers` 是实例默认头，**不经过 origin 过滤**，会随跨域绝对 URL 发送；不要把长期凭据放在这里，需要按域控制请改用 `request.beforeAuth`。
 - `instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法判定同源，按跨域处理（认证头静默不注入）；这类接入请显式设置 `baseURL`，或确认目标可信后开启 `allowCrossOriginAuth`。
 - 错误脱敏说明：`NormalizedError.raw` 已脱敏（丢弃 `config` / `request`），保留 `raw.response.data` 供业务读取；`error.config` 本身不可枚举却仍可被代码访问，不要把整个 error 直接序列化或上报。
-- 日志 `apiMsg` 来自后端文案，记录前请按日志系统要求截断 / 转义换行。
+- 日志 `apiMsg` 自 `1.1.0` 起由库内清洗控制字符（换行 / 制表折叠为空格，其余 C0 字符移除），`apiPath` / `baseURL` 剥离 userinfo 并截掉 query / hash；文案过长时仍建议在日志侧截断。
+- 会话事件 payload 的 `snapshot` / `previous` 含完整 token（`accessToken` / `refreshToken`），不要整体输出到日志、埋点或错误上报；只读界面请使用 `getViewState()` / `subscribeView()`。
+- `instance` 与 `refreshInstance` 不能是同一实例；同一自定义实例也不要复用给多个 `createHttp`（自 `1.1.0` 起会给出开发期告警，但拦截器仍会重复挂载）。
+- 冷启动匿名幂等请求在途时若用户登录 / 切号，旧匿名请求可能以新账号 token 重放（`1.x` 既有行为）；带副作用的“幂等”接口请传 `skipRefresh: true` 或避免匿名调用。
 - 取消只保证客户端不再接收响应、旧响应不写回界面，不代表服务端撤销了已执行的请求；组件卸载后如需彻底避免竞态，仍要配合序号 / 路由切换守卫。
 - 上传的 `FormData` 不要手动设置 `Content-Type`（浏览器需要自动生成 boundary）；默认 `timeout: 15_000` 可能截断大文件传输，按请求覆盖 `timeout`；下载创建的 Object URL 用完调用 `URL.revokeObjectURL`。
 - 不要把 `createHttp` 的客户端做成模块级单例后跨 SSR 请求复用：每个 SSR 请求应独立创建客户端并在请求结束后 `dispose()`（浏览器端单例不受影响）。
@@ -1544,6 +1549,6 @@ test("解包后直接拿到 data", async () => {
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.26% | 95.37% | 98.72% | 99.29% |
+| 98.66% | 95.13% | 98.81% | 99.63% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。

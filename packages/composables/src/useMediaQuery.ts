@@ -6,6 +6,22 @@ import { useEventListener } from "./useEventListener";
 const canUseDOM =
   typeof window !== "undefined" && typeof document !== "undefined";
 
+/** 无活跃 scope 时多次调用会累积 matchMedia 监听：dev 下在第二次起提示一次 */
+let scopeLessMediaQueryCalls = 0;
+let warnedScopeLessMediaQuery = false;
+
+function warnRepeatedUnscopedMediaQuery(): void {
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV !== true) return;
+  if (getCurrentScope()) return;
+  scopeLessMediaQueryCalls += 1;
+  if (scopeLessMediaQueryCalls < 2 || warnedScopeLessMediaQuery) return;
+  warnedScopeLessMediaQuery = true;
+  console.warn(
+    "[@vueboot/composables] usePreferredDark() / useMediaQuery() was called multiple times without an active effectScope: matchMedia listeners will accumulate and never be cleaned up. Create it once at module or app level.",
+  );
+}
+
 /** 不可用 / 检测失败时统一返回恒 false 的只读值 */
 function createFalseRef(): ComputedRef<boolean> {
   return computed(() => false);
@@ -40,6 +56,7 @@ function createMediaQueryList(query: string): MediaQueryList | undefined {
  * 无 DOM / 无 matchMedia / 非法 query 时恒为 false。
  */
 export function useMediaQuery(query: string): ComputedRef<boolean> {
+  warnRepeatedUnscopedMediaQuery();
   const mql = createMediaQueryList(query);
   if (!mql) return createFalseRef();
 

@@ -4,17 +4,17 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 结构
 
-当前五个包均为 `1.0.0`（Changesets `fixed` 锁步版本），本次发布说明见根 [CHANGELOG.md](./CHANGELOG.md)。
+当前五个包均为 `1.1.0`（Changesets `fixed` 锁步版本），本次发布说明见根 [CHANGELOG.md](./CHANGELOG.md)。
 
 | 包                     | 目录                   | peer 依赖  | 子路径入口 | 测试（文件 / 用例） | 文档 |
 | ---------------------- | ---------------------- | ---------- | ---------- | ------------------- | ---- |
-| `@vueboot/http`        | `packages/http`        | axios      | 无         | 9 / 415             | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md) |
-| `@vueboot/event`       | `packages/event`       | vue        | `./core`   | 4 / 139             | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md) |
-| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | `./user-agent`、`./orientation`、`./environment`、`./use-user-agent`、`./use-http` | 34 / 440 | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
-| `@vueboot/mapper`      | `packages/mapper`      | 无         | 无         | 7 / 208             | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
-| `@vueboot/helper`      | `packages/helper`      | 无         | 无         | 11 / 313            | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md) |
+| `@vueboot/http`        | `packages/http`        | axios      | 无         | 9 / 450             | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md) |
+| `@vueboot/event`       | `packages/event`       | vue        | `./core`   | 4 / 155             | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | `./user-agent`、`./orientation`、`./environment`、`./use-user-agent`、`./use-http` | 34 / 451 | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/mapper`      | `packages/mapper`      | 无         | 无         | 7 / 223             | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
+| `@vueboot/helper`      | `packages/helper`      | 无         | 无         | 11 / 324            | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md) |
 
-合计 65 个测试文件 / 1515 条用例。每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`；
+合计 65 个测试文件 / 1603 条用例。每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`；
 包根只保留 `README.md` 与 `AGENTS.md`，其余文档统一在 `packages/<name>/docs/`（均随 npm 产物发布）：
 
 - `packages/http/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`client.md`、`session.md`、`events.md`、`cross-tab.md`
@@ -25,8 +25,9 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 当前版本与发布状态
 
-- 五个包 `package.json` 版本已统一为 `1.0.0`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.0.0` 条目已整理完成；
+- 五个包 `package.json` 版本已统一为 `1.1.0`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.1.0` 条目已整理完成；
   `.changeset/` 中的待消费 changeset 已合并并清理（仅保留 `config.json` 与 `README.md`）。
+- `1.1.0` 为面向极端输入、异常运行时环境与边界条件的预防性兜底加固：五包均不新增公开接口、不改函数签名、不收紧已接受入参，加固属于预防性完善而非针对已确认缺陷的修复；详细条目见各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md`。
 - 推送 `main` 后 Release workflow 在无 changeset 时会直接按 `package.json` 当前版本执行 `scripts/publish.mjs` 发布并创建 tag / GitHub Release；
   推送前务必确认测试、类型检查、构建与文档校验全部通过。
 - `1.x` 为维护版本：公开接口与函数签名已冻结，仅做维护和迭代优化（向后兼容的 `patch` / `minor`）；
@@ -155,16 +156,16 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 - 异常断言规范：期望拒绝用 `await expect(promise).rejects...` 或各包 `rejectionOf` 辅助；
   断言抛错用 `expect(() => ...).toThrow(...)`；禁止空 `catch` / 忽略 `.catch` / 用 `try/catch`
   吞测试异常（`try/finally` 仅用于还原 stub / 作用域）；断言运行时错误文本使用英文原文。
-- 当前基线（`pnpm test:coverage` 实测，65 个测试文件 / 1515 条用例）：
+- 当前基线（`pnpm test:coverage` 实测，65 个测试文件 / 1603 条用例）：
 
 | 包 | 语句 | 分支 | 函数 | 行 | 阈值要求 |
 | --- | --- | --- | --- | --- | --- |
-| `@vueboot/composables` | 98.39% | 98.20% | 99.09% | 98.82% | 全局阈值 |
-| `@vueboot/mapper` | 99.52% | 98.66% | 99.12% | 99.73% | 全局阈值 |
+| `@vueboot/composables` | 98.04% | 98.27% | 99.11% | 98.48% | 全局阈值 |
+| `@vueboot/mapper` | 99.25% | 98.16% | 99.09% | 99.37% | 全局阈值 |
 | `@vueboot/event` | 100% | 100% | 100% | 100% | 全局阈值 |
-| `@vueboot/helper` | 99.36% | 99.28% | 100% | 100% | 全局阈值 |
-| `@vueboot/http` | 98.26% | 95.37% | 98.72% | 99.29% | 全局阈值 |
-| **全部** | **98.85%** | **97.3%** | **99.31%** | **99.45%** | 语句 94 / 分支 90 / 函数 93 / 行 95 |
+| `@vueboot/helper` | 99.44% | 99.32% | 100% | 100% | 全局阈值 |
+| `@vueboot/http` | 98.66% | 95.13% | 98.81% | 99.63% | 全局阈值 |
+| **全部** | **98.86%** | **97.34%** | **99.36%** | **99.45%** | 语句 94 / 分支 90 / 函数 93 / 行 95 |
 
 覆盖率变化后按「版本 / 发布」清单同步本表、根 `README.md` 与各包 `README.md`。
 
@@ -178,6 +179,7 @@ pnpm build
 ## 版本 / 发布
 
 - Changesets `fixed`：五包共用版本号，任一条 changeset 会把五包一起升到同一版本。
+- 提交信息按实际改动描述兜底加固内容，避免夸大为漏洞修复或审计发现：本仓库的加固面向极端情况下的潜在隐患，属于预防性完善。
 - 每次发布前按下述三份清单执行：
   - **A 版本与文档**：确认本次更新是 `minor` 还是 `patch` 并更新 `.changeset`；
     同步五个包的版本号（`pnpm version-packages`）；对照代码变更整理根 `README.md`、根 `AGENTS.md`、根 `CHANGELOG.md`

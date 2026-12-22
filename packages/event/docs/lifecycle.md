@@ -24,8 +24,9 @@ createApp(App).use(EventPlugin).mount("#app");
 2. 传入了 `logger` 且 manager 具备函数类型 `setLogger` 才调用；manager 缺少 `setLogger` 或读取抛错时忽略该选项并输出 dev 警告；`setLogger` 自身抛错也不中断安装；
 3. 非浏览器环境且未开 `isolate` → dev 警告提示 SSR / 多 app 应隔离；
 4. `app._instance` 存在（已 mount）→ dev 警告提示在 mount 之前安装；
-5. 未开 `isolate` → `setActiveEventManager(manager)`；
-6. `app.provide(EVENT_MANAGER_KEY, manager)` 并挂载 `app.config.globalProperties.$event = manager`。
+5. `app.provide(EVENT_MANAGER_KEY, manager)`：抛错时告警并跳过安装、不切换活跃指针；
+6. 挂载 `app.config.globalProperties.$event = normalizeEventManager(manager)`：赋值抛错（如冻结对象）只告警不抛出；
+7. 未开 `isolate` 时 `setActiveEventManager(manager)`。
 
 关键点：
 
@@ -33,6 +34,8 @@ createApp(App).use(EventPlugin).mount("#app");
 - `isolate` 只认严格 `true`，字符串 `"false"` 等非布尔真值不生效。
 - `logger` 选项只在安装时调用一次 `manager.setLogger(logger)`，之后可用 `manager.setLogger()` 替换。
 - `EventPlugin.install` 是公开方法，允许被直接调用；对 `null` / 数组 / 残缺对象 / 读取抛错的 Proxy 都安全跳过并告警。
+- 插件选项自 `1.1.0` 起只读取自有属性，原型污染继承的 `manager` / `logger` / `isolate` 不生效；非浏览器判断也在安装时按需执行。
+- `isolate: true` 但未传独立 `manager` 时，自 `1.1.0` 起开发期告警提示仍共享活跃实例，不能构成 SSR / 多 App 隔离。
 
 ## 组件内监听
 
@@ -70,7 +73,8 @@ const manager = useEventManager();
 
 ### `useEventManager()`
 
-- 组件内：优先 `inject(EVENT_MANAGER_KEY)`；未 provide 时回退活跃 manager 并输出 dev 警告；provide 了但值残缺（缺少 `on` / `once` / `off` / `emit`）时回退活跃 manager 并输出另一条 dev 警告。
+- 组件内：优先 `inject(EVENT_MANAGER_KEY)`；未 provide 时回退活跃 manager 并输出 dev 警告；provide 了但值残缺（缺少 `on` / `once` / `off` / `emit`）时回退活跃 manager 并输出另一条 dev 警告；只实现 4 个核心方法的自定义 manager 自 `1.1.0` 起补齐 `clear` / `listenerCount` / `hasListeners` 默认实现并告警。
+- `useEvent` / `useEventOnce` 自 `1.1.0` 起校验自定义 manager 的 `on` / `once` 返回值，非函数时回落幂等空卸载函数并告警。
 - 组件外：直接返回当前活跃 manager，不输出警告。
 - 建议在 setup 同步阶段调用；在 `setTimeout` / `await` 等异步回调中 `getCurrentInstance()` 失效，会退化为读取活跃实例。生命周期钩子回调（如 `onMounted` / `onActivated`）中 Vue 仍会保留当前实例、`inject` 可用，但仍推荐统一在 setup 同步阶段取用。
 
@@ -176,6 +180,10 @@ export default {
 | `SSR / multi-app` | 非浏览器环境（无 `window`）且未开 `isolate: true` |
 | `installed after app.mount()` | 安装时 `app._instance` 存在（已 mount） |
 | `was not provided` | 组件内 `useEventManager` 找不到 `EVENT_MANAGER_KEY` |
+| `without a dedicated manager` | `isolate: true` 但未传独立 `manager`（仍共享活跃实例） |
+| `invalid unsubscribe value` | 自定义 manager 的 `on` / `once` 返回非函数，已回落空卸载函数 |
+| `missing clear / listenerCount / hasListeners` | 自定义 manager 缺少辅助方法，已补齐默认实现 |
+| `app.provide` / `$event` | 安装时 `provide` 或 `$event` 赋值失败，已告警兜底 |
 | `Invalid EventManager provide value` | 组件内 inject 到的 manager 形状残缺 |
 | `outside an EffectScope` | `useEvent` / `useEventOnce` 调用时没有当前 scope |
 | `Invalid manager argument` | `useEvent` / `useEventOnce` 显式传入的 manager 非法，回退活跃实例 |

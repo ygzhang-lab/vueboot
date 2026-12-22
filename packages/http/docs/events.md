@@ -41,7 +41,7 @@ interface SessionEventPayload {
 ```
 
 - `error` 经脱敏处理：AxiosError 只保留 `isAxiosError` / `name` / `message` / `code` / `status` / `response.{ status, statusText, data }`，不会带出 `Authorization`；属性读取抛错的外部错误原样透传且不会中断派发。
-- `snapshot` 是当前状态浅拷贝；`previous` 是写入前的快照（`refresh-failed` 为 `null`）。
+- `snapshot` 是当前状态浅拷贝；`previous` 是写入前的快照（`refresh-failed` 为 `null`）。两者都是完整 `TokenSnapshot`，**包含 `accessToken` / `refreshToken` 原文**；事件订阅者会直接拿到凭据，不要把整个 payload 输出到日志、埋点或错误上报，只读展示请改用 `getViewState()` / `subscribeView()`（`1.1.0` 强化警示，`2.0.0` 再评估拆分脱敏事件视图）。
 
 ## 派发顺序
 
@@ -169,7 +169,7 @@ export function useSessionEvents(handlers: {
 
 1. **登录失效跳转**：只在 `invalid` 且 `recoverable !== true` 时清理本地用户信息并跳转登录；`recoverable === true` 时提示重试，避免网络抖动踢人下线。跳转前先判断当前路由与目标路由，避免并发多个 401 触发重复 `router.replace`；
 2. **跨 tab 同步提示**：监听 `login` / `refresh` / `clear` 的 `reason === "external-sync"`，同步刷新 Pinia 中的用户镜像或弹窗提示。`session` 只同步 token 与视图，不会同步业务 `profile`：收到 `external-sync` 登录 / 刷新（或 `sessionId` 变化）时应重新拉取用户信息，收到 `clear` 时清空本地镜像；
-3. **埋点与日志**：在 `login` / `refresh` / `refresh-failed` 中记录事件原因与耗时，注意不要输出 `payload.snapshot.accessToken`；
+3. **埋点与日志**：在 `login` / `refresh` / `refresh-failed` 中记录事件原因与耗时，不要序列化整个 `payload`（`snapshot` / `previous` 含完整 token），只挑白名单字段（如 `type`、`reason`、`recoverable`、`snapshot.sessionId`）；
 4. **避免循环副作用**：不要在事件回调里同步调用 `login` / `setTokens` / `logout` 以外的高频写操作，防止事件重入与视图嵌套通知；需要编排复杂逻辑时交给异步队列或 Pinia action。
 
 ```ts

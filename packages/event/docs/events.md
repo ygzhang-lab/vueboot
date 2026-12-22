@@ -89,7 +89,7 @@ manager.emit("outer");
     └─ 抛错 → console.error
 ```
 
-- 默认日志文案格式为 `[EventManager] Listener error for "<事件名>":`，第二个参数是原始错误对象。
+- 默认日志文案格式为 `[EventManager] Listener error for "<事件名>":`，第二个参数是原始错误对象。事件名是 `symbol` 时输出 `Symbol(描述)`，`toString` 抛错时输出 `<unstringifiable>`；自 `1.1.0` 起，日志中的事件名会转义双引号、反斜杠、换行 / 制表 / 其他控制字符（含 ESC）与 `%`（转义为 `%%`），普通事件名文案保持不变，避免日志注入与 `console` 格式化串替换。
 - `onError` 自身抛错时，落回日志链，文案格式为 `[EventManager] onError callback failed for "<事件名>":`。
 - 事件名格式化由 `describeEvent` 完成：`symbol` 输出 `Symbol(描述)`，普通值经 `String()` 转换，`toString` 抛错时输出 `<unstringifiable>`。
 - 整个兜底链路（日志格式化 / logger / `console.error`）任何一环抛错都不会冒泡到 `emit`，也不会打断剩余 handler。
@@ -143,6 +143,6 @@ off();
 
 - **`undefined` 事件名的哨兵歧义**：`clear()` 与 `clear(undefined)` 都清空全部监听器，因此 `clear` 无法只清空 `undefined` 事件名；`off(event, undefined)` 等同于清空指定事件（`event` 为 `undefined` 时只删除键为 `undefined` 的监听器，并非清空全部）；传具体 handler 的 `off(undefined, handler)` 仍可定向卸载。`undefined` 不在 `EventKey` 类型内，仅作为运行时 `Map` key 被接受。
 - **`off` 不能只删直接注册**：`off(event, handler)` 会同时移除直接 `on` 的注册与原始 handler 匹配的 `once` 包装；要只移除直接注册，请使用 `on` 返回的卸载函数。
-- **`off(event, null)` 不视为清空**：只有省略 handler 或显式传 `undefined` 才是清空语义，`null` / 非函数被忽略。
+- **`off(event, null)` 不视为清空**：只有省略 handler 或显式传 `undefined` 才是清空语义，`null` / 非函数被忽略。自 `1.1.0` 起，`off` 读取 Proxy / 抛错 getter 函数的原始 handler 标记时按不匹配处理，不会中断其他监听卸载。
 - **事件名不做运行时类型校验**：任意运行时 key 都由 `Map` 接受，文档仅约定使用 `string` / `symbol`。
 - **带可选参数的元组事件存在 handler 类型限制**：事件表包含可选参数元组（如 `notice: [message: string, level?: "info" | "error"]`）时，`on` / `once` / `useEvent` 直接声明 `(message, level) => void` 两个参数会因 `EventArgs<T, K> = T[K] & any[]` 丢失可选性而报 TS 类型错误；当前请用 rest 参数解构 `(...args) => { const [message, level] = args; ... }`，或把参数改为必填（留待后续 minor 调整类型签名）。

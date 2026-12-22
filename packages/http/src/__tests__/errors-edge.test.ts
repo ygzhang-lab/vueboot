@@ -287,6 +287,68 @@ describe("toErrorText 边界", () => {
     expect(toErrorText(error)).toBe(expected);
   });
 });
+describe("异常对象属性读取兜底加固", () => {
+  it("safeAxiosRaw 读取属性抛错时只保留最小标识", async () => {
+    const error = httpError(config(), 500, { message: "boom" });
+    Object.defineProperty(error, "status", {
+      get() {
+        throw new Error("status getter boom");
+      },
+    });
+
+    const normalized = await normalize(error);
+
+    expect(normalized.kind).toBe("http");
+    expect(normalized.raw).toEqual({ isAxiosError: true });
+  });
+  it("toErrorText 读取抛错 Proxy / 抛错 message getter 时回落默认文案", () => {
+    const proxy = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("getter boom");
+        },
+      },
+    );
+    const broken = new Error("x");
+    Object.defineProperty(broken, "message", {
+      get() {
+        throw new Error("message getter boom");
+      },
+    });
+
+    expect(toErrorText(proxy)).toBe("Request failed, please try again later");
+    expect(toErrorText(broken)).toBe("Request failed, please try again later");
+  });
+
+  it("__business__ getter 抛错的 Error 归一化为 unknown 而不是透出异常", async () => {
+    const error = new Error("boom business");
+    Object.defineProperty(error, "__business__", {
+      get() {
+        throw new Error("flag getter boom");
+      },
+    });
+
+    const normalized = await normalize(error);
+
+    expect(normalized.kind).toBe("unknown");
+    expect(normalized.message).toBe("boom business");
+  });
+
+  it("业务错误字段 getter 抛错时回落 unknown 且不抛出", async () => {
+    const error = Object.assign(new Error("biz"), { __business__: true });
+    Object.defineProperty(error, "code", {
+      get() {
+        throw new Error("code getter boom");
+      },
+    });
+
+    const normalized = await normalize(error);
+
+    expect(normalized.kind).toBe("unknown");
+  });
+});
+
 describe("raw 脱敏", () => {
   const SECRET = "SUPER-SECRET-TOKEN";
 

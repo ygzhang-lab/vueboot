@@ -18,7 +18,7 @@
 
 本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供；`0.4.0` 起在 `jwt: false` 且未传 `apiKey` 时新增装配期开发警告，并在 README / API 中补全三种认证组合说明与仅 API-KEY 模式的会话状态。`0.5.0` 补齐公开入口入参校验；`0.6.1` 增加 `headers` 值类型、`storage.key` 非空、`storage.storage` 形状、`unwrap` 回调 / 字段的装配期校验，以及 `Session` 的事件类型、`tokenType`、负数有效期校验。
 
-`1.0.0` 为当前已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
+`1.1.0` 为当前最新版本（预防性兜底加固）；`1.0.0` 为上一已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
 
 ---
 
@@ -32,13 +32,13 @@
 
 | 选项                        | 类型                             | 默认值                                             | 语义                                                                                                                                                            | 版本  |
 | --------------------------- | -------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `baseURL`                   | `string`                         | 无（回落到 `instance.defaults.baseURL`）           | 未传 `instance` 时必填，否则 `createHttp` 直接抛错。也用于判定请求是否同源；传入自定义 `instance` 时不改写主实例的 `baseURL`（未传时取 `instance.defaults.baseURL` 用于内部刷新实例与 origin 判定） | 0.3.0 |
+| `baseURL`                   | `string`                         | 无（回落到 `instance.defaults.baseURL`）           | 未传 `instance` 时必填，否则 `createHttp` 直接抛错。也用于判定请求是否同源：**装配期固定**为认证头注入的 origin 基准，请求级 `config.baseURL` 覆盖为不同源时按跨域处理（`1.1.0` 加固）；传入自定义 `instance` 时不改写主实例的 `baseURL`（未传时取 `instance.defaults.baseURL` 用于内部刷新实例与 origin 判定） | 0.3.0 / 1.1.0 |
 | `timeout`                   | `number`                         | `15_000`（回落到 `instance.defaults.timeout`）     | 请求超时毫秒数；传入自定义 `instance` 时不改写其 `defaults.timeout`（用于内部创建的实例）                                                                         | 0.3.0 |
 | `headers`                   | `Record<string, string>`         | 无                                                 | 静态默认头，值必须是字符串。内部实例写入 `axios.create({ headers })`；自定义 `instance` 合并进 `instance.defaults.headers.common`（缺失时自动初始化）。请求级同名头优先，认证头仍会覆盖同名项 | 0.3.0 / 0.6.1 |
 | `withCredentials`           | `boolean`                        | 未传时等于推导后的 `cookieMode`                    | 是否随请求发送凭据；自定义 `instance` / `refreshInstance` 时不会覆盖其 `defaults`                                                                               | 0.3.0 |
 | `cookieMode`                | `boolean`                        | `storage` 未关闭且 `storage.strategy === "omit"` 时为 `true`，否则 `false` | refreshToken 只存在于 httpOnly cookie；显式传入优先于推导。插件不做本地过期拦截，刷新时不向回调传 `refreshToken`  | 0.3.0 |
 | `instance`                  | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义主实例。插件只追加拦截器，不改其 `defaults`（例外：显式传 `adapter` 写入 `instance.defaults.adapter`，显式传 `headers` 合并进 `defaults.headers.common`） | 0.3.0 |
-| `refreshInstance`           | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义刷新实例。插件只追加解包 / 归一化 / 日志 / `refreshInterceptors` 插槽                                                                                     | 0.3.0 |
+| `refreshInstance`           | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义刷新实例。插件只追加解包 / 归一化 / 日志 / `refreshInterceptors` 插槽，并补齐跨源重定向防护（不覆盖已显式配置的值）。**不得与 `instance` 为同一实例**；命中时自 `1.1.0` 起开发期告警（不抛错），实际后果是刷新链与主链拦截器叠加、401 自动刷新失效 | 0.3.0 / 1.1.0 |
 | `adapter`                   | `AxiosAdapter`                   | 无（回落到 `instance.defaults.adapter`）           | 同时作用于主实例与内部创建的刷新实例；传入 `instance` 时写入 `instance.defaults.adapter`（测试 / 特殊传输用）                                                   | 0.3.0 |
 | `storage`                   | `false \| SessionStorageOptions` | `{}`（等价 `strategy: "same"`、`key: "app.auth"`） | `false` 表示纯内存不持久化                                                                                                                                      | 0.3.0 |
 | `jwt`                       | `false`                          | 启用                                               | 传 `false` 关闭 JWT 注入与刷新重放（仅 API Key 场景，需同时传 `apiKey`，否则不注入任何认证头）                                                                  | 0.3.0 |
@@ -62,7 +62,7 @@
 
 | 字段                  | 类型                                                        | 默认值        | 语义                                                       | 版本  |
 | --------------------- | ----------------------------------------------------------- | ------------- | ---------------------------------------------------------- | ----- |
-| `getApiKey`           | `() => string \| undefined \| Promise<string \| undefined>` | 必填          | 每次请求时读取；返回空字符串 / 非字符串 / `undefined` 时不注入；抛错或异步拒绝时请求以 `kind: "unknown"` 失败 | 0.3.0 |
+| `getApiKey`           | `() => string \| undefined \| Promise<string \| undefined>` | 必填          | 每次请求时读取；返回空字符串 / 非字符串 / `undefined` / 含控制字符时不注入（后者自 `1.1.0` 起开发期告警并跳过）；抛错或异步拒绝时请求以 `kind: "unknown"` 失败 | 0.3.0 / 1.1.0 |
 | `transport`           | `"header" \| "authorization"`                               | `"header"`    | 写入自定义头或 `Authorization`                             | 0.3.0 |
 | `headerName`          | `string`                                                    | `"X-Api-Key"` | `transport === "header"` 时的头名称                        | 0.3.0 |
 | `authorizationScheme` | `string`                                                    | `""`          | `transport === "authorization"` 时的前缀，空串表示不加前缀 | 0.3.0 |
@@ -78,6 +78,11 @@
 装配期开发警告（非生产构建输出，同文案只输出一次，不改变注入行为、不抛错）：
 
 - JWT 启用（`jwt !== false`）、未开启 `allowCrossOriginAuth`（实例级）、`baseURL` 是绝对 / 协议相对地址（`isAbsoluteRequestUrl(baseURL)`）且无法解析出基准 origin（`referenceOriginOf(baseURL)` 为 `undefined`，如无 `location` 的协议相对地址）时提示；相对 `baseURL` 在无 `location` 环境不告警。`baseURL` 未传时会取 `instance.defaults.baseURL` 参与判断。
+- 自 `1.1.0` 起追加的装配期 / 调用期开发告警（仅提示、不抛错、不改变合法输入行为）：
+  - `options.headers` 的名称不是合法 RFC 7230 token，或值含控制字符；
+  - `apiKey.headerName` 不是合法 RFC 7230 token，或 `apiKey.authorizationScheme` 含控制字符；
+  - `instance` 与 `refreshInstance` 是同一实例；自定义实例已被其他 `createHttp` 挂载过；
+  - `Session.setTokens` / `login` 收到的 `accessToken` / `refreshToken` / `tokenType` 含控制字符（会话仍保存，但请求拦截器拒绝写入认证头并再次告警）。
 - `jwt: false` 且未传 `apiKey`：客户端不会注入任何认证头，提示检查是否漏传 `apiKey`（自 `0.4.0` 起提供）。
 - 显式传入非 `false` 的 `refreshLockName` 且 `storage: false`：没有跨 tab 共享状态，锁不会生效（自 `0.7.0` 起提供）。
 
@@ -659,9 +664,9 @@ createHttp({
 ### 跨 tab 同步与 `storageArea` 过滤
 
 - 只监听 `window` 的 `storage` 事件，且只处理同 key（主 key / `refreshKey`）与 `key === null`（其他 tab 调用 `storage.clear()`）的通知。
-- 按 `event.storageArea` 过滤：只处理本适配器绑定的存储区域，`localStorage` / `sessionStorage` 同名 key 不会互相触发。
-- 外部快照仅在 `version` 更大时采纳，旧状态不会把新会话回退；写入 `null` 时派发 `clear`（`reason` 为 `"external-sync"`），否则按「之前是否有 accessToken」派发 `refresh` 或 `login`，并清空冷却。
-- 快照 `version` 取 `max(上一版本 + 1, Date.now())`；跨 tab 冲突检测依赖各端系统时间大致同步。
+- 按 `event.storageArea` 过滤：只处理本适配器绑定的存储区域，`localStorage` / `sessionStorage` 同名 key 不会互相触发；`event.storageArea` 为 `null` 或与其他存储不一致时忽略事件（`1.1.0` 加固）。
+- 外部快照仅在 `version` 更大时采纳，旧状态不会把新会话回退；写入 `null` 时派发 `clear`（`reason` 为 `"external-sync"`），否则按「之前是否有 accessToken」派发 `refresh` 或 `login`，并清空冷却。快照 `version` 必须是小于 `Number.MAX_SAFE_INTEGER` 的安全整数（`1.1.0` 加固），异常值按 `0` 处理，避免极大值使 `nextVersion()` 饱和导致跨 tab 同步永久失效。
+- 快照 `version` 取 `max(上一版本 + 1, Date.now())`；跨 tab 冲突检测依赖各端系统时间大致同步。持久化读取到的 `version` 必须是 `< Number.MAX_SAFE_INTEGER` 的安全整数，否则回落为 `0`（`1.1.0`）。
 
 ---
 
@@ -724,7 +729,7 @@ interface NormalizedError {
 
 `raw` 是脱敏副本：axios 错误只保留 `isAxiosError` / `name` / `message` / `code` / `status` / `response.{ status, statusText, data }`，不会带出 `config.headers` 里的 Authorization；`raw.response.data` 保留供业务读取。归一化是幂等的，重放产生的新请求再次经过也不会重复包装。属性读取抛错的外部错误（Proxy / 抛错 getter）按 `kind: "unknown"` 兜底，消息无法读取时为 `"Unknown error"`，不会让原生属性读取异常穿透归一化通道。
 
-> **当前边界**：归一化对非 `Error` 对象的 `__business__` 标记判定未单独包裹 `try/catch`——若传入的是 `Error` 实例且其 `__business__` getter 抛错，该异常会透出归一化通道；`toErrorText(error)` 读取 `message` 时也未对 Proxy / 抛错 getter 做捕获，这类异常对象会原样抛出。普通对象、AxiosError 字段 getter、Proxy 抛错对象（无抛错 `has` / `getPrototypeOf`）均已按 `unknown` 兜底。此外，开启 `logger` 时失败分支构造日志数据会读取 `normalized.raw?.config`，若 `raw` 是抛错 Proxy 会在 logger 拦截器处抛错并覆盖 `NormalizedError`（详见 [AGENTS](../AGENTS.md)）。
+> **异常对象兜底（`1.1.0` 加固）**：`Error` 实例的 `__business__` getter 抛错、业务错误字段 getter 抛错、`hideConfig` 读取 `config` 抛错、`toErrorText(error)` 读取 `message` 抛错、`logger` 失败分支读取 `normalized.raw?.config` / `message` 抛错均已包 `try/catch`：归一化按 `kind: "unknown"` / `"Unknown error"` 兜底，`toErrorText` 返回默认文案，日志跳过异常字段并保留原始 `NormalizedError`。`sanitizeErrorForPayload` 对读取属性抛错的外部对象仍按普通错误原样透传（不脱敏、不包装），详见 [AGENTS](../AGENTS.md)。
 
 ### `afterSettled` 各场景可读字段
 
@@ -810,7 +815,9 @@ http.get("https://trusted.example.com/x", { allowCrossOriginAuth: true }); // �
 
 ## 安全边界
 
-- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与 `baseURL`（或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时可传实例级 `allowCrossOriginAuth: true`，或只在单个请求上传 `allowCrossOriginAuth: true`（自 `0.4.2` 起；先确认目标可信）。请求级显式 `false` 可覆盖实例级放行。
+- **跨域绝对 URL**：`http.get("https://other.example.com/x")` 会绕过 `baseURL`。绝对 / 协议相对 / 网络路径 URL 与实例基准（装配期固定的 `baseURL` 或浏览器 `location.origin`）不同源时，不注入 JWT / API Key，也不因它的 401 触发刷新。确需携带认证时可传实例级 `allowCrossOriginAuth: true`，或只在单个请求上传 `allowCrossOriginAuth: true`（自 `0.4.2` 起；先确认目标可信）。请求级显式 `false` 可覆盖实例级放行。
+- **请求级 `baseURL` 不是信任锚（`1.1.0` 加固）**：`http.get("/x", { baseURL: "https://attacker.example" })` 的 `config.baseURL` 会参与 axios 合并，但认证判定仍以装配期固定的实例基准为准；请求级 `baseURL` 与基准不同源（含协议相对地址，或 SSR 下无法判定 origin）时按跨域处理，不注入认证头。非字符串 `url`（如 `new String(...)`、带 `toString` 的对象）按跨域 fail-closed 处理，不注入认证头。
+- **Node / SSR 重定向（`1.1.0` 加固）**：`createHttp` 为实例默认配置 `sensitiveHeaders`（`Authorization`、`Cookie`、`Proxy-Authorization`、`X-Api-Key`、`apiKey.headerName` 以及 `options.headers` 的全部头名）与 `beforeRedirect` 兜底：跨源（或无法判定 origin）重定向时清理上述敏感头，避免 API Key 等自定义认证头随 3xx 转发。浏览器 XHR / fetch 按规范自行剥离 `Authorization`；Node 下建议同时使用 axios `>= 1.18`（支持 `sensitiveHeaders`）并自行评估是否设置 `maxRedirects: 0`。
 - **无法判定 origin**：`instance` 未设置 `baseURL` 且 SSR 没有 `location` 时，绝对 URL 无法判定同源，按跨域处理（认证头静默不注入）。这类接入请显式设置 `baseURL`，或确认目标可信后开启 `allowCrossOriginAuth`。
 - **静态 `headers` 不过滤 origin**：`options.headers` 是实例默认头，会随包括跨域绝对 URL 在内的所有请求发送。不要把长期凭据放在这里；需要按域控制请改用 `request.beforeAuth`。
 - **开发期警告**：
@@ -820,9 +827,12 @@ http.get("https://trusted.example.com/x", { allowCrossOriginAuth: true }); // �
 - **持久化**：`strategy: "same"`（默认）会把 refreshToken 明文写入 `localStorage`，默认有效期 30 天。部署环境存在 XSS / 第三方脚本时，优先使用 `strategy: "omit"` + httpOnly cookie。持久化快照必须当作**不可信输入**：同源脚本可以改写它。
 - **CSRF**：`cookieMode` 会自动开启 `withCredentials`，本包不做 CSRF 防护；使用 cookie 方案时需由后端 / 网关约定 `SameSite`、双提交 token 或 `Origin` 校验。
 - **错误脱敏**：`NormalizedError.raw` 已脱敏（丢弃 `config` / `request`），保留 `raw.response.data`；`config` 本身不可枚举但代码仍可访问，不要把整个 error 直接序列化或上报。
-- **日志字段限制**：只记录 method、去掉 query / hash 的 path、`baseURL`、耗时、参数键名、状态码 / 业务码、归一化文案与 `kind`、`skipAuth`、`timeout`、`hasData`。禁止记录请求体、query 值、headers、`Authorization`。`apiMsg` 来自后端文案，记录前请按日志系统要求截断 / 转义换行。
+- **会话事件 payload（`1.1.0` 警示）**：`SessionEventPayload.snapshot` / `previous` 是完整 `TokenSnapshot`，订阅者（`session.on(...)`）会收到 `accessToken` / `refreshToken` 原文；不要把整个 payload 交给埋点、错误上报或 `console.log`。只读界面状态请使用不含凭据的 `getViewState()` / `subscribeView()`；`2.0.0` 再评估拆分脱敏事件视图。
+- **冷启动匿名请求重放（已有边界）**：未登录时发出的幂等请求（`_sessionId` 为 `undefined` 且发送时无 `Authorization`）在响应前登录 / 切号完成且开启 `refresh` 时，会以新账号 token 重放（`1.x` 保持既有行为，见 [session.md](./session.md)）。对带副作用的“幂等”接口请改用 `skipRefresh` 或避免匿名调用。
+- **日志字段限制**：只记录 method、去掉 userinfo 与 query / hash 的 path、去掉 userinfo 与 query / hash 的 `baseURL`、耗时、参数键名、状态码 / 业务码、归一化文案与 `kind`、`skipAuth`、`timeout`、`hasData`。禁止记录请求体、query 值、headers、`Authorization`。自 `1.1.0` 起库内会对 `apiPath` / `baseURL` 剥离 `user:pass@` 并截掉 query / hash，对 `apiMsg` 与 `statusText` 做控制字符清洗（换行 / 制表折叠为空格，其余 C0 控制字符移除），防止日志注入；文案过长时仍建议业务日志侧截断。
 - **token 细节**：
   - `accessToken` 为空字符串时：`setTokens` / `login` 抛 `TypeError`；从快照水合时视为缺失。
   - `tokenType` 为空字符串时回落旧值或 `"Bearer"`，不会生成 `Authorization: "Bearer "`。
+  - 自 `1.1.0` 起，`accessToken` / `refreshToken` / `tokenType` 或 API Key 含 CR / LF 等控制字符时发出开发告警，请求拦截器拒绝写入对应认证头（`1.x` 不收紧入参校验，不抛错）。
   - `refreshToken`：`setTokens` 中 `undefined` 沿用旧值；空字符串、`null` 或非字符串会移除旧值（快照中不保留非字符串 token）。从快照水合时空字符串 / 非字符串视为缺失。
   - 刷新失败只派发 `invalid` / `refresh-failed`，**不自动登出**，是否跳转由业务订阅决定。

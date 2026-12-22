@@ -126,6 +126,9 @@ function assertFieldMap(
 
 /* ---------- 解析执行 ---------- */
 
+/** 单次 parse 允许的最大 schema 嵌套深度（循环 schema / 过深嵌套防护） */
+const MAX_SCHEMA_DEPTH = 128;
+
 /**
  * 对「已经按路径取到的值」直接解析（数组元素等无需再取路径的场景）。
  */
@@ -168,6 +171,8 @@ function resolveField<T>(
   source: unknown,
   parentPath: string,
   issues: MapperIssue[],
+  depth: number,
+  activeFields: Set<object>,
 ): T | undefined {
   const { core, config } = field as FieldImpl<T>;
   const paths: readonly PathSegments[] =
@@ -181,7 +186,12 @@ function resolveField<T>(
     // 空白字符串仍是合法值（是否判定为空由字段的 emptyAsInvalid 决定），
     // 这里只用于把 required 的错误归类成 "field missing" 而不是 "type mismatch"
     if (!(typeof raw === "string" && raw.trim() === "")) sawValue = true;
-    const ctx: ParseContext = { path: displayPath, issues };
+    const ctx: ParseContext = {
+      path: displayPath,
+      issues,
+      depth,
+      activeFields,
+    };
     const parsed = core.parse(raw, ctx);
     if (parsed === INVALID) continue;
     let value: unknown = parsed;
@@ -205,29 +215,79 @@ function parseShape<S extends FieldMap>(
   source: unknown,
   parentPath: string,
   issues: MapperIssue[],
+  depth = 0,
+  activeFields: Set<object> = new Set<object>(),
 ): ShapeOutput<S> {
+  const issuePath = parentPath || "<root>";
+  if (depth > MAX_SCHEMA_DEPTH) {
+    issues.push({ path: issuePath, message: "schema nesting too deep" });
+    return {} as ShapeOutput<S>;
+  }
+  if (activeFields.has(fields)) {
+    issues.push({ path: issuePath, message: "circular schema reference" });
+    return {} as ShapeOutput<S>;
+  }
   if (!isPlainRecord(source)) {
     issues.push({
-      path: parentPath || "<root>",
+      path: issuePath,
       message: "not a plain object",
     });
     return {} as ShapeOutput<S>;
   }
 
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(fields)) {
-    const field = fields[key] as Field<unknown>;
-    const value = resolveField(field, key, source, parentPath, issues);
-    // 用 defineProperty 而不是赋值：字段名为 "__proto__" 时，
-    // 普通赋值会改写原型（对象值）或直接丢失字段（原始值）。
-    Object.defineProperty(output, key, {
-      value,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
+  activeFields.add(fields);
+  try {
+    let keys: string[];
+    try {
+      keys = Object.keys(fields);
+    } catch {
+      // 字段表在构造后被改写为抛错 Proxy：转为可控 issue，不抛原生异常（1.1.0）
+      issues.push({ path: issuePath, message: "invalid field map" });
+      return {} as ShapeOutput<S>;
+    }
+    const output: Record<string, unknown> = {};
+    for (const key of keys) {
+      // 解析期再次读取并校验字段：构造后字段表被改写 / getter 行为变化时
+      // 记录 issue 而不是透出原生 TypeError（1.1.0）
+      let field: unknown;
+      try {
+        field = fields[key];
+      } catch {
+        field = undefined;
+      }
+      const displayPath = parentPath ? `${parentPath}.${key}` : key;
+      if (!isField(field)) {
+        issues.push({ path: displayPath, message: "invalid field descriptor" });
+        Object.defineProperty(output, key, {
+          value: undefined,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+        continue;
+      }
+      const value = resolveField(
+        field as Field<unknown>,
+        key,
+        source,
+        parentPath,
+        issues,
+        depth,
+        activeFields,
+      );
+      // 用 defineProperty 而不是赋值：字段名为 "__proto__" 时，
+      // 普通赋值会改写原型（对象值）或直接丢失字段（原始值）。
+      Object.defineProperty(output, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return output as ShapeOutput<S>;
+  } finally {
+    activeFields.delete(fields);
   }
-  return output as ShapeOutput<S>;
 }
 
 /* ---------- 数组 / 对象字段的核心 ---------- */
@@ -248,12 +308,38 @@ export function arrayCore(
     parse(raw, ctx) {
       if (!isArrayValue(raw)) return INVALID;
       if (!item) return raw;
-      return raw.map((entry, index) =>
-        parseDirect(item, entry, {
-          path: `${ctx.path}[${index}]`,
-          issues: ctx.issues,
-        }),
-      );
+      let length: number;
+      try {
+        length = raw.length;
+      } catch {
+        return INVALID;
+      }
+      if (typeof length !== "number" || !Number.isInteger(length) || length < 0) {
+        return INVALID;
+      }
+      // 显式索引遍历 0..length-1：稀疏空洞也执行 parseDirect（按缺失处理），
+      // 元素读取抛错按 type mismatch 记录 issue 并继续聚合（1.1.0）
+      const result: unknown[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const itemPath = `${ctx.path}[${index}]`;
+        let entry: unknown;
+        try {
+          entry = raw[index];
+        } catch {
+          ctx.issues.push({ path: itemPath, message: "type mismatch" });
+          result.push(undefined);
+          continue;
+        }
+        result.push(
+          parseDirect(item, entry, {
+            path: itemPath,
+            issues: ctx.issues,
+            depth: ctx.depth,
+            activeFields: ctx.activeFields,
+          }),
+        );
+      }
+      return result;
     },
   };
 }
@@ -274,7 +360,14 @@ export function recordCore(
     parse(raw, ctx) {
       if (!isPlainRecord(raw)) return INVALID;
       if (!fields) return raw;
-      return parseShape(fields, raw, ctx.path, ctx.issues);
+      return parseShape(
+        fields,
+        raw,
+        ctx.path,
+        ctx.issues,
+        (ctx.depth ?? 0) + 1,
+        ctx.activeFields ?? new Set<object>(),
+      );
     },
   };
 }

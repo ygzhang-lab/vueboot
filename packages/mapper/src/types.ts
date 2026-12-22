@@ -134,18 +134,40 @@ function readIssueText(entry: unknown, key: "path" | "message"): string {
   }
 }
 
-/** 异常安全的 issues 归一化：非数组（含 revoked Proxy）按空列表处理 */
+/** 异常安全的 issues 归一化：非数组（含 revoked Proxy）按空列表处理，非法条目格式化为空串 */
 function readIssues(issues: unknown): MapperIssue[] {
-  let source: unknown[];
+  const result: MapperIssue[] = [];
+  let source: unknown;
   try {
-    source = Array.isArray(issues) ? (issues as unknown[]) : [];
+    source = Array.isArray(issues) ? issues : null;
   } catch {
-    source = [];
+    source = null;
   }
-  return source.map((entry) => ({
-    path: readIssueText(entry, "path"),
-    message: readIssueText(entry, "message"),
-  }));
+  if (source === null) return result;
+  let length: number;
+  try {
+    const rawLength = (source as unknown[]).length;
+    length =
+      typeof rawLength === "number" && Number.isInteger(rawLength) && rawLength > 0
+        ? rawLength
+        : 0;
+  } catch {
+    return result;
+  }
+  // 显式索引遍历：不依赖可被覆盖的 map / 自定义 iterator，单条读取抛错按空串条目处理（1.1.0）
+  for (let i = 0; i < length; i += 1) {
+    let entry: unknown;
+    try {
+      entry = (source as unknown[])[i];
+    } catch {
+      entry = undefined;
+    }
+    result.push({
+      path: readIssueText(entry, "path"),
+      message: readIssueText(entry, "message"),
+    });
+  }
+  return result;
 }
 
 /**

@@ -309,6 +309,8 @@ const session = new Session({
 | `version`            | `number`             | 状态版本号，等价于 `getVersion()`                                                        |
 | `sessionId?`         | `string`             | 当前登录会话标识，等价于 `getSessionId()`；未登录时为 `undefined`                       |
 
+`sessionId` / `version` 的生成时机、持久化与业务使用场景（识别切换账号、丢弃旧身份异步操作结果）见 [session.md](./session.md#sessionid-与-version-工作机制)。
+
 视图内的 `tokenStatus` 与 `authenticated` 来自**同一次** token 状态采样：`getViewState()` 只调用一次 `getStatus()`，再由同一个 `tokenStatus` 派生 `authenticated`（与 `isAuthenticated()` 共用同一判定）。因此即使采样时刻跨过 `expiresAt` 边界，也不会出现 `expiring` + `authenticated: false` 的矛盾组合。`refreshTokenStatus` 仍独立调用 `getRefreshTokenStatus()`，使用独立的时间判断。
 
 `subscribeView(listener)` 的契约：

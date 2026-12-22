@@ -98,6 +98,121 @@ session.logout(); // 等价于 clear("logout")
 - `refreshToken` 显式传空字符串、`null` 或非字符串值会移除旧的 refreshToken；只有缺省（`undefined`）才沿用旧值。
 - `clear()` 写 `null` 到存储（其他 tab 才能感知登出）、取消过期定时器、派发 `clear`。
 
+## `sessionId` 与 `version` 工作机制
+
+`sessionId` 与 `version` 都是快照与 `SessionView` 中的只读字段，随快照持久化，但回答的问题不同：
+
+| 标识 | 回答的问题 | 变化时机 | 主要用途 |
+| --- | --- | --- | --- |
+| `sessionId` | 当前是哪一次登录会话 / 哪个账号身份 | `login` / 切号生成新值；`refresh`、`updateTokens` 沿用；`logout` / `clear` 清除 | 识别账号切换与跨 tab 重新登录，丢弃旧身份的业务状态与异步结果 |
+| `version` | 这份会话状态有多新 | 每次状态写入、水合与刷新都会推进 | 水合竞态、刷新代际、跨 tab 防回退、JWT 重放守卫 |
+
+### `sessionId` 的生成与变化时机
+
+`createSessionId()` 优先使用 `crypto.randomUUID()`，环境不可用时退回「时间戳 + 随机串」；每次生成都是新值，不会复用已有标识。
+
+| 场景 | `sessionId` 行为 |
+| --- | --- |
+| `login()`；`setTokens(tokens, { event: "login" })` | 生成新的 `sessionId`（切换账号、重新登录） |
+| `refresh()`（主动 / 401 / `bootstrap`）；`setTokens(tokens, { event: "refresh" })` | 沿用当前 `sessionId`；此前没有（如 `cookieMode` 首次拿到 token）时补发 |
+| `updateTokens()` | 沿用，不生成新值 |
+| `logout()` / `clear()` | 清除，`getSessionId()` 返回 `undefined` |
+| `restore()` 水合 | 快照带 `sessionId` 时原样沿用；旧版本快照缺该字段，或 `separate` 策略主 key 缺失 / 过期、仅从独立 refresh key 恢复出兜底快照时，补发新值 |
+| 跨 tab 同步 | 采纳同一存储快照中的同一个 `sessionId`；其他 tab `login` / 切号后，本 tab 同步为新值 |
+| 关闭页面后再次进入 | 快照未超出 `maxAgeMs`（默认 30 天）且带有 `sessionId` 时保持不变；token 过期后由 `refresh` 续期也不会更换 `sessionId` |
+
+默认 `same` / `omit` 策略共用 `localStorage` 的同一 `storage.key`，同域多个 tab 的已登录会话拥有同一个 `sessionId`；`storage: false`、按 tab 隔离的存储（如 `sessionStorage`）或不同 `storage.key` 下各 tab 独立，不共享。`sessionId` 标识的是**登录会话**，不是标签页。
+
+### `version` 的生成与用途
+
+- 每次状态写入调用 `nextVersion()`：`Math.max(上一版本 + 1, Date.now())`，单调递增且大致反映写入时间；接近 `Number.MAX_SAFE_INTEGER` 时回退 `Date.now()`，避免饱和。
+- 读取快照时 `normalizeVersion()` 只接受 `< Number.MAX_SAFE_INTEGER` 的非负安全整数，损坏 / 篡改值按 `0` 处理；水合时取 `Math.max(快照版本, 本地已有版本 + 1)`。
+- 内部守卫：
+  1. **水合竞态**：慢存储读取返回时，若本地已产生更新状态（如期间已登录），不覆盖本地状态；
+  2. **刷新代际**：`refresh()` 发起前记录 `versionBefore`，请求返回后 `version` 已变（登出、重新登录、跨 tab 同步）就丢弃刷新结果；
+  3. **跨 tab 采纳**：只采纳 `version` 更大的外部快照，旧数据不会把新会话回退；
+  4. **跨 tab 刷新锁**：锁内先重读存储，命中更大版本且含可用 `accessToken` 的快照时直接采纳，不重复刷新；
+  5. **JWT 重放守卫**：请求发出时绑定 `_tokenVersion`；401 返回时若版本已变化，不再发起刷新，只在同一会话内按当前 token 重放可重放请求。
+
+`version` 在每次刷新、恢复水合或跨 tab 同步时都会变化，**不能**用它判断是否切换了账号；识别身份变化请比较 `sessionId`。
+
+### 业务应用使用场景
+
+#### 识别账号切换并重置业务状态
+
+`session` 只同步 token 与会话视图，不包含业务 `profile`、Pinia store 或接口缓存。业务侧应以 `sessionId` 作为当前用户身份的 key：启动时读取初始值，之后通过 `subscribeView()` 或 `session.on()` 比较变化，覆盖三种迁移：
+
+- `undefined → string`：从未登录进入登录态；
+- `string → string`：同 tab 或跨 tab 切换账号 / 重新登录；
+- `string → undefined`：登出或跨 tab 登出。
+
+```ts
+import { session } from "@/api/http";
+import { useUserStore } from "@/stores/user";
+
+let currentSessionId = session.getViewState().sessionId;
+
+function onIdentityChange(nextSessionId: string | undefined) {
+  if (nextSessionId === currentSessionId) return;
+  currentSessionId = nextSessionId;
+  // 清理上一个身份的业务状态，再按需加载新身份数据
+  useUserStore().$reset();
+  if (nextSessionId) {
+    useUserStore().loadProfile();
+  }
+}
+
+const stop = session.subscribeView((view) => onIdentityChange(view.sessionId));
+```
+
+跨 tab 的同步事件按此前是否有 `accessToken` 派发为 `login` / `refresh`（`reason: "external-sync"`），并不是专门的切号事件，因此应以 `sessionId` 是否变化为准，不要只根据事件名判断。
+
+#### 丢弃旧身份的异步耗时操作结果
+
+导出报表、批量提交、长轮询、文件上传 / 解析、WebSocket 推送、定时器回调等耗时操作，发起时属于账号 A，完成时可能已经切到账号 B（同 tab 切号、跨 tab 登录、登出）。这类结果不应写入当前账号的界面、store 或缓存，也不应弹出旧账号的 toast 或触发跳转。
+
+做法是发起时捕获身份，在结果落地前再次比对；身份已变化就丢弃：
+
+```ts
+// 应用级身份纪元：sessionId 每次变化（含 登录 → 登出 → 匿名）都递增，
+// 覆盖「匿名发起、期间登录又登出导致 sessionId 回到 undefined」的往返
+let identityEpoch = 0;
+let lastSessionId = session.getViewState().sessionId;
+session.subscribeView((view) => {
+  if (view.sessionId !== lastSessionId) {
+    lastSessionId = view.sessionId;
+    identityEpoch += 1;
+  }
+});
+
+async function loadReport() {
+  const startedEpoch = identityEpoch;
+  const controller = new AbortController();
+  const data = await exportReport({ signal: controller.signal });
+  if (startedEpoch !== identityEpoch) {
+    // 身份已变化：丢弃结果，不写入界面 / store / 缓存，不弹 toast、不跳转
+    return;
+  }
+  renderReport(data);
+}
+```
+
+要点：
+
+- **最终比对不可省略**：取消请求只是优化（`useHttp` 的 `cancelKey`、作用域自动取消或自建 `AbortController`），请求可能在取消前已完成并进入微任务；WebSocket、定时器、本地解析等也无法靠取消保证。
+- **在写入前比对**：结果落地到 store、列表、缓存、toast、路由跳转或埋点身份字段之前都要检查；也可以把 `sessionId` 作为缓存 key 的一部分（例如拼接 `sessionId` 与请求 URL），避免旧账号缓存命中新账号。
+- **匿名发起用业务纪元**：允许未登录时发起操作时，只比较 `undefined === undefined` 会漏掉「匿名 → 登录 → 登出」的往返，应使用上面的 `identityEpoch`（或自建单调序号）；仅登录后发起的操作直接比较 `session.getSessionId()` 也可以。
+- **JWT 重放已由插件守卫**：内置 JWT 插件已用 `_sessionId` / `_tokenVersion` 阻止旧请求重放到新会话；业务只需负责自己的非请求异步流程与业务状态缓存。
+- **不是安全边界**：`sessionId` 是客户端标识，服务端不能据此做鉴权或防重放；持久化快照本身可被同源脚本改写。丢弃旧结果解决的是界面与状态串号，访问控制仍以服务端校验 token / cookie 为准。
+
+### 常见误区
+
+- **`version` 变了不等于换账号**：刷新、水合恢复都会推进 `version`，`sessionId` 才代表登录身份。
+- **关闭页面次日恢复通常不换 `sessionId`**：快照未过期且带 `sessionId` 时沿用；旧快照缺字段、`separate` 策略只恢复出 refresh key、存储被清空或换了存储 key 时才会补发新值，业务应把它视为正常的身份变化信号并清理旧状态。
+- **订阅前先读初始值**：`subscribeView()` 不立即回调，`restore()` 期间的事件不会补发；首屏用 `getViewState().sessionId`。
+- **跨 tab 不会自动同步业务数据**：`session` 只同步 token 与会话视图，业务 profile / store 需在 `sessionId` 变化后自行重载。
+- **多 tab 是否共享取决于存储配置**：`storage: false`、`sessionStorage`、不同 `storage.key` 时各 tab 的 `sessionId` 相互独立。
+
 ## 启动恢复：`restore()` / `probe()`
 
 `restore()` 完成四件事：水合持久化快照 → 安装跨 tab 订阅与过期调度 → 按状态静默刷新 → 返回恢复结果。存储 `read` 失败、刷新失败、`cookieProbe` 读取抛错都会折算成结果；但自定义 `SessionStorage.subscribe` 自身抛出的异常不在捕获范围内，会从 `restore()` 抛出（内置存储适配器不会抛）。可重复调用，`dispose()` 后直接返回当前状态。

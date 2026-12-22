@@ -92,6 +92,8 @@ session.on("login", (payload) => {
 - 请求发送时绑定 `config._sessionId`，刷新返回后若 `sessionId` 变化（跨 tab 重新登录 / 切换账号）则放弃重放，避免拿新账号的 token 执行旧请求；
 - 未绑定 `sessionId` 的冷启动请求（发送时没有任何 `Authorization` 头）才允许跟随刷新后的新会话重放；静态 / 请求级 `Authorization` 不算冷启动。
 
+`sessionId` 与 `version` 的完整生成时机、持久化规则与业务使用场景（识别切换账号、丢弃旧身份异步操作结果）见 [Session 状态恢复与管理](./session.md#sessionid-与-version-工作机制)。
+
 ## 跨 Tab 刷新单飞（0.7.0 起）
 
 多个 tab 同时过期时，默认启用 Web Locks 做同源同存储的刷新互斥：一个 tab 刷新成功后，其他 tab 在锁内重读到更新的快照，直接采纳、不再发请求。

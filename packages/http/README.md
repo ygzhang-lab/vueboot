@@ -1063,6 +1063,7 @@ export const useAuthStore = defineStore("auth", () => {
 - Store 只镜像 `SessionView` 与业务 `profile`，**不要**保存 accessToken / refreshToken；
 - 需要 token 的底层场景（极少）直接调用 `session.getAccessToken()` / `getSnapshot()`；
 - `bindSession()` 在应用启动时调用一次，`unbindSession()` 在应用卸载时调用。
+- `sessionId` 变化代表切换了登录会话（含跨 tab 重新登录）：在 `subscribeView` 中比较 `next.sessionId`，变化时 `resetLocal()` 并重新 `loadProfile()`；机制与业务使用场景见 [docs/session.md](./docs/session.md#sessionid-与-version-工作机制)。
 
 #### 3.4.4 启动入口与清理
 
@@ -1500,6 +1501,26 @@ test("解包后直接拿到 data", async () => {
 ### Q：跨 tab 登录 / 切换账号后，Pinia 里的用户信息没有更新？
 
 `session` 同步的只是 token 与会话视图，不包含业务 `profile`。其他 tab 登录 / 刷新会派发 `reason: "external-sync"` 的 `login` / `refresh`，登出会派发 `clear`；业务应在这些事件中清空并重新加载用户信息，或监听 `sessionId` 变化触发重载（见 3.4.3 与 [docs/cross-tab.md](./docs/cross-tab.md)）。
+
+### Q：切换账号后，上一个账号发起的耗时操作结果返回了，怎么避免展示给新账号？
+
+以 `sessionId` 作为当前用户身份的 key：耗时操作发起时捕获身份，结果落地前再次比对，变化就丢弃。
+
+```ts
+import { session } from "@/api/http";
+
+const sessionIdAtStart = session.getSessionId();
+const result = await exportReport(); // 导出、批量提交、长轮询等耗时操作
+
+if (sessionIdAtStart !== session.getSessionId()) {
+  return; // 身份已切换：丢弃结果，不写入 store / 界面，不弹 toast、不跳转
+}
+applyResult(result);
+```
+
+- 登录状态下发起的操作直接比较 `session.getSessionId()` 即可；若允许匿名发起，需用业务侧身份纪元覆盖「匿名 → 登录 → 登出」往返，见 [docs/session.md](./docs/session.md#sessionid-与-version-工作机制)。
+- 取消请求（`cancelKey` / `AbortController`）只是优化，不能替代落地前的身份比对；WebSocket、定时器、本地解析等同样适用。
+- 内置 JWT 插件已阻止旧请求被重放到新会话；`sessionId` 是客户端标识，不能作为服务端鉴权依据。完整机制与场景见 [docs/session.md](./docs/session.md#sessionid-与-version-工作机制)。
 
 ### Q：为什么启动时没有收到 `hydrate` / `login` / `invalid` 事件？
 

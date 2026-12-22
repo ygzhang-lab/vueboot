@@ -22,7 +22,7 @@
 - 用户可见用法或示例变化 → 同步 `README.md`（必要时 `docs/*.md`）；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
 - 版本变更记录维护在 `docs/CHANGELOG.md`。Changesets 发布 PR 可能在包根重新生成标准 `CHANGELOG.md`，发布前需将其合并回 `docs/CHANGELOG.md` 并保持仅 `docs/` 一份。
-- 文档中提到的版本号必须与已发布状态一致：当前包版本为 `1.1.0`（安全审计修复与加固，待发布）；`1.0.0` 已发布，不得把已发布版本标成未发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，以及运行时错误 / 告警文案英文化，不改变公开 API 签名与默认行为；新增的非破坏性兜底在 `docs/API.md` 中统一标注为 `1.0.0`。
+- 文档中提到的版本号必须与已发布状态一致：当前包版本为 `1.1.0`（预防性兜底加固）；`1.0.0` 已发布，不得把已发布版本标成未发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，以及运行时错误 / 告警文案英文化，不改变公开 API 签名与默认行为；新增的非破坏性兜底在 `docs/API.md` 中统一标注为 `1.0.0`。
 - README / docs / API 之间的链接统一指向 `docs/` 下位置（包根 `API.md` / `CHANGELOG.md` 已迁入 `docs/`）；`docs/*.md` 顶部回链 `../../../README.md` 与 `../README.md`，专题之间用 `./<name>.md`。
 
 ## 文件职责
@@ -174,7 +174,7 @@
   - `use-http-boundary.test.ts`：边界数据 `response.data` / `initialData` 的 `null` / `0` / `false` / `""` / 嵌套对象，同步返回值、非对象响应、非对象 rejection；字段级抛错 getter、自有 `__proto__` 键与原型隔离、`cancelKey` 非字符串 / 空串 / symbol 被忽略且空白字符串作为 key 生效、options 无原型对象 / 抛错 getter / 单字段 getter / revoked Proxy、非实例对象、`setupHttp(null)` 后旧实例快照；`post(url)` 省略 data 的占位；`request()` / `request(undefined)` / `request(null)` 与两种风格所有请求方法 `config = null` 的真实类型直接调用（共 26 次转发）；config 函数 / revoked Proxy、响应式配置 `immediate` / `initialData` getter 抛错、signal 形状 getter 抛错；用户 signal 的抛错 getter / 同步 abort / `reason` 透传、`AbortController` 非法形状与 abort 回退（含 reason 与无参 abort 都抛错）、不可用时 cancelKey 不互斥；cancelKey 与 `execute` 竞态、旧请求晚 settle / 忽略 abort 后成功不覆盖新句柄、内部 catch 抑制 unhandledRejection。
   - `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助；假 AbortSignal 必须带 `addEventListener` / `removeEventListener`（辅助函数不再吞注册异常）。模块级默认实例需在 `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)` 需在 `finally` 里 `vi.unstubAllGlobals()`。
 - 测试规范：`describe` / `it` 使用简体中文描述行为与边界；禁止空 `catch` / 忽略 `.catch` / `try/catch` 吞测试异常（`try/finally` 仅用于还原 stub / defineProperty / scope）；期望拒绝用 `await expect(promise).rejects...`；模块级单例在 `finally` / `afterAll` 尽量还原。
-- 当前 34 个测试文件共 451 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.28% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
+- 当前 34 个测试文件共 451 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.27% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
 
 ```bash
 pnpm --filter @vueboot/composables typecheck

@@ -537,7 +537,7 @@ MapperQuery(api).keys("vip").bool(false, { falseStrings: ["关闭"] });
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 99.25% | 98.17% | 99.10% | 99.38% |
+| 99.25% | 98.16% | 99.09% | 99.37% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。剩余未覆盖点为不可达的防御分支与私有构造器（详见 [AGENTS.md](./AGENTS.md)）。
 

@@ -25,7 +25,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 当前版本与发布状态
 
-- 五个包 `package.json` 版本已统一为 `1.1.0`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.1.0` 条目已整理完成（待发布）；
+- 五个包 `package.json` 版本已统一为 `1.1.0`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.1.0` 条目已整理完成；
   `.changeset/` 中的待消费 changeset 已合并并清理（仅保留 `config.json` 与 `README.md`）。
 - `1.1.0` 为面向极端输入、异常运行时环境与边界条件的预防性兜底加固：五包均不新增公开接口、不改函数签名、不收紧已接受入参，加固属于预防性完善而非针对已确认缺陷的修复；详细条目见各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md`。
 - 推送 `main` 后 Release workflow 在无 changeset 时会直接按 `package.json` 当前版本执行 `scripts/publish.mjs` 发布并创建 tag / GitHub Release；
@@ -160,11 +160,11 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 
 | 包 | 语句 | 分支 | 函数 | 行 | 阈值要求 |
 | --- | --- | --- | --- | --- | --- |
-| `@vueboot/composables` | 98.04% | 98.28% | 99.11% | 98.48% | 全局阈值 |
-| `@vueboot/mapper` | 99.25% | 98.17% | 99.10% | 99.38% | 全局阈值 |
+| `@vueboot/composables` | 98.04% | 98.27% | 99.11% | 98.48% | 全局阈值 |
+| `@vueboot/mapper` | 99.25% | 98.16% | 99.09% | 99.37% | 全局阈值 |
 | `@vueboot/event` | 100% | 100% | 100% | 100% | 全局阈值 |
 | `@vueboot/helper` | 99.44% | 99.32% | 100% | 100% | 全局阈值 |
-| `@vueboot/http` | 98.69% | 95.26% | 99.06% | 99.70% | 全局阈值 |
+| `@vueboot/http` | 98.66% | 95.13% | 98.81% | 99.63% | 全局阈值 |
 | **全部** | **98.86%** | **97.34%** | **99.36%** | **99.45%** | 语句 94 / 分支 90 / 函数 93 / 行 95 |
 
 覆盖率变化后按「版本 / 发布」清单同步本表、根 `README.md` 与各包 `README.md`。

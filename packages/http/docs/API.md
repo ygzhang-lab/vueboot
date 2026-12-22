@@ -18,7 +18,7 @@
 
 本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供；`0.4.0` 起在 `jwt: false` 且未传 `apiKey` 时新增装配期开发警告，并在 README / API 中补全三种认证组合说明与仅 API-KEY 模式的会话状态。`0.5.0` 补齐公开入口入参校验；`0.6.1` 增加 `headers` 值类型、`storage.key` 非空、`storage.storage` 形状、`unwrap` 回调 / 字段的装配期校验，以及 `Session` 的事件类型、`tokenType`、负数有效期校验。
 
-`1.1.0` 为当前待发布版本（安全审计修复与加固）；`1.0.0` 为上一已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
+`1.1.0` 为当前最新版本（预防性兜底加固）；`1.0.0` 为上一已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
 
 ---
 

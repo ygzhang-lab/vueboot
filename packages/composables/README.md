@@ -633,7 +633,7 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.04% | 98.28% | 99.11% | 98.48% |
+| 98.04% | 98.27% | 99.11% | 98.48% |
 
 剩余未覆盖点为不可达或依赖 HMR 的防御分支（`useEnvironment.ts` 的 `hot.dispose` 回调，以及
 `user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支）。

@@ -319,7 +319,10 @@ describe("被动刷新判定与重放边界", () => {
   });
 
   it("其他请求已刷新后，旧版本的 401 直接用新 token 重放且不重复刷新", async () => {
-    const { client, refresh } = createClient();
+    const settled = vi.fn((res) => res);
+    const { client, refresh } = createClient({
+      interceptors: { response: { afterSettled: { onFulfilled: settled } } },
+    });
     let slowAttempts = 0;
     const slowAuths: Array<string | undefined> = [];
     let releaseSlow!: () => void;
@@ -350,6 +353,8 @@ describe("被动刷新判定与重放边界", () => {
     expect(slowAttempts).toBe(2);
     expect(slowAuths).toEqual(["Bearer old", "Bearer refreshed"]);
     expect(result.data).toBe("slow-ok");
+    // 两个逻辑请求各一次 afterSettled；版本变化重放分支不会额外触发
+    expect(settled).toHaveBeenCalledTimes(2);
   });
 
   it("业务错误缺少可用业务码时 refreshWhen 收到 undefined 且不触发刷新", async () => {

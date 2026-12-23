@@ -38,6 +38,8 @@ export interface JwtOptions {
   allowCrossOriginAuth?: boolean;
   /** 允许非幂等请求在 401 后自动重放，默认 false */
   retryOnUnauthorized?: boolean;
+  /** 内部：重放链完成最终结算后登记结果，供外层 logger / afterSettled 去重 */
+  markReplayedResult?: (value: unknown) => void;
 }
 
 type BusinessFailure = Error & {
@@ -188,6 +190,20 @@ export function createJwtResponseInterceptor(
   isSameOrigin: (config: RequestOriginConfig) => boolean = isSameOriginRequest,
 ): ResponseRejected {
   const refreshWhen = options.refreshWhen ?? defaultRefreshWhen;
+  const markReplayedResult = options.markReplayedResult ?? (() => {});
+
+  /** 重放完整链路；等内层链（含 logger / afterSettled）结算完成后再标记结果 */
+  const replay = (config: InternalAxiosRequestConfig) =>
+    instance(config).then(
+      (response) => {
+        markReplayedResult(response);
+        return response;
+      },
+      (error) => {
+        markReplayedResult(error);
+        return Promise.reject(error);
+      },
+    );
 
   return async (rawError: unknown) => {
     const error = rawError as AxiosError & { config?: InternalAxiosRequestConfig };
@@ -280,7 +296,7 @@ export function createJwtResponseInterceptor(
       }
       // 不在此预写 Authorization：重放会重新经过请求拦截器，
       // 由请求段在真正发送前按最新会话注入，避免登出 / 切号竞态期间残留旧头
-      return instance(config);
+      return replay(config);
     }
 
     if (!canReplay) {
@@ -306,7 +322,7 @@ export function createJwtResponseInterceptor(
       // 刷新期间切换了账号或 body 不可二次发送：保留原始错误
       if (!sameSession() || !bodyReplayable) return Promise.reject(rawError);
       // 同上：由请求段统一注入，避免登出 / 切号竞态期间发出预写 token
-      return instance(config);
+      return replay(config);
     } catch {
       // 保留原始错误，交给错误归一化
       return Promise.reject(rawError);

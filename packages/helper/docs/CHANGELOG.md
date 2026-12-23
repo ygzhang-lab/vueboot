@@ -1,5 +1,9 @@
 # @vueboot/helper
 
+## 1.1.1
+
+> 随 Changesets `fixed` 组与 `@vueboot/http` 同步升至 `1.1.1`；本包无功能变更。
+
 ← [VueBoot](../../../README.md) · [@vueboot/helper 使用指南（README）](../README.md) · [接口参考（API）](./API.md)
 
 ## 1.1.0

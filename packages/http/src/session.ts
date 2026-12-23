@@ -116,6 +116,12 @@ export interface RestoreOptions {
   cookieProbe?: boolean;
 }
 
+/** 恢复事务的意图与决策状态；closed 后 probe 不再加入该事务，避免被已定的匿名结果短路 */
+interface RecoveryGate {
+  probeRequested: boolean;
+  closed: boolean;
+}
+
 export type SessionRefresh = (
   refreshToken: string | undefined,
   signal: AbortSignal,
@@ -368,6 +374,11 @@ export class Session {
   private state: TokenSnapshot = { ...EMPTY };
   private hydrated = false;
   private hydratePromise: Promise<boolean> | null = null;
+  /** 进行中的恢复事务：同 Session 的重叠 restore / probe 共享编排，由探测意图决定语义 */
+  private recovery: {
+    promise: Promise<RestoreResult>;
+    gate: RecoveryGate;
+  } | null = null;
   private inflight: Promise<TokenSnapshot> | null = null;
   /** 当前 inflight 的所有参与原因：并发调用方可能来自 proactive / unauthorized / bootstrap */
   private inflightReasons: Set<RefreshReason> | null = null;
@@ -480,6 +491,10 @@ export class Session {
    * 水合 + 安装副作用 + 按状态静默恢复。可重复调用。
    * 不会抛出：存储 / 刷新失败都折算成 RestoreResult。
    *
+   * 同一 Session 内重叠调用共享一次恢复事务所算出的状态结果，
+   * 探测意图在事务决策前会升级整个事务；每次调用仍返回独立结果对象。
+   * 事务结算后立即清除，不缓存结果。
+   *
    * `status` 只表示身份是否可用；刷新是否尝试/成功看 `refresh`，
    * 判断能否访问受保护页面请用 `authenticated`（或 isAuthenticated()）。
    *
@@ -488,26 +503,7 @@ export class Session {
    */
   async restore(options: RestoreOptions = {}): Promise<RestoreResult> {
     // dispose 是终态：不再水合、不重新安装订阅
-    if (this.disposed) {
-      const tokenStatus = this.getStatus();
-      return {
-        status:
-          tokenStatus === "anonymous"
-            ? "anonymous"
-            : this.isAuthenticated()
-              ? "authenticated"
-              : "expired",
-        tokenStatus,
-        refresh: "not-needed",
-        authenticated: this.isAuthenticated(),
-      };
-    }
-    try {
-      await this.hydrate();
-    } catch {
-      /* 存储异常按未登录继续 */
-    }
-    this.installSideEffects();
+    if (this.disposed) return this.currentRestoreResult();
 
     // restore 承诺不抛错：options 传 null / 非对象 / 读取抛错时按默认值处理
     let cookieProbe = false;
@@ -516,32 +512,87 @@ export class Session {
     } catch {
       cookieProbe = false;
     }
+    return this.recover(cookieProbe);
+  }
+
+  /** 加入进行中的恢复事务，或创建新事务；探测意图在决策前可升级现有事务 */
+  private async recover(probeRequested: boolean): Promise<RestoreResult> {
+    const active = this.recovery;
+    // 已决策结束的事务不能再被 probe 加入，否则匿名结果会短路后到的探测
+    if (active && !(probeRequested && active.gate.closed)) {
+      if (probeRequested) active.gate.probeRequested = true;
+      return this.copyRestoreResult(await active.promise);
+    }
+    const gate: RecoveryGate = { probeRequested, closed: false };
+    const promise = this.runRecovery(gate).finally(() => {
+      if (this.recovery?.gate === gate) this.recovery = null;
+    });
+    this.recovery = { promise, gate };
+    return this.copyRestoreResult(await promise);
+  }
+
+  /** 单次恢复事务：水合 → 安装副作用 → 按意图与状态决策 → 可能 bootstrap 刷新 */
+  private async runRecovery(gate: RecoveryGate): Promise<RestoreResult> {
+    try {
+      await this.hydrate();
+    } catch {
+      /* 存储异常按未登录继续 */
+    }
+    this.installSideEffects();
 
     const tokenStatus = this.getStatus();
     if (tokenStatus === "anonymous") {
       // 非 cookie 模式没有可探测的凭据；cookieProbe 才值得尝试刷新
-      if (!cookieProbe || !this.cookieMode) {
-        return {
-          status: "anonymous",
-          tokenStatus,
-          refresh: "not-needed",
-          authenticated: false,
-        };
+      if (!gate.probeRequested || !this.cookieMode) {
+        gate.closed = true;
+        return this.restoreResultFromStatus(tokenStatus, "anonymous", "not-needed");
       }
       return this.restoreWithRefresh();
     }
 
     if (tokenStatus === "valid") {
-      return {
-        status: "authenticated",
-        tokenStatus,
-        refresh: "not-needed",
-        authenticated: true,
-      };
+      gate.closed = true;
+      return this.restoreResultFromStatus(tokenStatus, "authenticated", "not-needed");
     }
 
     // expiring / expired / unknown → 尝试静默刷新
     return this.restoreWithRefresh();
+  }
+
+  /** 已 dispose 时返回当前状态（不水合、不安装副作用） */
+  private currentRestoreResult(): RestoreResult {
+    const tokenStatus = this.getStatus();
+    const authenticated = isAuthenticatedStatus(tokenStatus);
+    return {
+      status:
+        tokenStatus === "anonymous"
+          ? "anonymous"
+          : authenticated
+            ? "authenticated"
+            : "expired",
+      tokenStatus,
+      refresh: "not-needed",
+      authenticated,
+    };
+  }
+
+  /** 由同一次 tokenStatus 采样派生全部身份字段，保证结果内部自洽 */
+  private restoreResultFromStatus(
+    tokenStatus: TokenStatus,
+    status: RestoreResult["status"],
+    refresh: RestoreRefresh,
+  ): RestoreResult {
+    return {
+      status,
+      tokenStatus,
+      refresh,
+      authenticated: isAuthenticatedStatus(tokenStatus),
+    };
+  }
+
+  /** 每个调用方获得独立结果对象，避免共享引用被改写 */
+  private copyRestoreResult(result: RestoreResult): RestoreResult {
+    return { ...result };
   }
 
   /** 执行一次 bootstrap 刷新，并把结果拆成身份 + 刷新结果两个维度 */
@@ -555,7 +606,7 @@ export class Session {
     try {
       await this.refresh("bootstrap");
       const tokenStatus = this.getStatus();
-      const authenticated = this.isAuthenticated();
+      const authenticated = isAuthenticatedStatus(tokenStatus);
       return {
         // 刷新成功但后端给了已过期 token 时，身份仍然是不可用
         status:
@@ -570,7 +621,7 @@ export class Session {
       };
     } catch (error) {
       const tokenStatus = this.getStatus();
-      const authenticated = this.isAuthenticated();
+      const authenticated = isAuthenticatedStatus(tokenStatus);
       return {
         // 刷新失败但 token 仍可用（如 expiring / unknown）→ 保持 authenticated
         status:
@@ -588,7 +639,10 @@ export class Session {
     }
   }
 
-  /** cookie 模式下按需探测会话；非 cookie 模式等价于 restore */
+  /**
+   * cookie 模式下按需探测会话；非 cookie 模式等价于 restore。
+   * 重叠调用共享当前恢复事务，并在事务决策前把探测意图升级给所有等待方。
+   */
   probe(): Promise<RestoreResult> {
     return this.restore({ cookieProbe: true });
   }
@@ -618,10 +672,10 @@ export class Session {
     if (!normalized) return false;
 
     const previous = this.getSnapshot();
-    // 慢存储读取期间可能已经登录 / 刷新 / 收到跨 tab 新状态
+    // 慢存储读取期间可能已经登录 / 登出 / 刷新 / 收到跨 tab 新状态：
+    // 版本已前进时，更旧的持久化快照不得回写覆盖当前状态（包括登出后的空状态）
     if (
       previous.version > versionAtStart &&
-      (previous.accessToken || previous.refreshToken) &&
       normalized.version < previous.version
     ) {
       return false;
@@ -640,11 +694,12 @@ export class Session {
 
   private installSideEffects(): void {
     if (this.disposed || this.sideEffectsInstalled) return;
-    this.sideEffectsInstalled = true;
+    // 先完成订阅再标记已安装：自定义 subscribe 同步抛错时允许后续 restore 重试
     const unsubscribe = this.storage?.subscribe?.((snapshot) => {
       this.hydrateFromExternal(snapshot);
     });
     if (unsubscribe) this.unsubscribers.push(unsubscribe);
+    this.sideEffectsInstalled = true;
     // 已有定时器说明 token 写入时已按当前时间排期；
     // 此处重排会取消已跨过 expiring 边界但尚未触发的定时器
     if (!this.expirationTimer) {

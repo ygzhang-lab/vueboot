@@ -22,7 +22,7 @@
 - 用户可见用法或示例变化 → 同步 `README.md`（必要时 `docs/*.md`）；
 - 仅内部实现 / 不变量变化 → 只更新本文件；
 - 版本变更记录维护在 `docs/CHANGELOG.md`（Changesets 版本 PR 可能仍会在包根生成标准 `CHANGELOG.md`，发布前需与 `docs/CHANGELOG.md` 合并并保持仅 `docs/` 一份）。
-- 文档中提到的版本号必须与已发布状态一致：当前包版本为 `1.1.0`（预防性兜底加固）；`1.0.0` 已发布，不得把已发布版本标成未发布。
+- 文档中提到的版本号必须与已发布状态一致：当前包版本为 `1.1.1`（维护性加固：`restore/probe` 并发语义、`hydrate` 登出竞态、`subscribe` 重试、重放结果去重）；`1.1.0` 与 `1.0.0` 均已发布，不得把已发布版本标成未发布。
 
 ## 公共面
 
@@ -51,10 +51,12 @@
   **绝不能挂认证插件**，避免 401 递归。刷新链插槽抛错会让刷新失败，非 `bootstrap` 原因会进入对应冷却；
   `afterSettled.onRejected` 不得吞错或改写成成功响应（刷新结果会被当作 `AuthTokens` 解析），
   且它位于刷新链末端，抛出的错误不会再经过 `error-normalizer`。
-- 重放由 jwt 响应段内调用 `http(config)` 完成：完整请求链与内层响应链会重跑，外层链拿到结果后
-  继续传播，因此 `beforeUnwrap` 按 HTTP 尝试各触发一次，而 `logger` 与 `response.afterSettled`
-  对最终结果各触发**两次**（成功 / 失败皆然）。这是当前实现边界，文档（API / README / docs）
-  与 `client.test.ts` 已如实记录；不要在业务插槽里假设 `afterSettled` 只调用一次。
+- 重放由 jwt 响应段内调用 `http(config)` 完成：完整请求链与内层响应链会重跑，`beforeUnwrap` 按每次
+  HTTP 尝试触发一次。内层链完成后 jwt 通过 `markReplayedResult` 把最终结果（response / error 对象）
+  登记到 `createHttp` 闭包内的 `WeakSet`，主实例 `logger` 响应段与 `response.afterSettled` 在包装层
+  检测到已结算结果后跳过外层重复回调；`error-normalizer` 包装层负责在归一化生成新错误对象时传递标记。
+  因此每个逻辑请求 `afterSettled` 只触发一次，`logger` 请求日志按每次尝试输出、最终响应日志只输出一次。
+  `client.test.ts` 覆盖成功 / 失败 / 改写响应 / 抛出新错误路径；业务插槽无需为重复回调去重。
 - 重放守卫的检查时机不同：`canReplay` 为 true 的请求遇到不可重放 body（流 / 已 abort）时，当前实现**先完成**
   `unauthorized` 刷新再放弃重放（`client-edge.test.ts` 固化 `refresh` 调用一次）；而「版本已变化」
   分支在刷新前直接放弃，非幂等请求在该分支同样受 `canReplay` 限制。
@@ -136,14 +138,22 @@
   或向新注册的监听器派发事件（但不写盘、不重排定时器、不通知视图）；业务不得在 dispose 后继续使用会话。
 - `restore()` 的「不抛错」只覆盖存储 `read` 失败、刷新失败与 `cookieProbe` 读取抛错；
   `installSideEffects()` 调用自定义 `SessionStorage.subscribe` 时没有 `try/catch`，
-  `subscribe` 自身同步抛错会从 `restore()` 抛出（内置适配器不抛）。
-- `restore()` / `probe()` 不做结果级单飞：每次调用独立编排并返回各自新建的 `RestoreResult` 对象，
-  不要缓存或合并两者结果来改变语义。并发安全只由底层保证：`hydrate()` 共享同一次 `storage.read()`、
-  `installSideEffects()` 幂等、重叠的 `refresh()` 通过 `inflight` 单飞；`bootstrap` 失败结束后后续
-  `restore()` 会重新尝试（无认证冷却）。`restore()` 与 `probe()` 互不合并且与到达顺序无关：
-  `cookieMode` 匿名时普通 `restore()` 立即返回 `anonymous` / `not-needed`，不等待在途的 `probe()`
-  刷新，也不会让后到的 `probe()` 跳过探测刷新；并发 `restore()` 与 `probe()` 可能得到不同结果，
-  属于各自调用语义。`session-edge.test.ts` 固化这些行为。
+  `subscribe` 自身同步抛错会从 `restore()` 抛出（内置适配器不抛）；但必须先成功完成
+  `subscribe` 再置 `sideEffectsInstalled = true`，允许后续 `restore()` 重试安装订阅。
+- `restore()` / `probe()` 并发安全由内部恢复事务提供：同一 `Session` 内重叠调用共享一次水合、
+  副作用安装、状态判定与可选 bootstrap 刷新，事务只结算一次；每个调用方返回独立 `RestoreResult`
+  副本（对象引用不同、字段一致；顶层字段可独立修改，`error` 不深拷贝）。事务语义由意图集合决定
+  而非到达顺序：决策前任意调用方带 `cookieProbe: true`（含 `probe()`）即升级整个事务；已完成决策
+  的旧事务（即使 Promise 尚未通知完成）不会被 `probe()` 加入，`probe()` 会发起新事务。`same` 与
+  `cookieMode` 共用同一规则，模式只决定匿名时能否实际探测（`same` 匿名均返回 `anonymous` /
+  `not-needed` 且不刷新；`cookieMode` 匿名包含探测意图时执行一次 bootstrap 刷新，同事务调用方等待
+  同一结果）。事务结算后立即清除、不缓存结果，顺序调用（包括前一次 bootstrap 失败结束后）会重新
+  评估并可能再次刷新（无认证冷却）。每次生成结算结果时只采样一次 `tokenStatus` 并派生 `status` /
+  `authenticated`（刷新前判定与刷新后采样分别进行）。`dispose()` 中断在途刷新时所有等待方一致结算；
+  `session-edge.test.ts` 固化这些行为。
+- 慢存储读取期间会话版本已前进（包括登录后登出、跨 tab 清空使状态变空）时，更旧的持久化快照
+  不得回写覆盖当前状态；仅比较 `previous.version > versionAtStart && normalized.version < previous.version`，
+  不得再附加「当前是否有 token」条件。
 - `refresh()` 路径固定以 `event: "refresh"` 写入，即使此前没有任何 token（如 `cookieMode` 首次
   `bootstrap` / `probe` 成功）也派发 `refresh` 而非 `login`；`setTokens` 未显式指定事件时按
   「此前是否有 accessToken」选择 `refresh` / `login`；跨 tab 同步同样按此前 accessToken 判断。
@@ -368,8 +378,8 @@ client.dispose();
 - 断言刷新次数、Authorization 头、事件次数，而不是只断言最终错误。
 - 新增公共导出 / 选项 / 兜底分支必须同时补测试：包括 `null` / `undefined` / 非对象 / 数组、
   非有限数字、Proxy / 抛错 getter、自定义实例缺字段、跨 tab / 异步竞态与清理路径。
-- 当前 http 包基线：465 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
-  （最近一次全量 `pnpm test:coverage`：语句 98.66% / 分支 95.13% / 函数 98.81% / 行 99.63%；
+- 当前 http 包基线：476 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
+  （最近一次全量 `pnpm test:coverage`：语句 98.71% / 分支 95.31% / 函数 98.91% / 行 99.64%；
   实际值以输出为准，并同步更新 `README.md` 覆盖率表）。
 
 ## 命令

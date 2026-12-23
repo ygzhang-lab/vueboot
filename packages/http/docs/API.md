@@ -18,7 +18,7 @@
 
 本文件中的接口都自 `0.3.0` 起提供，表格的「版本」列即引入版本；`0.3.0` 之后新增的接口按实际版本标注：`Session` 自 `0.3.1` 起作为运行时值导出，`refreshInterceptors` 与 `RefreshInterceptorsOptions` 自 `0.3.2` 起提供；`0.4.0` 起在 `jwt: false` 且未传 `apiKey` 时新增装配期开发警告，并在 README / API 中补全三种认证组合说明与仅 API-KEY 模式的会话状态。`0.5.0` 补齐公开入口入参校验；`0.6.1` 增加 `headers` 值类型、`storage.key` 非空、`storage.storage` 形状、`unwrap` 回调 / 字段的装配期校验，以及 `Session` 的事件类型、`tokenType`、负数有效期校验。
 
-`1.1.0` 为当前最新版本（预防性兜底加固）；`1.0.0` 为上一已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
+`1.1.1` 为当前最新版本（维护性加固，详见 [CHANGELOG](./CHANGELOG.md)）；`1.1.0` 为上一已发布版本（预防性兜底加固）；`1.0.0` 为再上一已发布版本（文档、测试与入参兜底整理，运行时错误与开发期警告文案统一英文，见 [CHANGELOG](./CHANGELOG.md)）；`0.9.0` 新增只读会话视图 `SessionView`、`getViewState()` 与 `subscribeView(listener)`；包的实际版本以 `package.json` 为准。
 
 ---
 
@@ -37,7 +37,7 @@
 | `headers`                   | `Record<string, string>`         | 无                                                 | 静态默认头，值必须是字符串。内部实例写入 `axios.create({ headers })`；自定义 `instance` 合并进 `instance.defaults.headers.common`（缺失时自动初始化）。请求级同名头优先，认证头仍会覆盖同名项 | 0.3.0 / 0.6.1 |
 | `withCredentials`           | `boolean`                        | 未传时等于推导后的 `cookieMode`                    | 是否随请求发送凭据；自定义 `instance` / `refreshInstance` 时不会覆盖其 `defaults`                                                                               | 0.3.0 |
 | `cookieMode`                | `boolean`                        | `storage` 未关闭且 `storage.strategy === "omit"` 时为 `true`，否则 `false` | refreshToken 只存在于 httpOnly cookie；显式传入优先于推导。插件不做本地过期拦截，刷新时不向回调传 `refreshToken`  | 0.3.0 |
-| `instance`                  | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义主实例。插件只追加拦截器，不改其 `defaults`（例外：显式传 `adapter` 写入 `instance.defaults.adapter`，显式传 `headers` 合并进 `defaults.headers.common`） | 0.3.0 |
+| `instance`                  | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义主实例。插件只追加拦截器，不改其 `defaults`（例外：显式传 `adapter` 写入 `instance.defaults.adapter`，显式传 `headers` 合并进 `defaults.headers.common`，以及 `sensitiveHeaders` / `beforeRedirect` 未配置时补齐跨源重定向防护） | 0.3.0 / 1.1.0 |
 | `refreshInstance`           | `AxiosInstance`                  | 无（内部 `axios.create`）                          | 自定义刷新实例。插件只追加解包 / 归一化 / 日志 / `refreshInterceptors` 插槽，并补齐跨源重定向防护（不覆盖已显式配置的值）。**不得与 `instance` 为同一实例**；命中时自 `1.1.0` 起开发期告警（不抛错），实际后果是刷新链与主链拦截器叠加、401 自动刷新失效 | 0.3.0 / 1.1.0 |
 | `adapter`                   | `AxiosAdapter`                   | 无（回落到 `instance.defaults.adapter`）           | 同时作用于主实例与内部创建的刷新实例；传入 `instance` 时写入 `instance.defaults.adapter`（测试 / 特殊传输用）                                                   | 0.3.0 |
 | `storage`                   | `false \| SessionStorageOptions` | `{}`（等价 `strategy: "same"`、`key: "app.auth"`） | `false` 表示纯内存不持久化                                                                                                                                      | 0.3.0 |
@@ -241,8 +241,8 @@ const session = new Session({
 
 | 签名                                                                                                        | 说明                                                                                                                                     | 版本  |
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `restore(options?: RestoreOptions): Promise<RestoreResult>`                                                 | 水合 + 安装跨 tab / 过期调度 + 按状态静默恢复；可重复调用，不抛错（存储 / 刷新失败折算成结果）。`dispose()` 后直接返回当前状态；并发调用不做结果级单飞（见「边界条件」）           | 0.3.0 |
-| `probe(): Promise<RestoreResult>`                                                                           | 等价于 `restore({ cookieProbe: true })`；`cookieProbe` 只在 `cookieMode` 且本地无 token 时才真正尝试刷新，其余情况等价于 `restore()`；不与 `restore()` 合并（见「边界条件」）     | 0.3.0 |
+| `restore(options?: RestoreOptions): Promise<RestoreResult>`                                                 | 水合 + 安装跨 tab / 过期调度 + 按状态静默恢复；可重复调用，不抛错（存储 / 刷新失败折算成结果）。`dispose()` 后直接返回当前状态；重叠并发调用共享同一恢复事务（见「边界条件」）           | 0.3.0 / 1.1.1 |
+| `probe(): Promise<RestoreResult>`                                                                           | 等价于 `restore({ cookieProbe: true })`；`cookieProbe` 只在 `cookieMode` 且本地无 token 时才真正尝试刷新，其余情况等价于 `restore()`；与并发 `restore()` 共享事务并可按意图升级（见「边界条件」）     | 0.3.0 / 1.1.1 |
 | `login(tokens: AuthTokens): TokenSnapshot`                                                                  | 登录成功写入 token，派发 `login`；`tokens` 非对象（数组按非法对象）或 `accessToken` 为空抛 `TypeError`；`disposed` 状态抛 `Error`；负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError` | 0.3.0 / 0.6.1 |
 | `logout(reason?: string): void`                                                                             | 本地清理，派发 `clear`（`reason` 默认 `"logout"`）                                                                                       | 0.3.0 |
 | `setTokens(tokens: AuthTokens, options?: { event?: "login" \| "refresh"; reason?: string }): TokenSnapshot` | `login` / 刷新的底层写入；`tokens` 非对象或缺少 `accessToken` 抛 `TypeError`，`disposed` 状态抛 `Error`；负数 `expiresIn` / `refreshExpiresIn` 抛 `RangeError`。未显式指定 `event` 时：此前有 accessToken 派发 `refresh`，否则派发 `login` | 0.3.0 / 0.6.1 |
@@ -287,8 +287,8 @@ const session = new Session({
 - **`refresh()` 的事件类型**：`refresh()` 路径固定以 `setTokens(..., { event: "refresh" })` 写入，因此即使此前本地没有任何 token（如 `cookieMode` 首次 `bootstrap` / `probe` 刷新成功），派发的也是 `refresh` 而非 `login`。跨 tab 同步才按「此前是否有 accessToken」选择 `refresh` / `login`。
 - **`expire` 调度**：写入时已过期的 accessToken 不会同步派发 `expire`，而是在下一个定时器 tick（延迟 0）补发一次；手动 `markExpired()` 后同一 token 不再重复派发。
 - **`dispose()` 边界**：`restore` 返回当前状态，`setTokens` 抛 `Error`，`refresh` 以 `kind: "unknown"` 拒绝；`persist` / `scheduleExpiration` / `recordFailure` 内部短路。`on`、`markInvalid`、`markExpired`、`clear` 等同步方法没有 `disposed` 守卫，之后调用仍可能修改内存态或向新注册的监听器派发事件（不会写盘、不会重排定时器，视图订阅不会被通知）。业务不应在 `dispose()` 后继续使用会话。
-- **`restore()` 不抛错的前提**：存储 `read` 失败、刷新失败、`cookieProbe` 读取抛错都会折算为结果；但自定义 `SessionStorage.subscribe` 自身抛出的异常不在捕获范围内，会从 `restore()` 抛出（内置存储适配器不会抛）。存储 `read` 抛错时本轮不标记水合完成，后续 `restore()` 会重试读取；读取成功但无有效快照时 `isHydrated()` 为 `true`。
-- **`restore()` / `probe()` 并发语义**：编排层不做结果级单飞，每次调用独立执行并返回各自新建的 `RestoreResult`（对象引用不同；相同状态与选项下字段值通常一致，但调用间发生登录 / 登出 / 跨 tab 同步时各自按结算时状态返回）。底层副作用并发安全：并发调用共享同一次 `storage.read()`（只读一次存储）；跨 tab 订阅与过期调度只安装一次；重叠的 `bootstrap` 刷新共享 `refresh()` 的 inflight，只发起一次刷新请求且失败副作用只派发一次。顺序调用（包括前一次 `bootstrap` 刷新失败结束后）会重新评估状态并可能再次刷新（`bootstrap` 不写认证冷却）。`restore()` 与 `probe()` 互不合并且与到达顺序无关：`cookieMode` 匿名时普通 `restore()` 立即返回 `anonymous` / `not-needed`，不等待在途的 `probe()` 刷新；后到的 `probe()` 仍按 `cookieProbe: true` 尝试 `bootstrap` 刷新，不会被并发 `restore()` 的匿名结果短路。并发 `restore()` 与 `probe()` 可能得到不同结果（匿名 vs 刷新成功），属于各自调用语义；需要共享同一次探测结果时由业务层自行去重 / 串行化。
+- **`restore()` 不抛错的前提（`1.1.1` 加固）**：存储 `read` 失败、刷新失败、`cookieProbe` 读取抛错都会折算为结果；但自定义 `SessionStorage.subscribe` 自身抛出的异常不在捕获范围内，会从 `restore()` 抛出（内置存储适配器不会抛）；该次失败不会标记副作用已安装，后续 `restore()` 会重试订阅。存储 `read` 抛错时本轮不标记水合完成，后续 `restore()` 会重试读取；读取成功但无有效快照时 `isHydrated()` 为 `true`。
+- **`restore()` / `probe()` 并发语义（`1.1.1` 变更）**：同一 `Session` 内重叠调用共享同一恢复事务，事务只结算一次；每个调用方返回字段值一致但各自独立的 `RestoreResult` 对象（对象引用不同；顶层字段可独立修改，`error` 为脱敏后的原对象引用，不深拷贝）。事务语义由意图集合决定，而非到达顺序：事务中存在任意 `probe()` / `restore({ cookieProbe: true })` 意图时整个事务按探测语义执行，普通 `restore()` 先发起也会被后到的 `probe()` 在决策前升级；`probe()` 先发起时并发的普通 `restore()` 也加入该探测事务；已完成决策的旧事务（即使其 Promise 尚未通知完成）不会被 `probe()` 加入，`probe()` 会发起新的探测事务。`same` 与 `cookieMode` 共用同一规则，模式只决定匿名时能否实际探测：`same` 匿名下两者均返回 `anonymous` / `not-needed` 且不刷新；`cookieMode` 匿名下事务包含探测意图时执行一次 `bootstrap` 刷新，同事务所有调用方等待并返回同一结算结果；`valid` / `expiring` / `expired` / `unknown` 下两种模式均共享同一结算，需要刷新时只发起一次 `bootstrap` 刷新且失败副作用只派发一次。并发水合共享同一次 `storage.read()`，副作用只安装一次；每次生成结算结果时只采样一次 `tokenStatus` 并派生 `status` / `authenticated`（刷新前的状态判定与刷新后的结果采样分别进行）。事务结算后立即清除，不缓存结果：结算后的新调用属于新事务，顺序调用（包括前一次 `bootstrap` 刷新失败结束后）会重新评估并可能再次刷新（`bootstrap` 不写认证冷却）。事务期间发生登录 / 登出 / 跨 tab 同步时按结算时的当前状态生成一次结果，同事务所有调用方一致；`dispose()` 中断在途刷新时所有等待方一致得到失败结算结果。
 
 > `isAuthenticated()`：仅 API-KEY（`jwt: false` + `apiKey`）且不手动调用 `session.login` / `setTokens`、且本地没有遗留持久化 token 快照时返回 `false`，不能用作路由守卫，也不能作为登录失效的判定依据（`0.4.0`，限定条件自 `0.6.1` 起明确）。
 >
@@ -562,7 +562,7 @@ createHttp({
 | `request.beforeAuth`    | `RequestInterceptor \| RequestInterceptor[]`   | 尚未写入认证头的 config；适合按域改写 header                                        | 0.3.0 |
 | `request.afterAuth`     | 同上                                           | 已写入认证头的 config；重放时 `config._retry === true`                              | 0.3.0 |
 | `response.beforeUnwrap` | `ResponseInterceptor \| ResponseInterceptor[]` | 原始 `AxiosResponse`（`onRejected` 收到未归一化的原始错误，如 `AxiosError` 或解包前错误），会看到**将被刷新的 401**（在刷新判定之前）；按 HTTP 尝试次数调用，也会看到重放结果 | 0.3.0 |
-| `response.afterSettled` | 同上                                           | 最终结果：解包后的 `response`，或 `NormalizedError`（`onRejected` 收到的已是归一化错误）；**重放时当前实现会对同一最终结果回调两次**（重放内层请求链一次 + 外层链继续传播一次），业务回调需幂等或自行去重 | 0.3.0 |
+| `response.afterSettled` | 同上                                           | 最终结果：解包后的 `response`，或 `NormalizedError`（`onRejected` 收到的已是归一化错误）；重放时同一逻辑请求只回调一次（内层重放链结算后外层链跳过） | 0.3.0 / 1.1.1 |
 
 `RefreshInterceptorsOptions` 插槽：`request`、`response.beforeUnwrap`、`response.afterSettled`，没有认证段（刷新实例不挂认证插件）。该选项自 `0.3.2` 起提供。
 
@@ -590,7 +590,7 @@ createHttp({
 
 - `response.beforeUnwrap` 先于 JWT 刷新判定，因此能看到那个将被刷新的 401（或其业务错误）；它按 HTTP 尝试次数执行（401 一次、重放结果一次）。
 - 刷新成功后的重放会**再走一遍**完整请求链与响应链：`request.beforeAuth` / `afterAuth` 会被再次调用，`config._retry === true`，非幂等副作用逻辑应据此跳过。
-- `response.afterSettled` 只看到最终结果，但**当前实现下重放会让同一最终结果触发两次回调**：重放调用 `http(config)` 时内层链路执行一次，外层链路拿到该结果后继续传播又执行一次；最终失败时 `onRejected` 同样收到两次同一 `NormalizedError`（外层链与重放内层链各一次）。`logger` 也会输出两轮请求 / 响应日志。业务在 `afterSettled` 中做埋点、提示或状态修改时需自行幂等或去重。
+- `response.afterSettled` 只看到最终结果，且**同一逻辑请求只回调一次（`1.1.1` 变更）**：重放调用 `http(config)` 时由内层重放链完成最终结算（成功结果或归一化错误），外层链检测到已结算结果后跳过；最终失败时 `onRejected` 也只收到一次 `NormalizedError`。`logger` 的请求日志按每次 HTTP 尝试输出（原始请求 + 重放请求），最终响应日志只输出一次。
 - `logger` 排在归一化之后，失败分支拿到的是 `NormalizedError`。
 
 ### 为什么刷新实例不挂认证插件

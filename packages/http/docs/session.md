@@ -128,7 +128,7 @@ session.logout(); // 等价于 clear("logout")
 - 每次状态写入调用 `nextVersion()`：`Math.max(上一版本 + 1, Date.now())`，单调递增且大致反映写入时间；接近 `Number.MAX_SAFE_INTEGER` 时回退 `Date.now()`，避免饱和。
 - 读取快照时 `normalizeVersion()` 只接受 `< Number.MAX_SAFE_INTEGER` 的非负安全整数，损坏 / 篡改值按 `0` 处理；水合时取 `Math.max(快照版本, 本地已有版本 + 1)`。
 - 内部守卫：
-  1. **水合竞态**：慢存储读取返回时，若本地已产生更新状态（如期间已登录），不覆盖本地状态；
+  1. **水合竞态**：慢存储读取返回时，若本地已产生更新状态（如期间已登录或登出），不覆盖本地状态；
   2. **刷新代际**：`refresh()` 发起前记录 `versionBefore`，请求返回后 `version` 已变（登出、重新登录、跨 tab 同步）就丢弃刷新结果；
   3. **跨 tab 采纳**：只采纳 `version` 更大的外部快照，旧数据不会把新会话回退；
   4. **跨 tab 刷新锁**：锁内先重读存储，命中更大版本且含可用 `accessToken` 的快照时直接采纳，不重复刷新；
@@ -215,7 +215,7 @@ async function loadReport() {
 
 ## 启动恢复：`restore()` / `probe()`
 
-`restore()` 完成四件事：水合持久化快照 → 安装跨 tab 订阅与过期调度 → 按状态静默刷新 → 返回恢复结果。存储 `read` 失败、刷新失败、`cookieProbe` 读取抛错都会折算成结果；但自定义 `SessionStorage.subscribe` 自身抛出的异常不在捕获范围内，会从 `restore()` 抛出（内置存储适配器不会抛）。可重复调用，`dispose()` 后直接返回当前状态。
+`restore()` 完成四件事：水合持久化快照 → 安装跨 tab 订阅与过期调度 → 按状态静默刷新 → 返回恢复结果。存储 `read` 失败、刷新失败、`cookieProbe` 读取抛错都会折算成结果；但自定义 `SessionStorage.subscribe` 自身抛出的异常不在捕获范围内，会从 `restore()` 抛出（内置存储适配器不会抛）；该次失败不会标记副作用已安装，后续 `restore()` 会重试订阅。可重复调用，`dispose()` 后直接返回当前状态。
 
 ```ts
 // src/main.ts
@@ -265,16 +265,16 @@ const result = await session.probe(); // 等价于 restore({ cookieProbe: true }
 
 ### 并发调用语义
 
-`restore()` 与 `probe()` 本身**不做结果级单飞**，也不共享同一个 Promise 或结果对象：
+同一 `Session` 内重叠的 `restore()` / `probe()` 共享同一恢复事务；事务只计算一次结算结果，每个调用方获得字段值一致但**各自独立的 `RestoreResult` 对象**（对象引用不同，顶层字段可独立修改；`error` 为脱敏后的原对象引用，不深拷贝）。
 
-- 每次调用独立执行恢复编排，返回各自新建的 `RestoreResult`（对象引用不同）。
-- 底层副作用并发安全：并发调用共享同一次 `storage.read()`（只读一次存储）；跨 tab 订阅与过期调度只安装一次；重叠的 `bootstrap` 刷新共享 `refresh()` 的 inflight，只发起一次刷新请求，失败副作用只派发一次。
-- 并发 `restore()` 在状态与选项相同时字段值通常一致，但不承诺结果完全相同：调用间若发生登录 / 登出 / 跨 tab 同步，各自按结算时的当前状态返回。
-- 顺序调用（尤其前一次 `bootstrap` 刷新已失败结束后）会重新评估状态并再次尝试刷新；`bootstrap` 失败不写认证冷却，不会被前一次失败“记住”。
-- `restore()` 与 `probe()` **互不合并**，也不存在“先到者定义语义”：
-  - `cookieMode` 且当前匿名时，普通 `restore()` 立即返回 `anonymous` / `not-needed`；即使同时有 `probe()` 刷新在途，它也不会等待或加入该刷新。
-  - `probe()` 始终按 `cookieProbe: true` 尝试 `bootstrap` 刷新；即使并发有普通 `restore()` 已返回匿名结果，后到的 `probe()` 也不会被该匿名结果短路。
-  - 因此并发 `restore()` 与 `probe()` 可能得到不同结果（匿名 vs 刷新成功），这是各自的调用语义；若业务需要所有调用方共享同一次探测结果，需在业务层自行去重或串行化。
+- **意图决定语义，而非到达顺序**：事务由首个恢复调用创建，后续调用加入。事务中存在任意 `probe()` 或 `restore({ cookieProbe: true })` 意图时，整个事务按探测语义决策；即使普通 `restore()` 先发起，后到的 `probe()` 也能在事务决策前升级本次事务。`probe()` 先发起时，并发的普通 `restore()` 同样加入该探测事务并得到一致结果。已完成决策的旧事务（即使其 Promise 尚未通知完成）不会被 `probe()` 加入，`probe()` 会发起新的探测事务。
+- **两种存储模式共用同一规则，模式只影响匿名时能否实际探测**：
+  - `same` 模式匿名：没有可探测的 cookie 凭据，事务内所有 `restore()` / `probe()` 均返回 `anonymous` / `not-needed`，不发起刷新；
+  - `cookieMode` 匿名：事务一旦包含 `probe` 意图，即执行一次 `bootstrap` 刷新，事务内所有调用方等待并返回同一结算结果；
+  - `valid` / `expiring` / `expired` / `unknown`：两种模式下事务都共享同一结算；需要刷新时只发起一次 `bootstrap` 刷新，失败副作用只派发一次。
+- **底层副作用并发安全**：并发调用共享同一次 `storage.read()`（只读一次存储）；跨 tab 订阅与过期调度只安装一次；刷新仍共享 `refresh()` 的 inflight。每次构造 `RestoreResult` 时只采样一次 `tokenStatus` 并派生 `status` / `authenticated`（刷新前的状态判定与刷新后的结果采样分别进行），保证结果字段内部自洽。
+- **一致性边界**：只覆盖重叠并发调用。事务结算后立即清除，不缓存结果；`cookieMode` 匿名下结算后再次单独调用 `restore()` 仍立即返回 `anonymous`，之后单独调用 `probe()` 仍会自行探测。顺序调用（尤其前一次 `bootstrap` 刷新已失败结束后）会重新评估状态并再次尝试刷新；`bootstrap` 失败不写认证冷却。
+- **并发期间的状态变化**：事务内发生登录 / 登出 / 跨 tab 同步时，既有 `version` 守卫不变，事务按结算时的当前状态生成一次结果，同事务所有调用方一致；不承诺对抗结算后发生的后续状态修改。`dispose()` 中断在途刷新时，所有等待方一致得到失败结算结果。
 
 ### 仅 API-KEY 模式
 
@@ -508,7 +508,7 @@ SSR、单元测试、应用卸载（`app.unmount()` 后）都应调用 `dispose(
 
 ## 入参校验与异常契约
 
-- 构造器：`options` 为 `null` / 非对象（数组按非法对象）、读取属性抛错、`storage` 适配器缺少 `read` / `write`、`refresh` / `isRecoverableError` 非函数、`refreshLockName` 非非空字符串或 `false` 时抛 `TypeError`；毫秒配置非法时回落默认值。
+- 构造器：`options` 为 `null` / 非对象（数组按非法对象）、读取属性抛错、`storage` 适配器缺少 `read` / `write`、`refresh` / `isRecoverableError` 非函数、`refreshLockName` 不是非空字符串且不是 `false` 时抛 `TypeError`；毫秒配置非法时回落默认值。
 - `restore(null)` 按默认选项处理；读取 `cookieProbe` 抛错按默认；`setTokens(tokens, null)` 按无选项处理；`updateTokens(null)` 先校验参数并抛 `TypeError`。
 - `on` 对未知事件类型或非函数 listener 抛 `TypeError`；`off` 对未知类型 / 非函数 listener 静默忽略。
 - `getSnapshot()` 是浅拷贝（字段均为原始值），不是深拷贝。

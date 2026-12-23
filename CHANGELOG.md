@@ -4,6 +4,20 @@
 
 五个 `@vueboot/*` 包通过 Changesets `fixed` 锁步发布。本文件记录面向使用者的版本发布说明，各包详细接口与实现变更见对应包的 `docs/CHANGELOG.md`。
 
+## 1.1.1
+
+VueBoot `1.1.1` 为 `@vueboot/http` 的维护性加固版本；五个包通过 Changesets `fixed` 锁步升至 `1.1.1`，其余四包无功能变更。本版本无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参。
+
+### 更新亮点
+
+- **`@vueboot/http`**：`restore()` / `probe()` 并发调用共享内部恢复事务（语义由意图集合而非到达顺序决定，`same` 与 `cookieMode` 规则一致）；`hydrate` 慢存储读取期间版本已前进（含登出 / 跨 tab 清空）时旧快照不再覆盖当前状态；自定义 `storage.subscribe` 首次抛错后可重试安装；重放完成最终结算后登记结果，`response.afterSettled` 每个逻辑请求只触发一次，`logger` 请求日志按每次尝试输出、最终响应日志只输出一次。详见 [@vueboot/http CHANGELOG](./packages/http/docs/CHANGELOG.md)。
+- **`@vueboot/event` / `@vueboot/composables` / `@vueboot/mapper` / `@vueboot/helper`**：随 Changesets `fixed` 组同步版本，无功能变更。
+
+### 兼容性与验证
+
+- `1.x` 接口冻结策略保持不变：无破坏性变更与迁移步骤；`@vueboot/http` 并发恢复、重放 `afterSettled` 单次回调等可观察行为变化见包内 CHANGELOG。
+- `pnpm typecheck`、`pnpm test`、`pnpm test:coverage`、`pnpm build` 全部通过：65 个测试文件 / 1629 条用例，覆盖率语句 98.87% / 分支 97.36% / 函数 99.25% / 行 99.45%。
+
 ## 1.1.0
 
 VueBoot `1.1.0` 是一次面向极端输入、异常运行时环境与边界条件的预防性兜底加固版本：补齐参数、浏览器 / SSR 环境、并发时序与生命周期上的检查与降级处理，降低潜在隐患出现的概率。本次加固属于预防性完善，并非针对已确认缺陷的修复。五个包保持锁步发布；**无破坏性变更、不改函数签名、不收紧已接受入参、不改变合法输入的默认行为**，升级可直接替换。

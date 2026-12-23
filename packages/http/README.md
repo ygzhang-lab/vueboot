@@ -41,7 +41,7 @@ HTTP 包支持 JWT / JWT + API-KEY / API-KEY 三种认证方式。
 - **跨 Tab 状态管理**：`storage` 事件同步登录 / 刷新 / 登出；同源多 tab 通过 Web Locks 串行刷新，锁内采纳其他 tab 的新快照；无 `navigator.locks` 自动降级。
 - **持久化策略**：`same`（整份快照）/ `omit`（refreshToken 交给 httpOnly cookie）/ `separate`（refreshToken 独立 key）；支持 `maxAgeMs`、自定义 `serializer` 与 `_savedAt` 校验。
 - **统一响应信封解包**：默认 `{ code, message, data }`，可通过 `fields` / `isSuccess` / `adapter` 适配；`blob` / `arraybuffer` / 流等二进制响应自动跳过。
-- **统一错误形状 `NormalizedError`**：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`；`raw` 与事件 payload 脱敏，`config` 不可枚举。
+- **统一错误形状 `NormalizedError`**：`network` / `timeout` / `http` / `business` / `canceled` / `unknown`；`raw` 已脱敏、`config` 不可枚举，事件 payload 的 `error` 已脱敏（`snapshot` / `previous` 仍含完整 token，见安全边界）。
 - **声明式拦截器插槽**：`beforeAuth` / `afterAuth` / `beforeUnwrap` / `afterSettled` 与刷新实例插槽，插件按固定顺序注册，业务无需关心 LIFO / FIFO。
 - **失败分级 `recoverable`**：区分瞬态网络失败与服务端权威失效，刷新失败不自动登出，跳转由业务决定；支持 `isRecoverableError` 自定义。
 - **只读会话视图（`0.9.0`）**：`getViewState()` / `subscribeView()` 提供不含凭据、按 7 字段去重、覆盖时间边界的状态视图。
@@ -312,7 +312,7 @@ createHttp({
 ```
 
 - 刷新重放会再次经过业务拦截器：重放时 `config._retry === true`，非幂等副作用逻辑请据此跳过。
-- `response.beforeUnwrap` 按 HTTP 尝试执行，会看到**将被刷新的那个 401** 与重放结果；`response.afterSettled` 只看到最终结果，但**重放时当前实现会对同一最终结果回调两次**（内层重放请求链 + 外层链传播各一次），`logger` 同样记录两轮请求 / 响应日志；业务回调需幂等或自行去重。详见 [API.md](./docs/API.md) 与 [docs/client.md](./docs/client.md)。
+- `response.beforeUnwrap` 按 HTTP 尝试执行，会看到**将被刷新的那个 401** 与重放结果；`response.afterSettled` 只看到最终结果，且同一逻辑请求只回调一次（内层重放链结算后外层链跳过）；`logger` 请求日志按每次 HTTP 尝试输出、最终响应日志只输出一次。详见 [API.md](./docs/API.md) 与 [docs/client.md](./docs/client.md)。
 - 自定义刷新实例的两种方式（`refreshInstance` / `refreshInterceptors`）、`beforeUnwrap` 与 `afterSettled` 看到同一对象的原因、日志字段与脱敏规则、装配期校验清单见 [docs/client.md](./docs/client.md)。
 
 请求级开关（在 axios `config` 上传入）：
@@ -377,7 +377,7 @@ import { session } from "./api/http";
 async function bootstrap() {
   // 挂载与首次导航之前：水合持久化 + 静默刷新 + 安装跨 tab 同步
   // 返回 { status, tokenStatus, refresh, authenticated, error? }；
-  // 内置存储下不会抛错；自定义 SessionStorage.subscribe 同步抛错会向上抛出（见 API.md）
+  // 内置存储下不会抛错；自定义 SessionStorage.subscribe 同步抛错会向上抛出，后续 restore 会重试订阅（见 API.md）
   const result = await session.restore();
   if (import.meta.env.DEV) {
     console.info("[auth] restore", result.status, result.refresh);
@@ -409,7 +409,7 @@ void bootstrap();
 
 `cookieMode`（`strategy: "omit"` 或显式 `cookieMode: true`）下本地无 token 时，`session.probe()`（等价于 `restore({ cookieProbe: true })`）会尝试一次刷新探测会话；普通 `restore()` 不会。
 
-> **并发调用语义**：`restore()` / `probe()` 本身不做结果级单飞，并发调用各自执行编排并返回各自新建的 `RestoreResult` 对象；但底层并发安全——水合共享同一次存储读取、副作用安装幂等、重叠的 `bootstrap` 刷新共享 `refresh()` 的 inflight（只发一次刷新请求）。两者互不合并且与到达顺序无关：`cookieMode` 匿名时普通 `restore()` 立即返回 `anonymous`，不等待在途的 `probe()` 刷新；后到的 `probe()` 也不会被并发 `restore()` 的匿名结果短路。完整说明见 [docs/session.md](./docs/session.md) 与 [API.md](./docs/API.md)。
+> **并发调用语义**：同一 `Session` 内重叠的 `restore()` / `probe()` 共享同一内部恢复事务，事务只结算一次，每个调用方返回字段一致但各自独立的 `RestoreResult` 对象。语义由意图集合而非到达顺序决定：事务中存在任意 `probe` 意图即按探测语义执行。`same` 与 `cookieMode` 共用同一规则，模式只决定匿名时能否实际探测（`same` 匿名均返回 `anonymous` 且不刷新；`cookieMode` 匿名包含探测意图时执行一次 `bootstrap` 刷新，同事务所有调用方返回一致结果）。事务结算后立即清除、不缓存结果；完整语义见 [docs/session.md](./docs/session.md) 与 [API.md](./docs/API.md)。
 
 > **订阅时机**：`restore()` 期间触发的 `hydrate`、`bootstrap` 刷新及其 `invalid` / `refresh-failed` 事件只会派发给**已经注册**的监听器，之后订阅不会补发。因此 3.4.4 的「先 `restore()` 再 `installSessionEvents()`」拿不到启动阶段事件：首屏状态以 `RestoreResult`（`authenticated` / `refresh` / `error`）与 `getViewState()` 为准；确需在启动阶段处理某类事件时，请在 `restore()` **之前**注册不依赖路由 / 组件的模块级轻量订阅。
 
@@ -856,7 +856,7 @@ export function installSessionEvents() {
 ```
 
 - 不要依赖 axios 原生 401 去做跳转：请求链在归一化之前已经完成刷新 / 重放判定，401 最终以 `NormalizedError`（`kind: "http", status: 401`）抛给业务；会话失效以 `invalid` 事件为准；
-- 需要在单个请求处统一做全局提示时，使用 `interceptors.response.afterSettled.onRejected`，它拿到的已经是 `NormalizedError`；但不要在里面吞掉错误，应 `return Promise.reject(error)`；另外重放时该回调会对同一最终结果触发两次，直接弹 toast 会重复提示，建议在业务封装层提示或按请求去重（见 4 QA）；
+- 需要在单个请求处统一做全局提示时，使用 `interceptors.response.afterSettled.onRejected`，它拿到的已经是 `NormalizedError`；但不要在里面吞掉错误，应 `return Promise.reject(error)`；重放时同一最终结果只触发一次 `afterSettled`，可直接在这里提示，仍建议按请求维度去重（见 4 QA）；
 - 避免重复跳转：跳转前判断当前路由已是登录页；
 - 登录态以 `session` 为准，Pinia 只镜像用户信息与界面状态。
 
@@ -1347,7 +1347,7 @@ createHttp({
 
 - 执行顺序由插件按 axios 的 LIFO / FIFO 规则注册，完整链路见 [API.md 的拦截器一节](./docs/API.md) 与 [docs/client.md](./docs/client.md)，业务不需要关心注册方向。
 - 刷新重放会再次经过业务拦截器：重放时 `config._retry === true`，非幂等副作用逻辑请据此跳过。
-- `response.beforeUnwrap` 按 HTTP 尝试执行，会看到**将被刷新的那个 401** 与重放结果；`response.afterSettled` 只看到最终结果，但**重放时当前实现会对同一最终结果回调两次**（内层重放请求链 + 外层链传播各一次），`logger` 同样记录两轮请求 / 响应日志；业务回调需幂等或自行去重。详见 [API.md](./docs/API.md) 与 [docs/client.md](./docs/client.md)。
+- `response.beforeUnwrap` 按 HTTP 尝试执行，会看到**将被刷新的那个 401** 与重放结果；`response.afterSettled` 只看到最终结果，且同一逻辑请求只回调一次（内层重放链结算后外层链跳过）；`logger` 请求日志按每次 HTTP 尝试输出、最终响应日志只输出一次。详见 [API.md](./docs/API.md) 与 [docs/client.md](./docs/client.md)。
 
 ### Q：为什么 `beforeUnwrap` 和 `afterSettled` 看到的 `response` 一样？
 
@@ -1498,7 +1498,7 @@ test("解包后直接拿到 data", async () => {
 
 ### Q：为什么全局错误提示（toast）在 401 重放时弹了两次？
 
-刷新成功后的重放会走两遍响应链，`response.afterSettled` 与 `logger` 对同一最终结果各触发两次（见 3.1.6 与「为什么 `beforeUnwrap` 和 `afterSettled` 看到的 `response` 一样？」）。不要在 `afterSettled` 里直接弹 toast；优先在业务请求封装（如 3.4.5 的 `withErrorToast`）里统一提示，或在插槽内按请求 id 去重。
+不会。重放时内层链完成后会登记最终结果，外层链跳过重复结算，`response.afterSettled` 对同一逻辑请求只触发一次；`logger` 的请求日志按每次 HTTP 尝试输出，最终响应日志只输出一次。若仍出现重复提示，请检查是否在多个插槽 / 封装层重复注册了提示逻辑（见 3.1.6 与「为什么 `beforeUnwrap` 和 `afterSettled` 看到的 `response` 一样？」）。
 
 ### Q：跨 tab 登录 / 切换账号后，Pinia 里的用户信息没有更新？
 
@@ -1572,6 +1572,6 @@ applyResult(result);
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.66% | 95.13% | 98.81% | 99.63% |
+| 98.71% | 95.31% | 98.91% | 99.64% |
 
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。

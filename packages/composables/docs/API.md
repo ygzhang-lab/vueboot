@@ -37,7 +37,7 @@
 
 `0.9.0` 起：新增子路径入口 `@vueboot/composables/use-http`，提供响应式风格 `useHttp`、Promise 风格 `useSyncHttp` 与模块级默认实例初始化 `setupHttp`。`axios` 声明为可选 peer 依赖（`peerDependenciesMeta.axios.optional`），源码只做 `import type`，运行时零依赖；`useHttp` / `useSyncHttp` 不从主入口导出。
 
-当前版本为 `1.1.0`（`1.0.0` 已发布）。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
+当前版本为 `1.1.1`（随 `fixed` 组同步版本，本包无功能变更）；上一已发布版本为 `1.1.0`，`1.0.0` 已发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
 
 - 入口白名单字段逐字段安全读取：`parseUserAgent` 的输入、`resolveOrientation` 的输入以及 `useColorMode` / `setupEnvironment` / `useHttp` / `useSyncHttp` 的 `options` 在单个字段 getter 抛错时只丢弃该字段，其余字段继续生效（此前整个输入 / 选项对象按空配置处理）；
 - 形状守卫内安全调用 `Array.isArray`：`setupHttp` / `options.instance` 的实例判定（`isAxiosInstanceLike`）、`useColorMode` 的 `storage` 判定（`isStorageLike`）、`ComposablesPlugin` 的 `options` 判定，以及 `parseUserAgent` / `resolveOrientation` 的输入判定把 `Array.isArray` 放入 `try/catch`（`useHttp` 的 `options` / `config` 形状判定维持在 `try/catch` 内）；数组冒充对象按空快照 / 全部读数不可用处理，revoked Proxy 不再透出原生 `TypeError`（按非法实例 / 不可用 / 空配置 / 缺省 / 空输入处理）；

@@ -220,7 +220,7 @@ describe("业务拦截器插槽", () => {
     expect(kinds).toEqual(["http"]);
   });
 
-  it("重放成功时 beforeUnwrap 按尝试调用，afterSettled 与日志对最终结果各触发两次", async () => {
+  it("重放成功时 beforeUnwrap 按尝试调用，afterSettled 与最终日志只触发一次", async () => {
     const before: string[] = [];
     const settled: string[] = [];
     const info = vi.fn();
@@ -272,17 +272,17 @@ describe("业务拦截器插槽", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     // beforeUnwrap 每次 HTTP 尝试触发一次
     expect(before).toEqual(["err:401", "ok:200"]);
-    // afterSettled 对最终结果触发两次：重放内层链 + 外层链传播
-    expect(settled).toEqual(["ok:200", "ok:200"]);
+    // afterSettled 只对最终结果触发一次：内层重放链结算，外层链跳过
+    expect(settled).toEqual(["ok:200"]);
+    // 请求日志保留每次 HTTP 尝试，最终响应日志只输出一次
     expect(info.mock.calls.map((call) => call[0])).toEqual([
       "→ GET /me",
       "→ GET /me",
       "← 200 GET /me",
-      "← 200 GET /me",
     ]);
   });
 
-  it("重放后仍失败时 afterSettled 的 onRejected 对最终错误触发两次", async () => {
+  it("重放后仍失败时 afterSettled 的 onRejected 只触发一次", async () => {
     const before: string[] = [];
     const settled: string[] = [];
     const { client } = createClient({
@@ -327,7 +327,53 @@ describe("业务拦截器插槽", () => {
 
     expect(attempts).toBe(2);
     expect(before).toEqual(["err:401", "err:403"]);
-    expect(settled).toEqual(["err:403", "err:403"]);
+    expect(settled).toEqual(["err:403"]);
+  });
+
+  it("重放时 afterSettled 改写响应只调用一次且改写结果返回给调用方", async () => {
+    const settled = vi.fn((res) => ({ ...res, data: "rewritten" }));
+    const { client } = createClient({
+      interceptors: { response: { afterSettled: settled } },
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      return response(config, 200, { code: 0, data: "ok" });
+    };
+
+    const result = await client.http.get("/me");
+
+    expect(attempts).toBe(2);
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(result.data).toBe("rewritten");
+  });
+
+  it("重放失败后 afterSettled 抛出新的原始错误只归一化并回调一次", async () => {
+    const onFulfilled = vi.fn((res) => res);
+    const onRejected = vi.fn(() => Promise.reject(new Error("rewritten error")));
+    const { client } = createClient({
+      interceptors: {
+        response: {
+          afterSettled: { onFulfilled, onRejected },
+        },
+      },
+    });
+    let attempts = 0;
+    client.http.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) throw httpError(config, 401);
+      throw httpError(config, 403);
+    };
+
+    await expect(client.http.get("/me")).rejects.toMatchObject({
+      kind: "unknown",
+      message: "rewritten error",
+    });
+
+    expect(attempts).toBe(2);
+    expect(onFulfilled).not.toHaveBeenCalled();
+    expect(onRejected).toHaveBeenCalledTimes(1);
   });
 });
 

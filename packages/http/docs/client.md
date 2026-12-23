@@ -201,12 +201,12 @@ createHttp({
 | `request.beforeAuth` | 尚未写入认证头的 config；适合按域改写 header |
 | `request.afterAuth` | 已写入认证头的 config；重放时 `config._retry === true` |
 | `response.beforeUnwrap` | 原始 `AxiosResponse`，在刷新判定之前，因此能看到那个将被刷新的 401（或其业务错误） |
-| `response.afterSettled` | 最终结果：解包后的 `response` 或 `NormalizedError`；**重放时当前实现会对同一最终结果回调两次**（内层重放请求链一次 + 外层链继续传播一次），业务回调需幂等或自行去重 |
+| `response.afterSettled` | 最终结果：解包后的 `response` 或 `NormalizedError`；重放时同一逻辑请求只回调一次（内层重放链结算后外层链跳过） |
 
 行为细节：
 
 - 刷新成功后的重放会**再走一遍**完整请求链与响应链：`beforeAuth` / `afterAuth` 会被再次调用，`config._retry === true`，非幂等副作用逻辑请据此跳过。
-- **重放时响应插槽的实际调用次数**：`beforeUnwrap` 按 HTTP 尝试次数各调用一次（先看到将被刷新的 401，再看到重放结果）；`afterSettled` 对最终结果调用**两次**（重放内层请求链一次 + 外层链继续传播一次），失败时 `onRejected` 同样收到两次同一 `NormalizedError`；`logger` 也会输出两轮请求 / 响应日志。在 `afterSettled` 中做埋点、提示或状态修改时必须幂等或自行去重。该行为属于当前实现边界，已在 [API.md](./API.md) 如实记录。
+- **重放时响应插槽的实际调用次数**：`beforeUnwrap` 按 HTTP 尝试次数各调用一次（先看到将被刷新的 401，再看到重放结果）；`afterSettled` 对最终结果只调用**一次**（重放内层链先完成结算，外层链跳过；失败时 `onRejected` 也只收到一次 `NormalizedError`）；`logger` 的请求日志按每次 HTTP 尝试输出（原始请求 + 重放请求），最终响应日志只输出一次。在 `afterSettled` 中做埋点、提示或状态修改无需再为 `afterSettled` 去重；注意 `logger` 请求日志仍会出现两条，需要按请求 ID 关联分析时请保留 `config` 上下文。
 - 主实例请求插槽抛错 → 该请求失败，经错误归一化后以 `NormalizedError`（通常 `kind: "unknown"`）拒绝。
 - 重放时不再预写 `Authorization`：由 jwt 请求段在真正发送前按当前会话注入；若重放期间已登出，会移除上一次尝试残留的 `Authorization`（`1.1.0` 加固）。
 - 拦截器插槽中的非法条目（非函数 / 非 `{ onFulfilled, onRejected }` 对象）在装配期以带路径的 `TypeError` 拒绝。
@@ -352,7 +352,7 @@ async function search(q: string) {
 
 ### 全局错误提示放在哪里？
 
-可以用 `interceptors.response.afterSettled.onRejected` 统一处理 `NormalizedError`，但**必须 `return Promise.reject(error)`**，不能吞掉错误或改写成成功响应。注意刷新重放时 `afterSettled` 会对同一最终结果回调两次（见上文），在其中直接弹 toast 会重复提示；优先在业务请求封装层提示，或在插槽内按请求标识去重。
+可以用 `interceptors.response.afterSettled.onRejected` 统一处理 `NormalizedError`，但**必须 `return Promise.reject(error)`**，不能吞掉错误或改写成成功响应。重放时同一最终结果只会触发一次 `afterSettled`，可以直接在这里做统一提示，但仍建议按请求维度去重以避免业务侧并发重复提示。
 
 ## 请求日志
 
@@ -386,7 +386,7 @@ const { http } = createHttp({ baseURL: "/api", logger });
 
 ## 开发期警告
 
-非生产构建（`NODE_ENV !== "production" && !== "prod"`）输出一次，同文案去重，不改变注入行为、不抛错：
+非生产构建（`NODE_ENV` 不区分大小写为 `production` / `prod` 之外）输出一次，同文案去重，不改变注入行为、不抛错：
 
 1. 装配期（JWT 启用时）：`baseURL` 是绝对 / 协议相对地址却解析不出 origin，且未开启 `allowCrossOriginAuth`；
 2. 装配期：`jwt: false` 且未传 `apiKey`（不会注入任何认证头）；
@@ -403,8 +403,8 @@ const { http } = createHttp({ baseURL: "/api", logger });
 - `baseURL` 非字符串；`timeout` 与各毫秒配置非有限非负数（`0` 合法）；布尔开关非 `boolean`；
 - `headers` 非普通对象、名称为空、值非字符串、读取抛错；
 - `instance` / `refreshInstance` 非 axios 实例形状；`adapter` / `refresh` / `refreshWhen` / `isRecoverableError` 非函数；
-- `refreshLockName` 非非空字符串或 `false`；
-- `apiKey` / `logger` / `storage` 形状非法；`storage.key` / `refreshKey` 非非空字符串，`storage.storage` 不实现 `getItem` / `setItem` / `removeItem`，`serializer` 缺方法；
+- `refreshLockName` 不是非空字符串且不是 `false`；
+- `apiKey` / `logger` / `storage` 形状非法；`storage.key` / `refreshKey` 为空或非字符串，`storage.storage` 不实现 `getItem` / `setItem` / `removeItem`，`serializer` 缺方法；
 - `unwrap` 及字段 / 回调类型非法；拦截器插槽条目非法；`storage.maxAgeMs` / `strategy` 取值非法。
 
 ## 相关文档

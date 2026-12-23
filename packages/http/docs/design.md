@@ -74,14 +74,14 @@ interface NormalizedError {
 ### 5. 刷新编排与并发安全
 
 - **单飞**：并发刷新共享同一个 inflight，失败副作用（`invalid` / `refresh-failed`）只执行一次；
-- **`restore()` / `probe()` 并发语义**：编排层不做结果级单飞，每次调用独立计算并返回独立新建的 `RestoreResult`；底层通过 hydrate 单飞、`installSideEffects` 幂等与 refresh inflight 保证存储只读一次、副作用只安装一次、重叠的 `bootstrap` 刷新只发一次请求。`restore()` 与 `probe()` 互不合并、无先到语义：`cookieMode` 匿名时普通 `restore()` 不等待在途的 `probe()` 刷新，`probe()` 也不会被并发 `restore()` 的匿名结果短路；
+- **`restore()` / `probe()` 并发语义**：同一 `Session` 内重叠调用共享一个内部恢复事务，事务只结算一次并给每个调用方返回独立的 `RestoreResult` 副本；语义由意图集合决定而非到达顺序，事务决策前出现 `probe` 意图即升级整个事务，已完成决策的旧事务不会被 `probe` 加入（`probe` 发起新事务）。`same` 与 `cookieMode` 共用同一规则，模式只决定匿名时能否实际探测；底层通过 hydrate 单飞、`installSideEffects` 幂等与 refresh inflight 保证存储只读一次、副作用只安装一次、重叠的 `bootstrap` 刷新只发一次请求；事务结算后立即清除，不缓存结果；
 - **会话代际守卫**：刷新返回时会话 `version` 已变化（登出、重新登录、跨 tab 同步）就丢弃结果；
 - **`sessionId` 守卫**：请求绑定发送时的会话标识，切换账号后放弃重放；
 - **登出竞态守卫**：版本变化且无可用 token 时不发起刷新/重放，刷新返回空快照时不拼出 `Bearer undefined`；
 - **重放限制**：默认只重放幂等 method（`GET` / `HEAD` / `OPTIONS`），非幂等需显式 `retryOnUnauthorized` / `retryUnauthorized`；流式 body、已 abort、跨账号的请求不重放；
 - **冷却拆分**：`proactive`、`unauthorized` 使用独立冷却；`bootstrap` 失败不写入认证冷却；
 - **主动刷新降级**：`proactive` 在请求拦截器内完成，失败时以当前会话状态为准（通常降级为当前 token，若期间已登出则不再注入），不影响本次请求；
-- **重放实现边界**：重放由 jwt 响应段调用 `http(config)` 完成，完整请求链与内层响应链重跑、外层链继续传播，因此 `beforeUnwrap` 按每次 HTTP 尝试各触发一次，而 `logger` 与 `response.afterSettled` 对最终结果各触发两次（成功 / 失败皆然）；业务插槽需自行幂等或去重；
+- **重放实现边界**：重放由 jwt 响应段调用 `http(config)` 完成，完整请求链与内层响应链重跑、外层链继续传播；内层链结算后登记最终结果，外层 `logger` 响应段与 `response.afterSettled` 跳过重复结算。因此 `beforeUnwrap` 按每次 HTTP 尝试各触发一次，`afterSettled` 每个逻辑请求只触发一次，`logger` 请求日志按每次尝试输出、最终响应日志只输出一次；
 - **跨 tab 互斥**：支持 Web Locks 时同一存储的多个 tab 串行刷新，锁内先重读存储，采纳其他 tab 已写入的新 token；无 `navigator.locks` 时自动回退为各 tab 独立刷新。
 
 ### 6. 安全默认值
@@ -90,7 +90,7 @@ interface NormalizedError {
 - Node / SSR 跨源重定向默认剥离 `Authorization` / `Cookie` / API Key 头及 `options.headers` 静态头（`1.1.0`）；
 - 含控制字符的 token / tokenType / API Key 不写入认证头，日志脱敏 userinfo / query / hash 并清洗控制字符（`1.1.0`）；
 - `options.headers` 是实例默认头，不经过 origin 过滤，文档明确提醒不要把长期凭据放进去；
-- `NormalizedError.raw`、事件 payload、日志字段全部脱敏；
+- `NormalizedError.raw`、事件 payload 的 `error` 字段与日志字段脱敏；事件 payload 的 `snapshot` / `previous` 仍包含完整 token，业务不得整体输出（见「安全边界」）；
 - 默认只重放幂等请求，避免重复提交；
 - 持久化快照按不可信输入处理，存储异常静默降级，不影响内存态。
 
@@ -127,13 +127,13 @@ interface NormalizedError {
 
 ## 已知实现边界
 
-以下为当前版本（`1.0.0` 已发布）的确定语义，使用与二次开发时需按此预期：
+以下为当前版本（`1.1.1` 已发布）的确定语义，使用与二次开发时需按此预期：
 
-- **重放回调次数**：重放会重跑完整请求链与内层响应链，外层链继续传播；`beforeUnwrap` 按每次 HTTP 尝试触发一次，`logger` 与 `afterSettled` 对最终结果各触发两次（成功 / 失败皆然）。
+- **重放回调次数**：重放会重跑完整请求链与内层响应链，外层链继续传播；`beforeUnwrap` 按每次 HTTP 尝试触发一次，`afterSettled` 每个逻辑请求只触发一次（成功 / 失败皆然），`logger` 请求日志按每次尝试输出、最终响应日志只输出一次。
 - **重放守卫时机**：允许重放的 method 遇到流式 / 已 abort body 时，会先完成 `unauthorized` 刷新再放弃重放；「版本已变化」分支在刷新前放弃。
 - **仅 API-KEY 的会话**：请求链路不写会话；但 `restore()` 仍会水合 `storage`，遗留快照会恢复 `session` 状态（不影响实际请求认证头）。
-- **错误归一化兜底**：Proxy / AxiosError 字段 getter 读取异常按 `unknown` 兜底；但 `Error` 实例的 `__business__` getter 抛错与 `toErrorText` 读取抛错 Proxy 的 `message` 目前未捕获，会向外抛出；开启 `logger` 时失败分支读取 `normalized.raw?.config` 也未对抛错 Proxy 做捕获。
-- **`restore()` 订阅异常**：存储 `read` / 刷新 / `cookieProbe` 异常折算为结果；自定义 `SessionStorage.subscribe` 自身同步抛错会从 `restore()` 抛出。
+- **错误归一化兜底**：Proxy / AxiosError 字段 getter 读取异常按 `unknown` 兜底；`Error` 实例的 `__business__` getter、业务错误字段、`hideConfig` 读取 `config`、`toErrorText` 读取 `message` 与 `logger` 失败分支读取 `normalized.raw?.config` / `message` 均已包 `try/catch`（`1.1.0` 已补齐）；`sanitizeErrorForPayload` 对读取属性抛错的外部对象仍按普通错误原样透传（不脱敏、不包装）。
+- **`restore()` 订阅异常**：存储 `read` / 刷新 / `cookieProbe` 异常折算为结果；自定义 `SessionStorage.subscribe` 自身同步抛错会从 `restore()` 抛出；该次失败不标记副作用已安装，后续 `restore()` 会重试订阅。
 - **`dispose()` 后同步方法**：`restore` / `setTokens` / `refresh` / `persist` / 调度与失败记录短路；`on` / `markInvalid` / `markExpired` / `clear` 未加 `disposed` 守卫，业务不应在 dispose 后继续使用会话。
 
 ## 适用于 / 不适用于

@@ -236,6 +236,67 @@ function toResponseSpecs(
   return toSpecs<ResponseInterceptorSpec>(interceptor, label);
 }
 
+type SettledTracker = WeakSet<object>;
+
+/** 可被 WeakSet 追踪的结算结果（AxiosResponse / Error 等对象） */
+function isSettledTrackable(value: unknown): value is object {
+  return (
+    (typeof value === "object" && value !== null) ||
+    typeof value === "function"
+  );
+}
+
+function markSettledValue(tracker: SettledTracker, value: unknown): void {
+  if (isSettledTrackable(value)) tracker.add(value);
+}
+
+function isSettledValue(tracker: SettledTracker, value: unknown): boolean {
+  return isSettledTrackable(value) && tracker.has(value);
+}
+
+/**
+ * 重放时内层链已经完成最终结算；外层的 logger / afterSettled 需要跳过，
+ * 避免同一最终结果被回调两次。跳过时保持原有成功值 / 拒绝传递。
+ */
+function skipSettledResponseSpec(
+  spec: ResponseInterceptorSpec,
+  tracker: SettledTracker,
+): ResponseInterceptorSpec {
+  const wrapped: ResponseInterceptorSpec = {};
+  if (spec.onFulfilled) {
+    const onFulfilled = spec.onFulfilled;
+    wrapped.onFulfilled = (response) =>
+      isSettledValue(tracker, response) ? response : onFulfilled(response);
+  }
+  if (spec.onRejected) {
+    const onRejected = spec.onRejected;
+    wrapped.onRejected = (error) =>
+      isSettledValue(tracker, error) ? Promise.reject(error) : onRejected(error);
+  }
+  return wrapped;
+}
+
+/**
+ * 错误归一化保持幂等；若重放内层 afterSettled 抛出了新的原始错误，
+ * 外层归一化会生成新对象，这里把「已结算」标记传递到归一化结果上。
+ */
+function createTrackedErrorNormalizerSpec(
+  tracker: SettledTracker,
+): ResponseInterceptorSpec {
+  const normalizeError = createErrorNormalizer();
+  return {
+    onRejected: async (error) => {
+      const alreadySettled = isSettledValue(tracker, error);
+      try {
+        return await normalizeError(error);
+      } catch (normalized) {
+        if (alreadySettled) markSettledValue(tracker, normalized);
+        throw normalized;
+      }
+    },
+  };
+}
+
 /** 执行形状断言；嵌套对象读取抛出的非文档化异常统一转成带路径的 TypeError */
 function runAssertion(check: () => void, label: string): void {
   try {
@@ -1018,6 +1079,11 @@ export function createHttp(
 
   const requestSteps: RequestStep[] = [];
   const responseSteps: ResponseStep[] = [];
+  /** 重放最终结果去重：内层链结算后标记，外层 logger / afterSettled 跳过 */
+  const settledResults: SettledTracker = new WeakSet<object>();
+  const markReplayedResult = (value: unknown): void => {
+    markSettledValue(settledResults, value);
+  };
 
   const loggerInterceptors = options.logger
     ? createLoggerInterceptors(options.logger)
@@ -1090,6 +1156,7 @@ export function createHttp(
             refreshWhen: options.refreshWhen,
             allowCrossOriginAuth: options.allowCrossOriginAuth,
             retryOnUnauthorized: options.retryOnUnauthorized,
+            markReplayedResult,
           },
           isSameOrigin,
         ),
@@ -1099,18 +1166,24 @@ export function createHttp(
 
   responseSteps.push({
     name: "error-normalizer",
-    spec: { onRejected: createErrorNormalizer() },
+    spec: createTrackedErrorNormalizerSpec(settledResults),
   });
 
   if (loggerInterceptors) {
-    responseSteps.push({ name: "logger", spec: loggerInterceptors.response });
+    responseSteps.push({
+      name: "logger",
+      spec: skipSettledResponseSpec(loggerInterceptors.response, settledResults),
+    });
   }
 
   for (const spec of toResponseSpecs(
     options.interceptors?.response?.afterSettled,
     "interceptors.response.afterSettled",
   )) {
-    responseSteps.push({ name: "business:afterSettled", spec });
+    responseSteps.push({
+      name: "business:afterSettled",
+      spec: skipSettledResponseSpec(spec, settledResults),
+    });
   }
 
   // 请求拦截器 LIFO：按执行顺序倒序注册

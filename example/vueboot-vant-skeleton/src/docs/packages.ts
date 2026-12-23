@@ -103,7 +103,7 @@ eventBus.emit('user:update', user)`,
     title: '环境状态与请求封装',
     tagline: '模块级只读响应式状态：主题、横竖屏、User-Agent 与 HTTP 请求句柄。',
     description:
-      '把每个 Vue 3 项目都要写一遍的环境判断收敛成两行调用：主题（auto / light / dark）、横竖屏、视口尺寸与 UA 解析。另有 use-http 子路径提供响应式请求句柄 useHttp 与 Promise 风格的 useSyncHttp。',
+      '把每个 Vue 3 项目都要写一遍的环境判断收敛成两行调用：主题（auto / light / dark）、横竖屏、视口尺寸与 UA 解析。另有 use-http 子路径提供响应式请求句柄 useHttp 与 Promise 风格的 useHttpPromise。',
     peer: 'vue ^3.5（use-http 可选 axios ^1.7）',
     install: 'pnpm add @vueboot/composables vue',
     highlights: [

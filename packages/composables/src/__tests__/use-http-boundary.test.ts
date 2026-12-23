@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AxiosInstance } from "axios";
 import { effectScope } from "vue";
 
-import { setupHttp, useHttp, useSyncHttp } from "../useHttp";
+import { setupHttp, useHttp, useHttpPromise } from "../useHttp";
 import {
   createControlledFakeAxios,
   createFakeAxios,
@@ -36,7 +36,7 @@ describe("边界数据：响应与初始数据", () => {
     let index = 0;
     const fake = createFakeAxios(() => Promise.resolve(createResponse(values[index++])));
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     for (const expected of values) {
@@ -60,7 +60,7 @@ describe("边界数据：响应与初始数据", () => {
     const response = createResponse(payload);
     const fake = createFakeAxios(() => response);
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     await expect(sync.get("/x")).resolves.toBe(response);
@@ -79,7 +79,7 @@ describe("边界数据：响应与初始数据", () => {
     let index = 0;
     const fake = createFakeAxios(() => Promise.resolve(responses[index++]));
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     for (const response of responses) {
@@ -140,7 +140,7 @@ describe("边界数据：响应与初始数据", () => {
     let index = 0;
     const fake = createFakeAxios(() => Promise.reject(errors[index++]));
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     for (const error of errors) {
@@ -164,7 +164,7 @@ describe("边界数据：配置与选项", () => {
   it("单个字段 getter 抛错只丢弃该字段，其余配置保留", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const config = {
       headers: { "X-Keep": "1" },
@@ -197,7 +197,7 @@ describe("边界数据：配置与选项", () => {
   it("config 为 Object.create(null) 或自带 __proto__ 键时安全拷贝，不污染原型", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const nullProto = Object.create(null) as Record<string, unknown>;
     nullProto.timeout = 12;
@@ -221,7 +221,7 @@ describe("边界数据：配置与选项", () => {
   it("原型链上的属性不会被复制到转发配置", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const proto = { timeout: 99, headers: { inherited: true } };
     const config = Object.create(proto) as Record<string, unknown>;
@@ -236,7 +236,7 @@ describe("边界数据：配置与选项", () => {
   it("cancelKey 非字符串 / 空串 / symbol 被忽略，空白字符串作为 key 生效", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const p1 = sync.get("/a", { cancelKey: 123 as unknown as string });
     const p2 = sync.get("/b", { cancelKey: 123 as unknown as string });
@@ -261,7 +261,7 @@ describe("边界数据：配置与选项", () => {
     setupHttp(first.instance);
 
     const nullProto = Object.create(null) as { instance?: AxiosInstance };
-    const sync = useSyncHttp(nullProto);
+    const sync = useHttpPromise(nullProto);
     void sync.get("/x");
     expect(first.calls).toHaveLength(1);
 
@@ -270,13 +270,13 @@ describe("边界数据：配置与选项", () => {
         throw new Error("instance boom");
       },
     };
-    const fallback = useSyncHttp(throwing as never);
+    const fallback = useHttpPromise(throwing as never);
     void fallback.get("/y");
     expect(first.calls).toHaveLength(2);
 
     // 没有默认实例时，字段 getter 抛错按未提供处理 → 仍然抛缺实例错误
     setupHttp(null);
-    expect(() => useSyncHttp(throwing as never)).toThrow(TypeError);
+    expect(() => useHttpPromise(throwing as never)).toThrow(TypeError);
   });
 
   it("setupHttp 拒绝函数 / Date / 无原型对象等非实例对象", () => {
@@ -296,7 +296,7 @@ describe("边界数据：配置与选项", () => {
   it("setupHttp(null) 后，已创建的实例仍使用快照的旧实例", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     setupHttp(null);
@@ -309,7 +309,7 @@ describe("边界数据：配置与选项", () => {
   it("post(url) 省略 data 时仍传 undefined 占位并带配置对象", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    await useSyncHttp().post("/x");
+    await useHttpPromise().post("/x");
 
     const call = calls[0]!;
     expect(call.args[0]).toBe("/x");
@@ -321,7 +321,7 @@ describe("边界数据：配置与选项", () => {
   it("request(null) / request(undefined) 按空配置转发", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     await sync.request(null);
@@ -338,7 +338,7 @@ describe("边界数据：配置与选项", () => {
   it("可空 config：两种风格直接调用 request() 与各请求方法 config=null", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
     const data = { body: true };
 
@@ -396,7 +396,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       },
     };
 
-    await useSyncHttp().get("/x", { signal: signal as unknown as AbortSignal });
+    await useHttpPromise().get("/x", { signal: signal as unknown as AbortSignal });
     const forwarded = calls[0]!.args[1] as Record<string, unknown>;
     expect(forwarded.signal).toBeInstanceOf(AbortSignal);
     expect(forwarded.signal).not.toBe(signal);
@@ -415,7 +415,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       },
     };
 
-    const promise = useSyncHttp().get("/x", {
+    const promise = useHttpPromise().get("/x", {
       signal: signal as unknown as AbortSignal,
     });
     await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
@@ -437,7 +437,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       },
     };
 
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const promise = sync.get("/x", { signal: signal as unknown as AbortSignal });
     listener?.();
     await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
@@ -470,7 +470,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
   it("请求 settle 后再触发用户 signal 取消不会影响状态", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const signal = createFakeSignal();
     const promise = sync.get("/x", {
       signal: signal as unknown as AbortSignal,
@@ -486,7 +486,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
   it("cancelAll / handle.cancel 的 reason 透传到 AbortSignal.reason", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     const p1 = sync.get("/a");
@@ -512,7 +512,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
   it("用户 signal 的 reason 透传到内部 controller", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const signal = createFakeSignal();
 
     const promise = sync.get("/x", {
@@ -544,7 +544,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
     setupHttp(fake.instance);
     vi.stubGlobal("AbortController", ReasonRejectingAbortController);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const promise = sync.get("/x");
       expect(() => sync.cancelAll("bad-reason")).not.toThrow();
       await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
@@ -574,7 +574,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
       setupHttp(instance);
       vi.stubGlobal("AbortController", BrokenController);
       try {
-        await useSyncHttp().get("/x");
+        await useHttpPromise().get("/x");
         const forwarded = calls[0]!.args[1] as Record<string, unknown>;
         expect(forwarded).not.toHaveProperty("signal");
       } finally {
@@ -588,7 +588,7 @@ describe("边界数据：AbortSignal 与 AbortController", () => {
     setupHttp(fake.instance);
     vi.stubGlobal("AbortController", undefined);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const first = sync.get("/a", { cancelKey: "k" });
       const second = sync.get("/b", { cancelKey: "k" });
       expect(() => sync.cancel("k")).not.toThrow();
@@ -609,7 +609,7 @@ describe("边界数据：cancelKey 与 execute 竞态", () => {
   it("手动 cancel(key) 后立刻发同 key 新请求，旧请求 settle 不误删新映射", async () => {
     const { fake } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const first = sync.get("/a", { cancelKey: "k" });
     sync.cancel("k");
@@ -773,7 +773,7 @@ describe("边界数据：配置形状与取消异常安全", () => {
   it("config 为函数或 revoked Proxy 时按空配置处理", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     const { proxy, revoke } = Proxy.revocable({}, {});
@@ -838,7 +838,7 @@ describe("边界数据：配置形状与取消异常安全", () => {
       },
     );
 
-    await useSyncHttp().get("/x", { signal: signal as unknown as AbortSignal });
+    await useHttpPromise().get("/x", { signal: signal as unknown as AbortSignal });
     const forwarded = calls[0]!.args[1] as Record<string, unknown>;
     expect(forwarded.signal).toBeInstanceOf(AbortSignal);
     expect(forwarded.signal).not.toBe(signal);
@@ -859,7 +859,7 @@ describe("边界数据：配置形状与取消异常安全", () => {
     setupHttp(fake.instance);
     vi.stubGlobal("AbortController", AlwaysThrowingAbortController);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const promise = sync.get("/x");
       expect(() => sync.cancelAll("reason")).not.toThrow();
       requests[0]!.resolve({ ok: true });

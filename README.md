@@ -64,7 +64,7 @@ VueBoot 不提供 UI，不绑定状态管理，也不包含任何业务代码—
 | `@vueboot/composables/orientation`                       | 纯方向判定（无 Vue / DOM 依赖）                                       | 无        | 从子路径导入          | 支持         |
 | `@vueboot/composables/environment`                       | 主题 / 横竖屏 / 视口状态的窄入口                                      | `vue`     | 从子路径导入          | 支持         |
 | `@vueboot/composables/use-user-agent`                    | UA 响应式状态的窄入口                                                 | `vue`     | 从子路径导入          | 支持         |
-| `@vueboot/composables/use-http`                          | Axios 请求封装（`useHttp` / `useSyncHttp`）                           | `vue`、可选 `axios` | 从子路径导入 | 支持    |
+| `@vueboot/composables/use-http`                          | Axios 请求封装（`useHttp` / `useHttpPromise`，`useSyncHttp` 为 1.x 弃用别名） | `vue`、可选 `axios` | 从子路径导入 | 支持    |
 | [`@vueboot/mapper`](packages/mapper/README.md)           | 零依赖纯函数取值与实体映射                                            | 无        | 可独立用于 Node / SSR | 支持         |
 | [`@vueboot/helper`](packages/helper/README.md)           | 零依赖断言 / 验证 / 字符串 / 数字与格式化 / 随机 / 对象 / 函数 / 颜色工具 | 无        | 可独立用于 Node / SSR | 支持         |
 
@@ -201,7 +201,7 @@ assertToInteger("42", { coerce: true }); // 42，断言失败按约定抛 TypeEr
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | `@vueboot/http`        | 以 `createHttp` 单入口装配 Axios：JWT / JWT + API-KEY / API-KEY 三种认证组合、单飞刷新与重放安全、三种持久化策略、跨 Tab 同步与 Web Locks 刷新单飞、响应解包、错误归一化、只读会话视图（`0.9.0`）；`refresh` 可省略，未配置时仅做注入与持久化。 | [用法](packages/http/README.md) · [API](packages/http/docs/API.md)               |
 | `@vueboot/event`       | 零第三方依赖的核心 + Vue 插件：`useEvent` / `useEventOnce` 随组件卸载自动清理，`eventBus` 支持组件外手动管理，多 App / SSR 可隔离，`@vueboot/event/core` 可在非 Vue 环境使用。 | [用法](packages/event/README.md) · [API](packages/event/docs/API.md)         |
-| `@vueboot/composables` | 模块级只读响应式环境状态：`useEnvironment` 管理主题（含跨标签页同步）与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useSyncHttp` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
+| `@vueboot/composables` | 模块级只读响应式环境状态：`useEnvironment` 管理主题（含跨标签页同步）与横竖屏，`useUserAgent` 解析系统 / 浏览器 / App 容器；另提供 `use-http` 子路径的 `useHttp` / `useHttpPromise` 请求封装，并附无 Vue 依赖的纯函数入口。 | [用法](packages/composables/README.md) · [API](packages/composables/docs/API.md) |
 | `@vueboot/mapper`      | 零依赖纯函数取值与实体映射：候选键按序回退、类型不符自动兜底、原型链安全、`MapperError` 聚合全部问题，链式与声明式两套入口行为一致。                                                                               | [用法](packages/mapper/README.md) · [API](packages/mapper/docs/API.md)       |
 | `@vueboot/helper`      | 零依赖工具函数：断言（带类型收窄与 `assertTo*` 返回包装，支持严格 JSON 数字 `coerce`）、空值与格式校验（含邮箱、URL、手机号、身份证、信用代码）、ASCII 命名转换、文本清理脱敏、数字区间与精度、金额 / 字节 / K·W 格式化、随机字符串 / 随机整数与浮点（`randomIntegerWith` / `randomFloatWith`）、深拷贝合并、防抖节流、布尔转换、MIME 映射与颜色工具（HEX / rgb 解析、OKLCH 调整、对比度与色差）。 | [用法](packages/helper/README.md) · [API](packages/helper/docs/API.md)     |
 
@@ -244,7 +244,7 @@ pnpm build         # 所有包（tsup → dist）
 pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.config.ts）会失败
 ```
 
-最近一次全量结果（65 个测试文件 / 1629 条用例）：
+最近一次全量结果（65 个测试文件 / 1632 条用例）：
 
 | 包 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- | --- |

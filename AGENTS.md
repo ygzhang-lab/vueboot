@@ -10,11 +10,11 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 | ---------------------- | ---------------------- | ---------- | ---------- | ------------------- | ---- |
 | `@vueboot/http`        | `packages/http`        | axios      | 无         | 9 / 476             | [README](packages/http/README.md) · [API](packages/http/docs/API.md) · [AGENTS](packages/http/AGENTS.md) |
 | `@vueboot/event`       | `packages/event`       | vue        | `./core`   | 4 / 155             | [README](packages/event/README.md) · [API](packages/event/docs/API.md) · [AGENTS](packages/event/AGENTS.md) |
-| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | `./user-agent`、`./orientation`、`./environment`、`./use-user-agent`、`./use-http` | 34 / 451 | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
+| `@vueboot/composables` | `packages/composables` | vue（`use-http` 可选 axios 仅类型） | `./user-agent`、`./orientation`、`./environment`、`./use-user-agent`、`./use-http` | 34 / 454 | [README](packages/composables/README.md) · [API](packages/composables/docs/API.md) · [AGENTS](packages/composables/AGENTS.md) |
 | `@vueboot/mapper`      | `packages/mapper`      | 无         | 无         | 7 / 223             | [README](packages/mapper/README.md) · [API](packages/mapper/docs/API.md) · [AGENTS](packages/mapper/AGENTS.md) |
 | `@vueboot/helper`      | `packages/helper`      | 无         | 无         | 11 / 324            | [README](packages/helper/README.md) · [API](packages/helper/docs/API.md) · [AGENTS](packages/helper/AGENTS.md) |
 
-合计 65 个测试文件 / 1629 条用例。每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`；
+合计 65 个测试文件 / 1632 条用例。每个包的源码在 `packages/<name>/src`，测试在同目录 `__tests__`；
 包根只保留 `README.md` 与 `AGENTS.md`，其余文档统一在 `packages/<name>/docs/`（均随 npm 产物发布）：
 
 - `packages/http/docs/`：`API.md`、`CHANGELOG.md`、`design.md`、`client.md`、`session.md`、`events.md`、`cross-tab.md`
@@ -156,7 +156,7 @@ FAQ 约定：用户高频定制问题（如「如何自定义请求 / 响应拦�
 - 异常断言规范：期望拒绝用 `await expect(promise).rejects...` 或各包 `rejectionOf` 辅助；
   断言抛错用 `expect(() => ...).toThrow(...)`；禁止空 `catch` / 忽略 `.catch` / 用 `try/catch`
   吞测试异常（`try/finally` 仅用于还原 stub / 作用域）；断言运行时错误文本使用英文原文。
-- 当前基线（`pnpm test:coverage` 实测，65 个测试文件 / 1629 条用例）：
+- 当前基线（`pnpm test:coverage` 实测，65 个测试文件 / 1632 条用例）：
 
 | 包 | 语句 | 分支 | 函数 | 行 | 阈值要求 |
 | --- | --- | --- | --- | --- | --- |

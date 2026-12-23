@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AxiosInstance } from "axios";
 import { effectScope } from "vue";
 
-import { setupHttp, useHttp, useSyncHttp } from "../use-http";
+import { setupHttp, useHttp, useHttpPromise, useSyncHttp } from "../use-http";
 import {
   ALL_METHODS,
   DATA_METHODS,
@@ -59,7 +59,7 @@ describe("setupHttp 装配校验", () => {
     }
 
     // 默认实例仍可正常使用
-    expect(useSyncHttp().get).toBeTypeOf("function");
+    expect(useHttpPromise().get).toBeTypeOf("function");
   });
 
   it("缺少任一请求方法（含 getUri）按非法实例处理", () => {
@@ -80,10 +80,10 @@ describe("setupHttp 装配校验", () => {
 
     expect(() => setupHttp(callable as unknown as AxiosInstance)).not.toThrow();
     expect(() =>
-      useSyncHttp({ instance: callable as unknown as AxiosInstance }),
+      useHttpPromise({ instance: callable as unknown as AxiosInstance }),
     ).not.toThrow();
 
-    void useSyncHttp().get("/users");
+    void useHttpPromise().get("/users");
     expect(calls).toHaveLength(1);
   });
 
@@ -93,20 +93,20 @@ describe("setupHttp 装配校验", () => {
     setupHttp(first.instance);
     setupHttp(second.instance);
 
-    void useSyncHttp().get("/users");
+    void useHttpPromise().get("/users");
     expect(first.calls).toHaveLength(0);
     expect(second.calls).toHaveLength(1);
 
     setupHttp(null);
-    expect(() => useSyncHttp()).toThrow(TypeError);
+    expect(() => useHttpPromise()).toThrow(TypeError);
     expect(() => useHttp()).toThrow(TypeError);
   });
 
-  it("默认实例在 useHttp / useSyncHttp 调用时快照", () => {
+  it("默认实例在 useHttp / useHttpPromise 调用时快照", () => {
     const first = createFakeAxios();
     const second = createFakeAxios();
     setupHttp(first.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const reactive = useHttp();
 
     setupHttp(second.instance);
@@ -118,10 +118,10 @@ describe("setupHttp 装配校验", () => {
   });
 });
 
-describe("useHttp / useSyncHttp 选项与入参兜底", () => {
+describe("useHttp / useHttpPromise 选项与入参兜底", () => {
   it("没有默认实例且未传 instance 时抛 TypeError", () => {
-    expect(() => useSyncHttp()).toThrow(TypeError);
-    expect(() => useSyncHttp({})).toThrow(TypeError);
+    expect(() => useHttpPromise()).toThrow(TypeError);
+    expect(() => useHttpPromise({})).toThrow(TypeError);
     expect(() => useHttp()).toThrow(TypeError);
     expect(() => useHttp({ instance: null })).toThrow(TypeError);
   });
@@ -142,7 +142,7 @@ describe("useHttp / useSyncHttp 选项与入参兜底", () => {
       revoked,
     ];
     for (const options of optionsList) {
-      const sync = useSyncHttp(options as never);
+      const sync = useHttpPromise(options as never);
       void sync.get("/x");
     }
     expect(calls).toHaveLength(optionsList.length);
@@ -153,23 +153,23 @@ describe("useHttp / useSyncHttp 选项与入参兜底", () => {
     const custom = createFakeAxios();
     setupHttp(fallback.instance);
 
-    const sync = useSyncHttp({ instance: custom.instance });
+    const sync = useHttpPromise({ instance: custom.instance });
     void sync.get("/x");
     expect(custom.calls).toHaveLength(1);
     expect(fallback.calls).toHaveLength(0);
 
     expect(() =>
-      useSyncHttp({ instance: {} as AxiosInstance }),
+      useHttpPromise({ instance: {} as AxiosInstance }),
     ).toThrow(TypeError);
     expect(() =>
       useHttp({ instance: [] as unknown as AxiosInstance }),
     ).toThrow(TypeError);
     expect(() =>
-      useSyncHttp({ instance: throwingProxy({}) as AxiosInstance }),
+      useHttpPromise({ instance: throwingProxy({}) as AxiosInstance }),
     ).toThrow(TypeError);
 
     // instance: null 使用默认实例
-    void useSyncHttp({ instance: null }).get("/y");
+    void useHttpPromise({ instance: null }).get("/y");
     expect(fallback.calls).toHaveLength(1);
   });
 
@@ -180,7 +180,7 @@ describe("useHttp / useSyncHttp 选项与入参兜底", () => {
     const scope = effectScope();
     let promise: Promise<unknown>;
     scope.run(() => {
-      promise = useSyncHttp({ autoCancel: "false" as unknown as boolean }).get(
+      promise = useHttpPromise({ autoCancel: "false" as unknown as boolean }).get(
         "/x",
       );
     });
@@ -190,22 +190,22 @@ describe("useHttp / useSyncHttp 选项与入参兜底", () => {
     await expect(promise!).rejects.toMatchObject({ code: "ERR_CANCELED" });
   });
 
-  it("useSyncHttp 忽略 immediate 选项", () => {
+  it("useHttpPromise 忽略 immediate 选项", () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
 
-    void useSyncHttp({ immediate: false } as unknown as {
+    void useHttpPromise({ immediate: false } as unknown as {
       instance?: AxiosInstance;
     }).get("/x");
     expect(calls).toHaveLength(1);
   });
 });
 
-describe("useSyncHttp 请求转发", () => {
+describe("useHttpPromise 请求转发", () => {
   it("所有方法按 axios 签名转发并返回响应", async () => {
     const { instance, methods, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const config = { headers: { "X-Test": "1" } };
     const data = { name: "vueboot" };
@@ -258,7 +258,7 @@ describe("useSyncHttp 请求转发", () => {
   it("自定义配置字段被剥离，调用方配置不被修改", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const config = {
       timeout: 100,
@@ -289,7 +289,7 @@ describe("useSyncHttp 请求转发", () => {
   it("同一配置对象多次请求不串用 signal", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const config = { timeout: 10 };
 
     await sync.get("/a", config);
@@ -306,7 +306,7 @@ describe("useSyncHttp 请求转发", () => {
   it("config 为 null / 非对象 / 数组 / 抛错 Proxy 时按空配置处理", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     await sync.get("/x", null);
     await sync.get("/x", [] as never);
@@ -322,7 +322,7 @@ describe("useSyncHttp 请求转发", () => {
   it("非法 cancelKey / immediate 字段被忽略", async () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     await sync.get("/x", {
       cancelKey: "",
@@ -342,7 +342,7 @@ describe("useSyncHttp 请求转发", () => {
     });
     setupHttp(instance);
 
-    expect(useSyncHttp().getUri({ url: "/users" })).toBe(
+    expect(useHttpPromise().getUri({ url: "/users" })).toBe(
       "https://api/users",
     );
   });
@@ -354,7 +354,7 @@ describe("useSyncHttp 请求转发", () => {
       return Promise.resolve(createResponse({ ok: true }));
     });
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     await expect(sync.get("/x")).rejects.toBe(boom);
     expect(sync.pendingCount).toBe(0);
@@ -364,7 +364,7 @@ describe("useSyncHttp 请求转发", () => {
   it("实例缺少方法时返回 rejected Promise", async () => {
     const { instance, methods } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     // 装配校验后方法被删除：调用必须走 rejected Promise 而不是同步抛错
     delete methods.get;
 
@@ -375,7 +375,7 @@ describe("useSyncHttp 请求转发", () => {
   it("并发请求只维护实例计数，结果由各自 Promise 交付", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const failPromise = sync.get("/fail");
     const successPromise = sync.get("/ok");
@@ -408,7 +408,7 @@ describe("useSyncHttp 请求转发", () => {
       return Promise.resolve(null);
     });
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     await expect(sync.get("/x")).resolves.toBeDefined();
     await expect(sync.post("/y")).resolves.toBeNull();
@@ -418,7 +418,7 @@ describe("useSyncHttp 请求转发", () => {
   it("方法可解构、状态属性为只读解包值", () => {
     const { instance } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const { get, loading, pendingCount, cancel, cancelAll } = sync;
 
     expect(typeof get).toBe("function");
@@ -430,10 +430,10 @@ describe("useSyncHttp 请求转发", () => {
     expect((sync as unknown as { loading: boolean }).loading).toBe(false);
   });
 
-  it("useHttp / useSyncHttp 返回对象不含实例级 data / error / clearError", () => {
+  it("useHttp / useHttpPromise 返回对象不含实例级 data / error / clearError", () => {
     const { instance } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const http = useHttp();
 
     for (const api of [sync, http] as unknown as Array<
@@ -449,11 +449,11 @@ describe("useSyncHttp 请求转发", () => {
   });
 });
 
-describe("useSyncHttp 取消", () => {
+describe("useHttpPromise 取消", () => {
   it("用户 signal 取消单个请求，监听在 settle 后解绑", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const signal = createFakeSignal();
 
     const promise = sync.get("/x", { signal: signal as unknown as AbortSignal });
@@ -471,7 +471,7 @@ describe("useSyncHttp 取消", () => {
   it("用户 signal 已取消时立即取消请求并透传 reason", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const signal = createFakeSignal();
     signal.aborted = true;
     signal.reason = "already";
@@ -486,7 +486,7 @@ describe("useSyncHttp 取消", () => {
     const { instance, calls } = createFakeAxios();
     setupHttp(instance);
 
-    await useSyncHttp().get("/x", {
+    await useHttpPromise().get("/x", {
       signal: { not: "a signal" } as unknown as AbortSignal,
     });
     const forwarded = calls[0]!.args[1] as Record<string, unknown>;
@@ -496,7 +496,7 @@ describe("useSyncHttp 取消", () => {
   it("signal 的 addEventListener / removeEventListener 抛错时仍正常请求", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const signal = createFakeSignal();
     signal.addEventListener.mockImplementation(() => {
       throw new Error("add boom");
@@ -519,7 +519,7 @@ describe("useSyncHttp 取消", () => {
   it("cancelAll 取消全部在途请求，幂等且支持 reason", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const first = sync.get("/a");
     const second = sync.get("/b");
@@ -539,7 +539,7 @@ describe("useSyncHttp 取消", () => {
   it("cancel(cancelKey) 只取消对应 key 的请求", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const keyed = sync.get("/keyed", { cancelKey: "k" });
     const other = sync.get("/other", { cancelKey: "other" });
@@ -554,7 +554,7 @@ describe("useSyncHttp 取消", () => {
   it("cancel 对空 key / 非字符串 / 不存在的 key 无操作", () => {
     const { instance } = createFakeAxios();
     setupHttp(instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     expect(() => sync.cancel("")).not.toThrow();
     expect(() => sync.cancel(123 as unknown as string)).not.toThrow();
@@ -564,7 +564,7 @@ describe("useSyncHttp 取消", () => {
   it("同 cancelKey 新请求自动取消旧请求，旧请求 settle 不误删新映射", async () => {
     const { fake } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const first = sync.get("/a", { cancelKey: "search" });
     const second = sync.get("/b", { cancelKey: "search" });
@@ -582,7 +582,7 @@ describe("useSyncHttp 取消", () => {
   it("同 cancelKey 旧请求在途时成功被取消；不同 key 互不影响", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const a = sync.get("/a", { cancelKey: "a" });
     const b = sync.get("/b", { cancelKey: "b" });
@@ -596,11 +596,11 @@ describe("useSyncHttp 取消", () => {
     expect(sync.pendingCount).toBe(0);
   });
 
-  it("不同 useSyncHttp 运行时的 cancelKey 互相隔离", async () => {
+  it("不同 useHttpPromise 运行时的 cancelKey 互相隔离", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const one = useSyncHttp();
-    const two = useSyncHttp();
+    const one = useHttpPromise();
+    const two = useHttpPromise();
 
     const p1 = one.get("/a", { cancelKey: "same" });
     const p2 = two.get("/b", { cancelKey: "same" });
@@ -614,7 +614,7 @@ describe("useSyncHttp 取消", () => {
   it("取消不覆盖既有失败，后续请求仍可成功", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const bad = sync.get("/bad");
     const failure = new Error("boom");
@@ -647,7 +647,7 @@ describe("useSyncHttp 取消", () => {
       return Promise.reject(current.error);
     });
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     for (const item of errors) {
       await expect(sync.get("/x")).rejects.toBe(item.error);
@@ -660,7 +660,7 @@ describe("useSyncHttp 取消", () => {
     const error = throwingProxy({});
     const fake = createFakeAxios(() => Promise.reject(error));
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     await expect(sync.get("/x")).rejects.toBe(error);
     expect(sync.pendingCount).toBe(0);
@@ -670,7 +670,7 @@ describe("useSyncHttp 取消", () => {
   it("返回的 Promise 拒绝时错误原样抛出", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
     const promise = sync.get("/x");
     const error = new Error("original");
     requests[0]!.reject(error);
@@ -678,7 +678,7 @@ describe("useSyncHttp 取消", () => {
   });
 });
 
-describe("useSyncHttp 作用域自动取消", () => {
+describe("useHttpPromise 作用域自动取消", () => {
   it("scope 销毁时自动取消在途请求", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
@@ -686,7 +686,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     const scope = effectScope();
     let promise!: Promise<unknown>;
     scope.run(() => {
-      promise = useSyncHttp().get("/x");
+      promise = useHttpPromise().get("/x");
     });
     expect(requests).toHaveLength(1);
     scope.stop();
@@ -702,7 +702,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     const scope = effectScope();
     let promise!: Promise<{ data: unknown }>;
     scope.run(() => {
-      promise = useSyncHttp({ autoCancel: false }).get("/x") as Promise<{
+      promise = useHttpPromise({ autoCancel: false }).get("/x") as Promise<{
         data: unknown;
       }>;
     });
@@ -715,7 +715,7 @@ describe("useSyncHttp 作用域自动取消", () => {
   it("无活跃 scope 时可正常工作，手动 cancelAll 生效", async () => {
     const { fake, requests } = createControlledFakeAxios();
     setupHttp(fake.instance);
-    const sync = useSyncHttp();
+    const sync = useHttpPromise();
 
     const promise = sync.get("/x");
     sync.cancelAll();
@@ -728,7 +728,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     setupHttp(fake.instance);
     vi.stubGlobal("AbortController", undefined);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const promise = sync.get("/x");
       expect(requests[0]!.config).not.toHaveProperty("signal");
       expect(() => sync.cancelAll("stop")).not.toThrow();
@@ -744,7 +744,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     setupHttp(fake.instance);
     vi.stubGlobal("AbortController", undefined);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const signal = createFakeSignal();
       const promise = sync.get("/x", {
         signal: signal as unknown as AbortSignal,
@@ -768,7 +768,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     }
     vi.stubGlobal("AbortController", BrokenAbortController);
     try {
-      await useSyncHttp().get("/x");
+      await useHttpPromise().get("/x");
       const forwarded = calls[0]!.args[1] as Record<string, unknown>;
       expect(forwarded).not.toHaveProperty("signal");
     } finally {
@@ -791,7 +791,7 @@ describe("useSyncHttp 作用域自动取消", () => {
     }
     vi.stubGlobal("AbortController", ThrowingAbortController);
     try {
-      const sync = useSyncHttp();
+      const sync = useHttpPromise();
       const promise = sync.get("/x");
       expect(() => sync.cancelAll()).not.toThrow();
       requests[0]!.resolve({ ok: true });
@@ -846,5 +846,40 @@ describe("服务端 setupHttp 告警（1.1.0）", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("useSyncHttp 兼容别名（@deprecated，2.x 移除）", () => {
+  it("行为与 useHttpPromise 一致：转发请求、取消与状态计数", async () => {
+    const { instance, calls } = createFakeAxios();
+    setupHttp(instance);
+
+    const legacy = useSyncHttp();
+    const current = useHttpPromise();
+    const legacyResponse = await legacy.get("/legacy");
+    const currentResponse = await current.get("/current");
+
+    expect(legacyResponse.data).toEqual({ ok: true });
+    expect(currentResponse.data).toEqual({ ok: true });
+    expect(calls.map((call: FakeCall) => call.args[0])).toEqual([
+      "/legacy",
+      "/current",
+    ]);
+    expect(legacy.pendingCount).toBe(0);
+    expect(legacy.loading).toBe(false);
+    expect(legacy.getUri({ url: "/uri" })).toBe("/uri");
+  });
+
+  it("与 useHttpPromise 共用同一套入参校验（非法 / 缺失实例抛 TypeError）", () => {
+    expect(() => useSyncHttp()).toThrow(TypeError);
+    expect(() => useSyncHttp({ instance: {} as AxiosInstance })).toThrow(
+      TypeError,
+    );
+  });
+
+  it("子路径入口同时导出 useHttpPromise 与兼容别名 useSyncHttp", async () => {
+    const legacyEntry = await import("../use-http");
+    expect(legacyEntry.useHttpPromise).toBeTypeOf("function");
+    expect(legacyEntry.useSyncHttp).toBeTypeOf("function");
   });
 });

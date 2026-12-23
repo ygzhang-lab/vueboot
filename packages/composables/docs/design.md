@@ -23,12 +23,12 @@
        └─ @vueboot/composables/orientation（src/orientation.ts）
 
 @vueboot/composables/use-http（src/useHttp.ts，独立子路径）
-  └─ setupHttp / useHttp / useSyncHttp：Axios 请求封装，axios 仅作类型引用
+  └─ setupHttp / useHttp / useHttpPromise：Axios 请求封装，axios 仅作类型引用
 ```
 
 - **环境状态**：主题（`auto` / `light` / `dark`）、横竖屏与视口尺寸，自动同步到 `<html>` 属性与 `.light` / `.dark` class。
 - **User-Agent**：解析操作系统、设备形态、浏览器 / 内核、App 容器与版本，并提供版本比较与能力探查。
-- **HTTP 请求封装**：对接任意 axios 实例，提供响应式请求句柄（`useHttp`）与 Promise 风格（`useSyncHttp`），处理取消、`cancelKey` 互斥与 loading / pendingCount。
+- **HTTP 请求封装**：对接任意 axios 实例，提供响应式请求句柄（`useHttp`）与 Promise 风格（`useHttpPromise`），处理取消、`cancelKey` 互斥与 loading / pendingCount。
 - **纯函数与能力探查入口**：`parseUserAgent` / `resolveOrientation` / 版本工具与能力探查不依赖 Vue，可在 Node / SSR 中按请求显式调用（能力探查在 SSR 下返回安全默认值）。
 
 ## 核心设计取舍
@@ -107,7 +107,7 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
 
 `@vueboot/composables/use-http` 是独立子路径，不从主入口导出；源码只做 `import type` 引用 axios 类型，`axios` 声明为可选 peer 依赖（`peerDependenciesMeta.axios.optional`），构建产物不含 axios 运行时 import。
 
-- 模块级只保存 `setupHttp` 注入的默认实例；每次 `useHttp()` / `useSyncHttp()` 调用时快照，之后 `setupHttp` 变化不影响已创建实例。
+- 模块级只保存 `setupHttp` 注入的默认实例；每次 `useHttp()` / `useHttpPromise()` 调用时快照，之后 `setupHttp` 变化不影响已创建实例。
 - 每次调用创建独立 runtime（`pendingCount`、`controllers`、`keyed`、`cancel` / `cancelAll`），两种风格共享 `dispatch` 与取消逻辑但不共享状态。
 - 实例级响应式状态只有 `loading` 与 `pendingCount`；没有实例级 `data` / `error` / `clearError`。响应式请求的结果与错误由各自的 `HttpRequestHandle` 持有，Promise 风格只通过 Promise 交付。
 - 每个请求（含每次 `execute()`）创建独立 `AbortController`，合并用户 `config.signal`，settle 时解绑监听；`AbortController` 不可用时降级为不注入内部 signal，`cancel` / `cancelAll`、句柄 `cancel()` 与同 `cancelKey` 替换取消为空操作。
@@ -115,7 +115,7 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
 - 取消按结构化错误形状判断（`ERR_CANCELED` / `__CANCEL__ === true` / `name === "CanceledError"`），不写句柄 `error`，正常扣减 `pendingCount`。
 - `autoCancel` 严格为 `true`（默认）且存在活跃 `getCurrentScope()` 时注册 `onScopeDispose(cancelAll)`；无 scope 不注册、不告警。
 
-执行细节、状态机与边界见 [HTTP 请求专题](./http.md) 与 [API](./API.md#setuphttp--usehttp--usesynchttp)。
+执行细节、状态机与边界见 [HTTP 请求专题](./http.md) 与 [API](./API.md#setuphttp--usehttp--usehttppromise)。
 
 ### 入参兜底与异常安全
 
@@ -126,8 +126,8 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
   - 入口按白名单**逐字段**拷贝：单个字段 getter 抛错只丢弃该字段，其余字段继续生效；后续不再读取原输入对象的其它字段（嵌套 `clientHints` / 自定义 `storage` 按各自路径处理）；
   - `useEventListener` 对空 target、非法 event / listener、抛错 target 返回 `noop`；
   - `ComposablesPlugin.install` 对非法 app 跳过安装（dev 告警），对非对象 / 数组 / revoked Proxy options 按缺省处理；
-  - `useHttp` / `useSyncHttp` 的 `options` 与请求 `config` 按字段容错；`cancelKey` 仅非空字符串、`immediate` / `autoCancel` 仅严格 boolean；用户 signal 需具备 `addEventListener` / `removeEventListener`。
-- **文档化 `TypeError`**：仅 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例。
+  - `useHttp` / `useHttpPromise` 的 `options` 与请求 `config` 按字段容错；`cancelKey` 仅非空字符串、`immediate` / `autoCancel` 仅严格 boolean；用户 signal 需具备 `addEventListener` / `removeEventListener`。
+- **文档化 `TypeError`**：仅 `setupHttp` 非法实例，以及 `useHttp` / `useHttpPromise` 显式传入非法 `options.instance` 或没有可用默认实例。
 - **存储 / DOM 读取异常**：`storage` 仅接受具备 `getItem` / `setItem` / `removeItem` 方法的非数组对象；revoked Proxy / 抛错 getter 按不可用处理；`window.localStorage` 访问抛错时退化为纯内存；`parseUserAgent` / `resolveOrientation` 输入的数组（含带自有属性）与 revoked Proxy 按空快照 / 全部读数不可用处理。
 - **`Array.isArray` 对 revoked Proxy 会抛原生 `TypeError`**：相关形状守卫都在 `try/catch` 内调用（`isAxiosInstanceLike`、`isStorageLike`、`useColorMode` / `setupEnvironment` 的 options 守卫、`useHttp` 的 `options` / `parseConfig`、`ComposablesPlugin` 的 `readPluginOptions`）。
 
@@ -139,7 +139,7 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
 2. **包边界**：不 import 其他 `@vueboot/*` 包，不引入应用层代码、配置、日志实现、store；`use-http` 只 `import type` 引用 axios。
 3. **DOM / SSR 安全**：访问 `window` / `document` / `navigator` / `localStorage` 前必须守卫；模块加载不读取任何浏览器属性、不注册监听、不读布局、不写 DOM（仅做 `typeof` SSR 判定）。
 4. **生产判断**：只用 `import.meta.env?.DEV`，禁止 `process`；生产构建不输出开发期警告。
-5. **只读契约**：`useEnvironment` / `useUserAgent` / `useHttp` / `useSyncHttp` 与请求句柄不暴露可写内部 ref；唯一写入口是 `setThemeMode`、`refreshUserAgent`、直接使用 `useColorMode()` 返回的可写 ref，以及请求句柄方法 / 运行时 `cancel` / `cancelAll`。
+5. **只读契约**：`useEnvironment` / `useUserAgent` / `useHttp` / `useHttpPromise` 与请求句柄不暴露可写内部 ref；唯一写入口是 `setThemeMode`、`refreshUserAgent`、直接使用 `useColorMode()` 返回的可写 ref，以及请求句柄方法 / 运行时 `cancel` / `cancelAll`。
 6. **无 Vue 依赖的子路径**：`@vueboot/composables/user-agent` 与 `@vueboot/composables/orientation` 不依赖 Vue 运行时；`user-agent` 中的能力探查会读取 `navigator` / `window`，但全部守卫降级，纯解析与版本工具不访问环境。
 7. **浏览器基线**：使用 ES2020 语法与标准 `AbortController` / `Promise`；不支持的环境按文档降级。
 8. **配置一次性**：`storageKey` / `lightClass` / `darkClass` 只在首次初始化时读取，之后固定；`useColorMode` 直接调用时 options 每次调用读取。
@@ -172,7 +172,7 @@ viewport 只从 `window.innerWidth` / `documentElement.clientWidth` 回退读取
 - **自定义主题 selector / attribute / 多模式 / 自定义序列化 / `writeDefaults: false`**：本包未实现（见 [API 与 VueUse 的差异](./API.md#与-vueuse-的差异)）；`useColorMode` 固定操作 `<html>` class 与三值主题。
 - **需要本包自动规范化 class 名**：`lightClass` / `darkClass` 只接受单个 class 名，原样交给 `classList.toggle`，不做 trim / 拆分 / 校验（非字符串与空串会被忽略）；带前导 `.` / 空格 / 逗号属于使用方错误。
 - **需要持续观测 UA 或窗口缩放时重算 UA 形态**：UA 只在首次调用、`pageshow` 与 `refreshUserAgent()` 重算；`screenShortSide` 只在解析时采样一次。
-- **需要 session 刷新、认证注入、响应信封解包、错误归一化**：不在本包范围内；本包 `useHttp` / `useSyncHttp` 只做请求执行、取消与响应式句柄，这些能力属于 `@vueboot/http` 或应用层。
+- **需要 session 刷新、认证注入、响应信封解包、错误归一化**：不在本包范围内；本包 `useHttp` / `useHttpPromise` 只做请求执行、取消与响应式句柄，这些能力属于 `@vueboot/http` 或应用层。
 - **没有 `AbortController` 的极端环境**：`useHttp` 仍可发请求，但内部取消 / `cancelKey` 互斥 / 作用域自动取消为空操作（有合法用户 signal 时仍透传）。
 - **期望 `useHttp` 提供实例级 `data` / `error`**：从 0.9.0 起实例级只保留 `loading` / `pendingCount` 与取消方法，结果与错误读各自的请求句柄或 Promise。
 - **需要 `console.warn` 被生产构建移除之外的自定义日志**：开发期告警固定走 `console.warn`，没有 logger 注入点。

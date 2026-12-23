@@ -18,7 +18,7 @@
 
 **Tree-shaking**：支持（ESM only + `sideEffects: false`，模块求值无副作用，按名导入即可移除未使用的导出）。
 
-`@vueboot/composables` 把每个 Vue 3 项目都要写一遍的环境判断收敛成两行调用：主题（`auto` / `light` / `dark`）、横竖屏、视口尺寸，以及 UA 解析出的系统 / 浏览器 / 内核 / App 容器。状态是模块级单例的只读响应式对象，同时自动同步到 `<html>` 属性和 `.light` / `.dark` class，CSS 可以直接使用。另有 `@vueboot/composables/use-http` 子路径对接任意 axios 实例，提供响应式请求句柄（`useHttp`）与 Promise 风格（`useSyncHttp`）。
+`@vueboot/composables` 把每个 Vue 3 项目都要写一遍的环境判断收敛成两行调用：主题（`auto` / `light` / `dark`）、横竖屏、视口尺寸，以及 UA 解析出的系统 / 浏览器 / 内核 / App 容器。状态是模块级单例的只读响应式对象，同时自动同步到 `<html>` 属性和 `.light` / `.dark` class，CSS 可以直接使用。另有 `@vueboot/composables/use-http` 子路径对接任意 axios 实例，提供响应式请求句柄（`useHttp`）与 Promise 风格（`useHttpPromise`）。
 
 依赖：`vue` 3.5+（peer `^3.5.0`）；`use-http` 子路径另需 `axios` 1.7+（可选 peer 依赖，仅类型引用，运行时零依赖）。
 
@@ -30,7 +30,7 @@
 
 - **环境状态**：`useEnvironment()` 返回主题模式、暗色状态、横竖屏、视口宽高与方向来源；`setupEnvironment(options)` 在首次初始化前配置主题 key 与第三方 UI 的亮 / 暗 class；
 - **User-Agent 状态**：`useUserAgent()` 返回平台、设备形态、浏览器品牌 / 内核、App 容器与版本；`ua.refreshUserAgent()` 主动刷新，Android 系统版本通过 UA-CH 异步补写；
-- **HTTP 请求封装**：`@vueboot/composables/use-http` 子路径提供 `setupHttp`、`useHttp`、`useSyncHttp`，统一处理取消、`cancelKey` 互斥、loading / pendingCount 与响应式句柄状态；
+- **HTTP 请求封装**：`@vueboot/composables/use-http` 子路径提供 `setupHttp`、`useHttp`、`useHttpPromise`，统一处理取消、`cancelKey` 互斥、loading / pendingCount 与响应式句柄状态；
 - **插件与工具函数**：`ComposablesPlugin` 安装后提供全局 `$env`；`useColorMode`、`usePreferredDark`、`useEventListener` 作为包内实现同时导出；
 - **纯函数子路径**：`@vueboot/composables/user-agent`（`parseUserAgent` / 能力探查 / 版本工具）与 `@vueboot/composables/orientation`（`resolveOrientation`）不依赖 Vue；`parseUserAgent` / `resolveOrientation` 不读运行时环境，能力探查对 `navigator` / `window` 有守卫并在 SSR 降级，可在 Node / SSR 中按请求使用。
 
@@ -63,7 +63,7 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 - **版本工具**：`compareVersion` / `isVersionAtLeast` / `isVersionKnown`（纯函数），区分「低版本」与「拿不到版本」。
 - **HTTP 请求封装**：响应式句柄与 Promise 风格共用执行逻辑；独立 `AbortController`、`cancelKey` 同运行时互斥、作用域自动取消、`execute()` 重试与竞态保护；`axios` 仅类型引用，运行时零依赖。
 - **懒初始化与 tree-shaking（0.4.0）**：import 时不解析 UA、不注册监听、不访问 DOM；初始化推迟到首次调用，打包器可按导出摇树。
-- **入参兜底与异常安全**：公开入口对 `null` / 非对象 / 数组 / 字段类型错误 / Proxy / 抛错 getter / revoked Proxy 按契约兜底；非法访问不抛原生 `TypeError`（唯一文档化 `TypeError` 是 `setupHttp` 非法实例与 `useHttp` / `useSyncHttp` 无可用实例 / 显式非法 `options.instance`）。`useHttp` / `useSyncHttp` 实例级没有 `data` / `error` / `clearError`，结果与错误只在请求句柄 / Promise。
+- **入参兜底与异常安全**：公开入口对 `null` / 非对象 / 数组 / 字段类型错误 / Proxy / 抛错 getter / revoked Proxy 按契约兜底；非法访问不抛原生 `TypeError`（唯一文档化 `TypeError` 是 `setupHttp` 非法实例与 `useHttp` / `useHttpPromise` 无可用实例 / 显式非法 `options.instance`）。`useHttp` / `useHttpPromise` 实例级没有 `data` / `error` / `clearError`，结果与错误只在请求句柄 / Promise。
 - **SSR 安全**：无 DOM 时状态退化为 `0` / `false` / 竖屏 / 空快照，不抛错；纯函数子路径可在服务端按请求显式调用。
 - **插件安装**：`app.use(ComposablesPlugin, options)` 安装即初始化并挂载 `$env`；`app` 形状非法时跳过并在 dev 告警。
 
@@ -86,7 +86,7 @@ await ua.refreshUserAgent(); // 主动重新解析（例如切换了桌面/移�
 | [设计说明](./docs/design.md) | 核心设计、约束、依赖、适用于 / 不适用场景、职责边界 |
 | [环境与主题](./docs/environment.md) | `useEnvironment` / `setupEnvironment` / `useColorMode`、方向判定、DOM 副作用、跨标签页同步、初始化失败回滚、SSR 与 HMR |
 | [User-Agent](./docs/user-agent.md) | 快照刷新、UA-CH、平台 / 形态 / 系统版本、浏览器与内核、App 容器、能力探查、版本工具、SSR 限制 |
-| [HTTP 请求](./docs/http.md) | `setupHttp`、`useHttp` 响应式句柄、`useSyncHttp`、取消与 `cancelKey`、配置兜底、状态机 |
+| [HTTP 请求](./docs/http.md) | `setupHttp`、`useHttp` 响应式句柄、`useHttpPromise`、取消与 `cancelKey`、配置兜底、状态机 |
 | [插件与工具函数](./docs/utilities.md) | `ComposablesPlugin`、`usePreferredDark`、`useEventListener` |
 
 ## 2 安装
@@ -112,7 +112,7 @@ pnpm add axios
   → 主题模式与暗色适配（useEnvironment / setThemeMode / Vant class）
   → 横竖屏与视口状态（方向判定与自动更新）
   → User-Agent 状态、能力探查与版本门控（useUserAgent / 纯函数）
-  → HTTP 请求封装（setupHttp / useHttp / useSyncHttp）
+  → HTTP 请求封装（setupHttp / useHttp / useHttpPromise）
   → 插件与工具函数（ComposablesPlugin / usePreferredDark / useEventListener）
   → 按需引入、窄入口与 tree-shaking
   → 落地推荐、安全实践与边界提醒
@@ -269,7 +269,7 @@ await ua.refreshUserAgent(); // 主动重新解析（如切换桌面/移动模�
 - **能力探查与纯函数**：`detectDeviceCapabilities()` / `detectTouchSupport()` / `parseUserAgent()` 从 `@vueboot/composables/user-agent` 导入，不依赖 Vue；服务端按请求头判断时用 `parseUserAgent({ userAgent })`（见 FAQ d 与 [User-Agent 专题](./docs/user-agent.md)）。
 - 完整解析规则、App 容器 / 内核 / 品牌识别顺序、UA-CH 细节见 [User-Agent 专题](./docs/user-agent.md) 与 [docs/API.md](./docs/API.md#useuseragent)。
 
-### 3.5 HTTP 请求封装（`useHttp` / `useSyncHttp`）
+### 3.5 HTTP 请求封装（`useHttp` / `useHttpPromise`）
 
 HTTP 请求封装只从 `@vueboot/composables/use-http` 子路径导入（不进入主入口，未安装 axios 的项目不受影响）。先在应用入口注入你的 axios 实例（可以是 `@vueboot/http` 的 `createHttp()` 返回的 `http`）：
 
@@ -280,13 +280,13 @@ import { http } from "@/http";
 setupHttp(http);
 ```
 
-每次使用时可自由选择风格。二者共用 `setupHttp` 注入的默认 axios 实例与同一套请求执行 / 取消逻辑，但每次调用 `useHttp()` / `useSyncHttp()` 都会创建独立 runtime：
+每次使用时可自由选择风格。二者共用 `setupHttp` 注入的默认 axios 实例与同一套请求执行 / 取消逻辑，但每次调用 `useHttp()` / `useHttpPromise()` 都会创建独立 runtime：
 
 ```ts
-import { useHttp, useSyncHttp } from "@vueboot/composables/use-http";
+import { useHttp, useHttpPromise } from "@vueboot/composables/use-http";
 
 // Promise 风格：方法与 axios 签名一致
-const { get, post } = useSyncHttp();
+const { get, post } = useHttpPromise();
 const res = await get<User[]>("/users");
 
 // 响应式风格：返回响应式句柄，模板直接写 handle.loading / handle.data
@@ -320,12 +320,12 @@ const detail = get<User>("/user/1");
 
 - **自动取消**：组件 / 作用域卸载时自动取消在途请求（`autoCancel` 默认 `true`）；`useHttp({ autoCancel: false })` 可关闭。无活跃 scope 时只不自动取消，不告警。
 - **手动取消**：单请求传 `config.signal`、响应式句柄 `handle.cancel(reason?)`，按 `cancelKey` 用实例 `cancel("key")`，全部用 `cancelAll(reason?)`。取消以 `ERR_CANCELED` 判定，不写入句柄 `error`，但正常扣减 `pendingCount`；句柄状态在请求以取消错误 settle 后才进入 `canceled`。
-- **竞态控制**：传 `cancelKey`（仅非空字符串生效），在同一次 `useHttp()` / `useSyncHttp()` 返回的 runtime 内，同 key 的新请求会自动取消旧请求；不同次调用创建的 runtime 之间、不同 axios 实例之间互不影响。
+- **竞态控制**：传 `cancelKey`（仅非空字符串生效），在同一次 `useHttp()` / `useHttpPromise()` 返回的 runtime 内，同 key 的新请求会自动取消旧请求；不同次调用创建的 runtime 之间、不同 axios 实例之间互不影响。
 - **延迟 / 手动执行**：`useHttp({ immediate: false })` 或单次 `get(url, { immediate: false })` 返回 `idle` 句柄（不发请求、不占 `pendingCount`、`promise = null`），调用 `handle.execute()` 发起或再次请求；再次 `execute()` 会先取消同句柄旧请求并隔离旧请求的后续 settle。
-- **多实例项目**：`useHttp({ instance: otherAxios })` / `useSyncHttp({ instance: otherAxios })` 单次覆盖默认实例；显式传入非法实例或没有可用默认实例会同步抛 `TypeError`。
+- **多实例项目**：`useHttp({ instance: otherAxios })` / `useHttpPromise({ instance: otherAxios })` 单次覆盖默认实例；显式传入非法实例或没有可用默认实例会同步抛 `TypeError`。
 - **配置可省略**：所有请求方法的 `config` 都可以省略、传 `undefined` 或 `null`，运行时都按空配置处理；其他非法值（非对象、数组、函数、不可遍历 / revoked Proxy、单个字段 getter 抛错）在运行时也按空配置或丢弃该字段处理。`cancelKey` / `immediate` / `initialData` / `signal` 在转发前被剥离，不修改调用方配置。
-- **实例级状态只有 `loading` / `pendingCount` 与 `cancel` / `cancelAll`**：没有实例级 `data` / `error` / `clearError`。响应式请求的数据、响应、错误、取消状态只由各自的 `HttpRequestHandle` 持有；`useSyncHttp` 只通过返回的 Promise 交付结果或错误。
-- **错误与取消错误**：`useSyncHttp` / `execute()` 返回的 Promise 不吞错，调用方需处理 rejection；响应式句柄内部挂了空 `catch` 防止仅消费模板状态时触发 `unhandledrejection`，显式 `await handle.promise` 仍收到原始 rejection。
+- **实例级状态只有 `loading` / `pendingCount` 与 `cancel` / `cancelAll`**：没有实例级 `data` / `error` / `clearError`。响应式请求的数据、响应、错误、取消状态只由各自的 `HttpRequestHandle` 持有；`useHttpPromise` 只通过返回的 Promise 交付结果或错误。
+- **错误与取消错误**：`useHttpPromise` / `execute()` 返回的 Promise 不吞错，调用方需处理 rejection；响应式句柄内部挂了空 `catch` 防止仅消费模板状态时触发 `unhandledrejection`，显式 `await handle.promise` 仍收到原始 rejection。
 
 `cancelKey` 只在同一个 runtime 内互斥，`cancel("key")` 也只作用于所属 runtime 的登记：
 
@@ -348,7 +348,7 @@ const third = otherHttp.get("/search?q=abc", { cancelKey: "search" });
 > 句柄的 `data` / `error` / `response` / `canceled` / `status` 只属于该次请求；实例上只有
 > `loading`、`pendingCount` 与取消方法。
 
-更完整的配置兜底、句柄状态机、取消 / `AbortController` 降级与错误契约见 [HTTP 请求专题](./docs/http.md) 与 [docs/API.md](./docs/API.md#setuphttp--usehttp--usesynchttp)。
+更完整的配置兜底、句柄状态机、取消 / `AbortController` 降级与错误契约见 [HTTP 请求专题](./docs/http.md) 与 [docs/API.md](./docs/API.md#setuphttp--usehttp--usehttppromise)。
 
 ### 3.6 插件与工具函数
 
@@ -391,7 +391,7 @@ const ua = useUserAgent();
 HTTP 请求封装只从子路径导入，未安装 axios 的项目不受影响：
 
 ```ts
-import { setupHttp, useHttp, useSyncHttp } from "@vueboot/composables/use-http";
+import { setupHttp, useHttp, useHttpPromise } from "@vueboot/composables/use-http";
 ```
 
 纯函数（不依赖 Vue、可在服务端用）走 `@vueboot/composables/user-agent` 与 `@vueboot/composables/orientation`：
@@ -401,7 +401,7 @@ import { parseUserAgent, detectDeviceCapabilities, compareVersion } from "@vuebo
 import { resolveOrientation } from "@vueboot/composables/orientation";
 ```
 
-- 主入口导出集合：`useEnvironment` / `setupEnvironment` / `useUserAgent` / `useColorMode` / `usePreferredDark` / `useEventListener` / `ComposablesPlugin` / `compareVersion` / `isVersionKnown` / `isVersionAtLeast` / `detectDeviceCapabilities` 及类型；`parseUserAgent` / `resolveOrientation` / `useHttp` / `useSyncHttp` 不在主入口桶导出。
+- 主入口导出集合：`useEnvironment` / `setupEnvironment` / `useUserAgent` / `useColorMode` / `usePreferredDark` / `useEventListener` / `ComposablesPlugin` / `compareVersion` / `isVersionKnown` / `isVersionAtLeast` / `detectDeviceCapabilities` 及类型；`parseUserAgent` / `resolveOrientation` / `useHttp` / `useHttpPromise` 不在主入口桶导出。
 - 完整入口与导出清单见 [docs/API.md 的「入口清单」](./docs/API.md#入口清单)。
 - 导入模块无副作用依赖「禁止模块顶层调用 `ref` / `computed` / `effectScope` / `useEventListener`」这一不变量；SSR 判定 `canUseDOM` 仍在模块加载时确定。
 
@@ -418,10 +418,10 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 - **UA 不做持续观测**：只在 `pageshow` 与 `refreshUserAgent()` 重算；切换桌面 / 移动模式后主动刷新。带版本门控先判平台，再用 `isVersionKnown` + `isVersionAtLeast`；`deviceBrand` 仅作展示。
 - **`useEnvironment` 的自动更新范围**：视口缩放、`visualViewport`、横竖屏切换、系统亮暗切换、其他标签页修改主题、`pageshow` 自动更新；主题配置与 UA 快照不随路由或组件卸载重置。
 - **初始化失败可重试**：`useEnvironment()` 在受限 WebView 中可能抛错并回滚状态 / 清理本次写入的默认主题值；环境恢复后再调用一次即可重新初始化，不要吞掉原始异常。
-- **`useHttp()` / `useSyncHttp()` 的状态不要解构**，方法可以解构；`watch` 传 getter；每次调用创建独立 runtime，需要共享 `pendingCount` / `cancelKey` 时复用同一实例。
-- **取消与 Promise**：`useSyncHttp` 与响应式句柄 `execute()` / `handle.promise` 的 rejection 需要调用方处理；句柄取消后状态在 settle 时更新；`cancelKey` 仅同一 runtime 互斥；`AbortController` 不可用时取消能力降级为空操作（合法用户 `signal` 仍透传）。
+- **`useHttp()` / `useHttpPromise()` 的状态不要解构**，方法可以解构；`watch` 传 getter；每次调用创建独立 runtime，需要共享 `pendingCount` / `cancelKey` 时复用同一实例。
+- **取消与 Promise**：`useHttpPromise` 与响应式句柄 `execute()` / `handle.promise` 的 rejection 需要调用方处理；句柄取消后状态在 settle 时更新；`cancelKey` 仅同一 runtime 互斥；`AbortController` 不可用时取消能力降级为空操作（合法用户 `signal` 仍透传）。
 - **实例形状与入参**：`setupHttp` 要求 12 个方法（含 `getUri`）且支持 `axios.create()` 返回的可调用函数对象；非法实例 / 无可用实例抛 `TypeError`。`config` 的 `cancelKey` / `immediate` / `initialData` / `signal` 不会转发给 axios。
-- **SSR 不要用 `setupHttp` 注入请求级实例**：默认实例是模块级全局可变单例（同源代码可替换，且并发请求会互相覆盖导致认证 / 租户上下文串号）；SSR / 多请求场景请在每请求内使用 `useHttp({ instance })` / `useSyncHttp({ instance })`，服务端调用非 `null` 的 `setupHttp` 会在 dev 构建一次性告警。
+- **SSR 不要用 `setupHttp` 注入请求级实例**：默认实例是模块级全局可变单例（同源代码可替换，且并发请求会互相覆盖导致认证 / 租户上下文串号）；SSR / 多请求场景请在每请求内使用 `useHttp({ instance })` / `useHttpPromise({ instance })`，服务端调用非 `null` 的 `setupHttp` 会在 dev 构建一次性告警。
 - **错误上报先脱敏**：`handle.error`、Promise rejection 与 `AxiosError.toJSON()` 可能带有 `config.headers`（含 `Authorization` / `Cookie`）、`request`、`response`，上报或序列化前请剥离这些字段。
 - **取消判定边界**：任意错误对象带 `code: "ERR_CANCELED"` / `__CANCEL__: true` / `name: "CanceledError"` 会被判为取消（句柄 `canceled = true`、`error = null`，Promise 仍 reject 原错误）；业务错误不要复用这些字段。
 - **不在本包范围**：认证头注入、JWT 刷新、响应信封解包、错误归一化、session 持久化不属于 `useHttp`；这些能力请使用 `@vueboot/http` 或在应用层处理。
@@ -431,7 +431,7 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 
 **传 `null` 或错误类型会抛错吗？**
 
-自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。自 `1.0.0` 起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useSyncHttp` 显式传入非法 `options.instance` 或没有可用默认实例；`useColorMode` 的 `document.querySelector("html")` 与 `.light` / `.dark` classList 异常按设计向上抛（供初始化回滚）；`useEnvironment` 的第三方 class toggle 与 DOM 属性写入异常自 `1.1.0` 起逐项降级。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
+自 `0.5.0` 起，`parseUserAgent`、`resolveOrientation`、`useColorMode` 等公开入口会兜底：`null` 按空对象 / 空快照处理，非有限尺寸视为不可用，`setThemeMode` 的非法值被忽略并保持当前主题。自 `0.6.1` 起，这些入口的类型签名与运行时一致（可直接传 `null` / 省略尺寸）；`useEventListener` 对非法 event / listener 返回 noop；`detectTouchSupport` 不再把字符串 `maxTouchPoints` 当成有触屏；`ComposablesPlugin` 对非法 app 跳过安装。自 `1.0.0` 起入口按白名单**逐字段**安全读取（单个字段 getter 抛错不影响其余字段），`Array.isArray` 对 revoked Proxy 的异常在形状守卫内捕获，`useEnvironment` 的视口 / `documentElement` / `visualViewport` / `requestAnimationFrame` 读取异常按不可用降级。唯一会抛 `TypeError` 的是 `setupHttp` 非法实例，以及 `useHttp` / `useHttpPromise` 显式传入非法 `options.instance` 或没有可用默认实例；`useColorMode` 的 `document.querySelector("html")` 与 `.light` / `.dark` classList 异常按设计向上抛（供初始化回滚）；`useEnvironment` 的第三方 class toggle 与 DOM 属性写入异常自 `1.1.0` 起逐项降级。细节见 [docs/API.md](./docs/API.md#边界条件与当前边界)。
 
 **a) 如何自定义主题持久化 key 和 Vant 等框架的亮 / 暗 class？**
 
@@ -508,16 +508,20 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 
 监听在首次初始化时注册，不会因为调用方组件卸载而停止。完整的触发源与更新方式见 [docs/API.md 的「响应式与更新时机」](./docs/API.md#响应式与更新时机)。
 
-**i) `useHttp` 和 `useSyncHttp` 怎么选？**
+**i) `useHttp` 和 `useHttpPromise` 怎么选？**
 
 - 模板里要直接展示请求状态（句柄的 `loading` / `data` / `error` / `canceled` / `status`）、
   需要手动刷新（`execute()`）或延迟请求，选响应式风格 `useHttp`：每次请求返回独立的
   `HttpRequestHandle`，响应式数据与错误由句柄承担；实例上只提供 `loading` / `pendingCount`
   与 `cancel` / `cancelAll`，请求结果与错误一律读句柄。
-- 命令式调用、直接 `await` 或链式处理响应，选 `useSyncHttp`：调用即返回 Promise / axios
+- 命令式调用、直接 `await` 或链式处理响应，选 `useHttpPromise`：调用即返回 Promise / axios
   响应，不提供响应式句柄，额外提供 `getUri`。
-- 两者可以在同一项目甚至同一组件里混用。每次调用 `useHttp()` / `useSyncHttp()` 都会创建
+- 两者可以在同一项目甚至同一组件里混用。每次调用 `useHttp()` / `useHttpPromise()` 都会创建
   独立 runtime，`loading` / `pendingCount` 与 `cancelKey` 作用域互不共享。
+- **命名变更（`1.1.2`）**：Promise 风格入口原名 `useSyncHttp`，其中 `Sync` 容易被误解为同步
+  （阻塞式）请求，但该入口实际返回 Promise、属于异步调用风格，因此更名为 `useHttpPromise`，与
+  响应式风格的 `useHttp` 形成明确对照；`useSyncHttp` 与类型 `UseSyncHttp` / `UseSyncHttpOptions` 保留为
+  `@deprecated` 兼容别名，行为一致，将在 `2.0.0` 移除，新代码请使用 `useHttpPromise`。
 
 **j) 如何取消单个请求或全部请求？**
 
@@ -605,7 +609,7 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 | `@vueboot/composables/use-user-agent` | `UserAgentState` | 窄入口：只含 `useUserAgent()` |
 | `@vueboot/composables/user-agent` | — | 纯函数：`parseUserAgent` / 能力探查 / 版本工具 |
 | `@vueboot/composables/orientation` | — | 纯函数：`resolveOrientation` |
-| `@vueboot/composables/use-http` | `setupHttp` / `useHttp` / `useSyncHttp` | HTTP 请求封装（响应式句柄 / Promise 风格） |
+| `@vueboot/composables/use-http` | `setupHttp` / `useHttp` / `useHttpPromise` | HTTP 请求封装（响应式句柄 / Promise 风格） |
 
 ### 接口文档
 
@@ -614,7 +618,7 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 - [设计说明](./docs/design.md)：设计取舍、约束、依赖、适用于 / 不适用场景、职责边界；
 - [环境与主题](./docs/environment.md)：`useEnvironment` / `setupEnvironment` / `useColorMode`、方向判定、DOM 副作用、跨标签页同步、初始化回滚、SSR 与 HMR；
 - [User-Agent](./docs/user-agent.md)：解析规则、能力探查、UA-CH、版本工具与已知限制；
-- [HTTP 请求](./docs/http.md)：`setupHttp`、`useHttp` / `useSyncHttp`、取消与 `cancelKey`、配置兜底与状态机；
+- [HTTP 请求](./docs/http.md)：`setupHttp`、`useHttp` / `useHttpPromise`、取消与 `cancelKey`、配置兜底与状态机；
 - [插件与工具函数](./docs/utilities.md)：`ComposablesPlugin`、`usePreferredDark`、`useEventListener`。
 
 ### 行为速查
@@ -624,12 +628,12 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 - 首次初始化前调用 `setupEnvironment(options)`；初始化后配置固定（dev 告警、生产静默）。
 - `<html>` 默认副作用：`data-theme` / `data-orientation` / `data-orientation-source` / `style.color-scheme` / `.light` / `.dark`；第三方 class 需显式配置。
 - SSR / Node：`useEnvironment()` / `useUserAgent()` 降级为静态状态；请求级判断用纯函数子路径。
-- `useHttp()` / `useSyncHttp()`：实例级只有 `loading` / `pendingCount` / `cancel` / `cancelAll`；句柄状态读 `handle.status` / `loading` / `data` / `response` / `error` / `canceled` / `promise`；方法可解构，状态字段不解构。
-- 唯一同步 `TypeError`：`setupHttp` 非法实例、`useHttp` / `useSyncHttp` 非法或缺失实例；其余非法入参按文档兜底或忽略。
+- `useHttp()` / `useHttpPromise()`：实例级只有 `loading` / `pendingCount` / `cancel` / `cancelAll`；句柄状态读 `handle.status` / `loading` / `data` / `response` / `error` / `canceled` / `promise`；方法可解构，状态字段不解构。
+- 唯一同步 `TypeError`：`setupHttp` 非法实例、`useHttp` / `useHttpPromise` 非法或缺失实例；其余非法入参按文档兜底或忽略。
 
 ### 测试覆盖率
 
-`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，34 个测试文件 / 451 条用例）：
+`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，34 个测试文件 / 454 条用例）：
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |

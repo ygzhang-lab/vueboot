@@ -9,7 +9,7 @@
 - [设计说明](./design.md)（设计取舍、约束、依赖、适用与不适用场景、职责边界）
 - [环境与主题](./environment.md)（`useEnvironment` / `setupEnvironment` / `useColorMode`、方向判定、DOM 副作用、跨标签页与初始化回滚）
 - [User-Agent](./user-agent.md)（解析规则、能力探查、UA-CH 补写、版本工具、已知限制）
-- [HTTP 请求](./http.md)（`setupHttp`、`useHttp` 响应式句柄、`useSyncHttp`、取消与 `cancelKey`）
+- [HTTP 请求](./http.md)（`setupHttp`、`useHttp` 响应式句柄、`useHttpPromise`、取消与 `cancelKey`）
 - [插件与工具函数](./utilities.md)（`ComposablesPlugin`、`usePreferredDark`、`useEventListener`）
 
 依赖：`vue` 3.5+（peer `^3.5.0`）；`@vueboot/composables/use-http` 子路径另需 `axios` 1.7+（可选 peer `^1.7.0`，仅类型引用，运行时零依赖）。
@@ -35,11 +35,13 @@
 `useEventListener` 对非法 event / listener / 抛错 getter 的 target 返回 noop；
 `readUserAgentSnapshot` 对抛错的 `userAgent` getter 按空 UA 处理。
 
-`0.9.0` 起：新增子路径入口 `@vueboot/composables/use-http`，提供响应式风格 `useHttp`、Promise 风格 `useSyncHttp` 与模块级默认实例初始化 `setupHttp`。`axios` 声明为可选 peer 依赖（`peerDependenciesMeta.axios.optional`），源码只做 `import type`，运行时零依赖；`useHttp` / `useSyncHttp` 不从主入口导出。
+`0.9.0` 起：新增子路径入口 `@vueboot/composables/use-http`，提供响应式风格 `useHttp`、Promise 风格 `useHttpPromise` 与模块级默认实例初始化 `setupHttp`。`axios` 声明为可选 peer 依赖（`peerDependenciesMeta.axios.optional`），源码只做 `import type`，运行时零依赖；`useHttp` / `useHttpPromise` 不从主入口导出。
 
-当前版本为 `1.1.1`（随 `fixed` 组同步版本，本包无功能变更）；上一已发布版本为 `1.1.0`，`1.0.0` 已发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
+`1.1.2` 起：Promise 风格入口由 `useSyncHttp` 更名为 `useHttpPromise`。重命名原因是原名中的 `Sync` 容易被理解为「同步（阻塞式）请求」，而该入口实际返回 Promise、属于异步调用风格，易造成选型与阅读误解；`useHttpPromise` 直接表明其返回 Promise 的调用形态，与响应式风格的 `useHttp` 形成「响应式句柄 vs Promise 调用」的明确对照。类型 `UseSyncHttp` / `UseSyncHttpOptions` 同样存在上述歧义，一并规范为 `UseHttpPromise` / `UseHttpPromiseOptions`。为遵守 `1.x` 不删除 / 不改名公共导出的约定，旧名 `useSyncHttp`、`UseSyncHttp`、`UseSyncHttpOptions` 暂保留为兼容别名并标注 `@deprecated`，行为与 `useHttpPromise` 完全一致，计划在 `2.0.0` 移除；新代码请使用 `useHttpPromise`。
 
-- 入口白名单字段逐字段安全读取：`parseUserAgent` 的输入、`resolveOrientation` 的输入以及 `useColorMode` / `setupEnvironment` / `useHttp` / `useSyncHttp` 的 `options` 在单个字段 getter 抛错时只丢弃该字段，其余字段继续生效（此前整个输入 / 选项对象按空配置处理）；
+当前已发布版本为 `1.1.1`（随 `fixed` 组同步版本，本包无功能变更）；上一已发布版本为 `1.1.0`，`1.0.0` 已发布。下一版本 `1.1.2`（patch，与其他补丁一并发布）将 Promise 风格入口更名为 `useHttpPromise` 并保留 `useSyncHttp` 弃用别名（见正文）。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
+
+- 入口白名单字段逐字段安全读取：`parseUserAgent` 的输入、`resolveOrientation` 的输入以及 `useColorMode` / `setupEnvironment` / `useHttp` / `useHttpPromise` 的 `options` 在单个字段 getter 抛错时只丢弃该字段，其余字段继续生效（此前整个输入 / 选项对象按空配置处理）；
 - 形状守卫内安全调用 `Array.isArray`：`setupHttp` / `options.instance` 的实例判定（`isAxiosInstanceLike`）、`useColorMode` 的 `storage` 判定（`isStorageLike`）、`ComposablesPlugin` 的 `options` 判定，以及 `parseUserAgent` / `resolveOrientation` 的输入判定把 `Array.isArray` 放入 `try/catch`（`useHttp` 的 `options` / `config` 形状判定维持在 `try/catch` 内）；数组冒充对象按空快照 / 全部读数不可用处理，revoked Proxy 不再透出原生 `TypeError`（按非法实例 / 不可用 / 空配置 / 缺省 / 空输入处理）；
 - `ComposablesPlugin.install` 只安全读取一次 `app.config.globalProperties` 并写入 `$env`，避免重复读取抛错 getter；
 - `useEnvironment` 视口数值归一为有限正数（抛错 / 非有限数字 / 非正数 / 非数字按 `0` 并继续回退 `clientWidth` / `clientHeight`），`screen.orientation.angle` 非有限数按 `0` 处理；`document.documentElement`、`window.visualViewport`、`window.requestAnimationFrame` 读取抛错时按不可用降级（跳过属性写入 / 不挂监听 / 首次合帧时探测并回退 `setTimeout`），不再中断初始化；
@@ -61,7 +63,7 @@
 | `@vueboot/composables/orientation`    | `resolveOrientation`                                                                                    | 纯方向判定                                       | 0.3.0 |
 | `@vueboot/composables/environment`    | `useEnvironment` / `setupEnvironment`                                                                   | 主题、横竖屏、视口状态的窄入口                   | 0.4.0 |
 | `@vueboot/composables/use-user-agent` | `useUserAgent`                                                                                          | UA 响应式状态的窄入口                            | 0.4.0 |
-| `@vueboot/composables/use-http`       | `setupHttp` / `useHttp` / `useSyncHttp`                                                                 | Axios 请求封装（响应式句柄 / Promise 风格）      | 0.9.0 |
+| `@vueboot/composables/use-http`       | `setupHttp` / `useHttp` / `useHttpPromise`（`useSyncHttp` 为兼容别名）                                    | Axios 请求封装（响应式句柄 / Promise 风格）      | 0.9.0（`useHttpPromise` 自 `1.1.2`） |
 
 类型随之导出：
 
@@ -78,9 +80,11 @@
 两个窄入口同样带类型：`environment` 子路径导出 `EnvironmentOptions` / `EnvironmentState` /
 `ThemeMode`，`use-user-agent` 子路径导出 `UserAgentState`（均自 `0.4.0` 起）。
 
-`use-http` 子路径导出 `setupHttp` / `useHttp` / `useSyncHttp` 以及类型 `UseHttpOptions` /
-`UseSyncHttpOptions` / `UseHttpRequestConfig` / `UseHttpReactiveConfig` / `UseHttp` /
-`UseSyncHttp` / `HttpRequestHandle` / `HttpRequestStatus`（均自 `0.9.0` 起）。
+`use-http` 子路径导出 `setupHttp` / `useHttp` / `useHttpPromise` 以及类型 `UseHttpOptions` /
+`UseHttpPromiseOptions` / `UseHttpRequestConfig` / `UseHttpReactiveConfig` / `UseHttp` /
+`UseHttpPromise` / `HttpRequestHandle` / `HttpRequestStatus`（均自 `0.9.0` 起）；`1.1.2` 起
+`useHttpPromise` / `UseHttpPromise` / `UseHttpPromiseOptions` 为规范名称，旧名 `useSyncHttp` /
+`UseSyncHttp` / `UseSyncHttpOptions` 保留为 `@deprecated` 兼容别名，计划在 `2.0.0` 移除。
 
 `ThemeMode` 保留为 `ColorMode` 的等价别名（`useEnvironment` 继续导出 `ThemeMode`）。
 
@@ -225,30 +229,36 @@ interface ComposablesPlugin {
 - 插件对象上同时挂有三个工具函数（`ComposablesPlugin.useColorMode` 等），与主入口具名导出
   是同一实现，按需取用即可。
 
-## setupHttp / useHttp / useSyncHttp
+## setupHttp / useHttp / useHttpPromise
 
 ```ts
 function setupHttp(instance: AxiosInstance | null): void;
 function useHttp(options?: UseHttpOptions | null): UseHttp;
-function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp;
+function useHttpPromise(options?: UseHttpPromiseOptions | null): UseHttpPromise;
+/** @deprecated 自 1.1.2 起请改用 useHttpPromise；仅为 1.x 兼容别名，将在 2.0.0 移除 */
+function useSyncHttp(options?: UseHttpPromiseOptions | null): UseHttpPromise;
 ```
 
 以上入口自 `0.9.0` 起提供，只能从 `@vueboot/composables/use-http` 导入。
+`useHttpPromise` 自 `1.1.2` 起为 Promise 风格入口的规范名称；`useSyncHttp` 是其 `@deprecated`
+兼容别名（行为与实现完全一致，等价于转发调用 `useHttpPromise`），仅用于保证 `1.x` 既有导入不破坏，
+计划在 `2.0.0` 移除。
 
 - `useHttp` 是**响应式风格**：调用 `get` / `post` 等方法立即（或延迟）返回响应式句柄
   `HttpRequestHandle<T>`，句柄自带 `status` / `loading` / `data` / `response` / `error` /
   `canceled` / `promise` 与 `execute()` / `cancel()`。
-- `useSyncHttp` 是 **Promise 风格**：方法与 axios 对应方法同名、参数顺序一致（`config`
-  额外接受 `null`），调用即返回 `Promise<R>`。
+- `useHttpPromise` 是 **Promise 风格**：方法与 axios 对应方法同名、参数顺序一致（`config`
+  额外接受 `null`），调用即返回 `Promise<R>`。`useSyncHttp` 作为 `@deprecated` 兼容别名提供
+  完全相同的签名与行为（`1.1.2` 新增规范名，`2.0.0` 计划移除旧名）。
 - 两者共用 `setupHttp` 注入的模块级默认实例与同一套内部请求执行逻辑；每次调用
-  `useHttp()` / `useSyncHttp()` 创建独立运行时（各自的 `pendingCount`、`loading`、
+  `useHttp()` / `useHttpPromise()` 创建独立运行时（各自的 `pendingCount`、`loading`、
   `cancelKey` 映射与在途 controller 集合），互不串扰。
 - 两种入口的实例级只暴露 `loading`、`pendingCount`、`cancel(cancelKey)` 与
   `cancelAll(reason?)`，不提供实例级 `data` / `error` / `clearError`；请求成功、失败或取消
   都不会写任何实例级 `data` / `error`，只影响 `pendingCount` 与句柄状态 / Promise。
   响应式请求的数据、响应、错误与取消状态只由各自的 `HttpRequestHandle` 持有；
-  `useSyncHttp` 仅通过返回的 Promise 交付结果或错误。
-- 默认实例在 `useHttp()` / `useSyncHttp()` 调用时快照，之后 `setupHttp` 变化不影响已创建实例。
+  `useHttpPromise` 仅通过返回的 Promise 交付结果或错误。
+- 默认实例在 `useHttp()` / `useHttpPromise()` 调用时快照，之后 `setupHttp` 变化不影响已创建实例。
 
 ### setupHttp
 
@@ -263,15 +273,18 @@ function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp;
   实例可以是普通对象或可调用函数对象（`axios.create()` 返回带方法的函数）；不修改传入实例；
 - 非法入参（`undefined`、`null` 以外的非对象、数组、缺少方法、revoked Proxy）抛 `TypeError`，且不污染原默认实例；`null` 清空默认实例。
 - **默认实例是模块级全局可变单例**（`1.1.0` 警示）：同源代码可调用 `setupHttp` 替换它，之后新建且未显式传 `instance` 的 runtime 会被劫持；应用入口在可信阶段设置，避免被中间库改写。
-- **SSR 禁止用 `setupHttp` 注入请求级实例**（`1.1.0` 加固）：每请求改用 `useHttp({ instance })` / `useSyncHttp({ instance })`；无 `window` 的服务端调用非 `null` `setupHttp` 时，dev 构建一次性 `console.warn` 提示（生产静默，不改变行为）。
+- **SSR 禁止用 `setupHttp` 注入请求级实例**（`1.1.0` 加固）：每请求改用 `useHttp({ instance })` / `useHttpPromise({ instance })`；无 `window` 的服务端调用非 `null` `setupHttp` 时，dev 构建一次性 `console.warn` 提示（生产静默，不改变行为）。
 
-### UseHttpOptions / UseSyncHttpOptions
+### UseHttpOptions / UseHttpPromiseOptions
+
+`UseHttpPromiseOptions` 自 `1.1.2` 起为规范名称（`1.1.2` 前名称为 `UseSyncHttpOptions`，现保留为
+`@deprecated` 等价别名，计划在 `2.0.0` 移除）。
 
 | 选项 | 类型 | 默认值 | 说明 | 版本 |
 | --- | --- | --- | --- | --- |
 | `instance` | `AxiosInstance \| null` | 无 | 本次使用的 axios 实例；省略或 `null` 时使用 `setupHttp` 的默认实例 | 0.9.0 |
 | `autoCancel` | `boolean` | `true` | 活跃 scope 销毁时自动取消在途请求；仅严格 `boolean` 生效 | 0.9.0 |
-| `immediate` | `boolean` | `true` | 仅 `useHttp`：调用请求方法时是否立即发起请求；仅严格 `boolean` 生效。`UseSyncHttpOptions = Omit<UseHttpOptions, "immediate">` | 0.9.0 |
+| `immediate` | `boolean` | `true` | 仅 `useHttp`：调用请求方法时是否立即发起请求；仅严格 `boolean` 生效。`UseHttpPromiseOptions = Omit<UseHttpOptions, "immediate">` | 0.9.0 |
 
 入参兜底（`options` 与 `instance`）：
 
@@ -297,9 +310,9 @@ interface UseHttpReactiveConfig<T = any, D = any>
 }
 ```
 
-- `cancelKey` 仅非空字符串生效；同一次 `useHttp` / `useSyncHttp` 运行时内同 key 新请求会先
+- `cancelKey` 仅非空字符串生效；同一次 `useHttp` / `useHttpPromise` 运行时内同 key 新请求会先
   取消旧的在途请求；非法值（非字符串 / 空串）按未提供处理；
-- `immediate` / `initialData` 仅 `useHttp` 生效（`useSyncHttp` 仍将其视为自定义字段并在
+- `immediate` / `initialData` 仅 `useHttp` 生效（`useHttpPromise` 仍将其视为自定义字段并在
   转发前剥离）；`immediate` 优先级：`config.immediate` > `options.immediate` > `true`；
   非严格 `boolean` 按未设置处理；
 - `cancelKey` / `immediate` / `initialData` / `signal` 四个自定义字段在转发给 axios 前被剥离
@@ -314,7 +327,11 @@ interface UseHttpReactiveConfig<T = any, D = any>
   `removeEventListener`）或读取抛错的 `signal` 被忽略（`AbortController` 不可用时也不会透传非法 signal）；
   `signal.aborted` getter 抛错时按未提供处理（不链接监听，内部 signal 照常注入）。
 
-### useSyncHttp 返回值 `UseSyncHttp`
+### useHttpPromise 返回值 `UseHttpPromise`
+
+返回值类型 `UseHttpPromise` 自 `1.1.2` 起为规范名称（`1.1.2` 前名称为 `UseSyncHttp`，现保留为
+`@deprecated` 等价别名 `type UseSyncHttp = UseHttpPromise`，计划在 `2.0.0` 移除）。
+`useSyncHttp()` 返回同一结构。
 
 方法与 `AxiosInstance` 对应方法同名，参数顺序与泛型参数一致；`config` 均可省略且可为
 `null`（省略 / `undefined` / `null` 按空配置处理），返回由 `R` 决定的 Promise，默认
@@ -335,7 +352,7 @@ interface UseHttpReactiveConfig<T = any, D = any>
 | `cancelAll(reason?)` | `(reason?: unknown) => void` | 取消本运行时全部在途请求；幂等，`reason` 透传 `AbortController.abort` |
 
 - 实例级只有 `loading` / `pendingCount` 与 `cancel(cancelKey)` / `cancelAll(reason?)`；
-  `useSyncHttp` 不提供句柄，也没有实例级 `data` / `error` / `clearError`，响应或错误只通过
+  `useHttpPromise` 不提供句柄，也没有实例级 `data` / `error` / `clearError`，响应或错误只通过
   返回的 Promise 交付；
 - 返回对象为 `shallowReadonly(reactive(...))`（与 `useHttp` 相同）：方法可安全解构，
   状态字段访问即解包，**不要解构状态字段**（会丢响应性），`watch` 必须传 getter；
@@ -346,12 +363,12 @@ interface UseHttpReactiveConfig<T = any, D = any>
 - 实例级状态更新（两种风格共用）：每次请求开始时 `pendingCount + 1`；成功、非取消失败、
   取消或实例方法同步抛错在该请求 settle 时 `pendingCount - 1`，每个请求只减一次，`loading`
   始终等价于 `pendingCount > 0`。成功、失败与取消均不写任何实例级 `data` / `error`，
-  只影响 `pendingCount` 与句柄状态 / Promise；`useSyncHttp` 没有句柄，仅通过 Promise
+  只影响 `pendingCount` 与句柄状态 / Promise；`useHttpPromise` 没有句柄，仅通过 Promise
   交付结果或错误。
 
 ### useHttp 返回值 `UseHttp`
 
-方法与上方 `UseSyncHttp` 同名（`request` / `get` / `delete` / `head` / `options` / `post` /
+方法与上方 `UseHttpPromise` 同名（`request` / `get` / `delete` / `head` / `options` / `post` /
 `put` / `patch` / `postForm` / `putForm` / `patchForm`），参数配置为
 `UseHttpReactiveConfig<T, D>`，返回 `HttpRequestHandle<T>`；没有 `getUri`。所有请求方法的
 `config` 均可省略且可为 `null`（省略 / `undefined` / `null` 按空配置处理）：
@@ -438,7 +455,7 @@ interface HttpRequestHandle<T = any> {
   幂等且 `reason` 透传 `AbortController.abort`；句柄 `cancel(reason?)` 在 `status !== "pending"`
   或没有内部 controller 时无操作，取消状态在请求以取消错误 settle 后才写入句柄；
 - 仅当 `getCurrentScope()` 为真时注册 `onScopeDispose(cancelAll)`；无 scope 不注册、不告警；
-- `cancelKey` 作用域为单次 `useHttp` / `useSyncHttp` 运行时，不跨运行时；同 key 新请求先
+- `cancelKey` 作用域为单次 `useHttp` / `useHttpPromise` 运行时，不跨运行时；同 key 新请求先
   abort 旧请求；旧请求 settle 时仅当映射仍指向自身才删除，避免误删新请求登记；旧请求被
   取消后不写入手柄 `error`，仍正常扣减 `pendingCount`；同一句柄由 `execute()` 触发的旧
   尝试也不能覆盖新尝试的句柄状态；
@@ -455,8 +472,8 @@ interface HttpRequestHandle<T = any> {
 | 场景 | 结果 |
 | --- | --- |
 | `setupHttp` 非法实例（含 `undefined`、非对象、数组、缺少方法、Proxy / 抛错 getter / revoked Proxy） | 同步抛 `TypeError`（`Array.isArray` 异常在守卫内捕获：`1.0.0`），默认实例保持不变 |
-| `useHttp` / `useSyncHttp` 显式 `options.instance` 非法（非 `null` / `undefined` 且不是合法实例） | 同步抛 `TypeError` |
-| `useHttp` / `useSyncHttp` 无可用实例（未传合法 `instance` 且默认实例为空） | 同步抛 `TypeError` |
+| `useHttp` / `useHttpPromise` 显式 `options.instance` 非法（非 `null` / `undefined` 且不是合法实例） | 同步抛 `TypeError` |
+| `useHttp` / `useHttpPromise` 无可用实例（未传合法 `instance` 且默认实例为空） | 同步抛 `TypeError` |
 | `options` 省略 / `undefined` / `null` / 非对象 / 数组 / revoked Proxy / 读取抛错 | 按默认配置处理，不因 `options` 本身抛错；仍受「无可用实例」约束 |
 | `options` 单个字段 getter 抛错 | 只丢弃该字段，其余选项继续生效（`1.0.0`） |
 | `options.autoCancel` / `useHttp` 的 `options.immediate` 非法 | 仅严格 `boolean` 生效，其余回退默认 `true`，不抛错 |
@@ -464,9 +481,9 @@ interface HttpRequestHandle<T = any> {
 | 请求 `config` 单个字段 getter 抛错 | 只丢弃该字段，其余字段继续保留，不抛错 |
 | `cancelKey` 非字符串或为空串 / `immediate` 非严格 `boolean` / `signal` 不具备 `addEventListener` 与 `removeEventListener` 或读取抛错 | 按未提供处理，不抛错；`cancelKey` / `immediate` / `initialData` / `signal` 均不转发给 axios |
 | `initialData` 任意值 | 原样作为句柄初始 `data`（含 `null` / `0` / `false` / 空串）；getter 抛错按 `undefined` 处理 |
-| 请求本身失败（非取消） | 返回的 Promise 以 axios 错误 reject，不吞错；`pendingCount` 回减，`useHttp` 当前尝试句柄 `status = "error"`、`error = err`、`canceled = false`，`useSyncHttp` 仅返回 rejected Promise |
-| 请求被取消 | 返回的 Promise 以取消错误 reject；`pendingCount` 回减，`useHttp` 当前尝试句柄 `status = "canceled"`、`canceled = true`、`error` 保持 `null`；不写任何实例级 `data` / `error`，`useSyncHttp` 仅返回 rejected Promise |
-| 实例方法同步抛错 / 缺少方法 | 转为 rejected Promise，不向调用方同步抛出；`pendingCount` 回减，`useHttp` 当前尝试句柄转入 `error` 并记录该错误，`useSyncHttp` 仅返回 rejected Promise |
+| 请求本身失败（非取消） | 返回的 Promise 以 axios 错误 reject，不吞错；`pendingCount` 回减，`useHttp` 当前尝试句柄 `status = "error"`、`error = err`、`canceled = false`，`useHttpPromise` 仅返回 rejected Promise |
+| 请求被取消 | 返回的 Promise 以取消错误 reject；`pendingCount` 回减，`useHttp` 当前尝试句柄 `status = "canceled"`、`canceled = true`、`error` 保持 `null`；不写任何实例级 `data` / `error`，`useHttpPromise` 仅返回 rejected Promise |
+| 实例方法同步抛错 / 缺少方法 | 转为 rejected Promise，不向调用方同步抛出；`pendingCount` 回减，`useHttp` 当前尝试句柄转入 `error` 并记录该错误，`useHttpPromise` 仅返回 rejected Promise |
 
 ### SSR 与边界
 
@@ -474,13 +491,13 @@ interface HttpRequestHandle<T = any> {
 - `useHttp()` 的响应数据、响应与错误只保存在各自的请求句柄中，不写入运行时；同一运行时内
   并发请求也各自从自己的句柄读取结果与错误，不存在实例级共享槽位；
 - 无活跃 scope 时正常工作，仅不自动取消；模块级默认实例在同一进程内共享，不是每请求隔离；
-  每次 `useHttp()` / `useSyncHttp()` 仍各自创建独立运行时；SSR 每请求请使用 `options.instance`
+  每次 `useHttp()` / `useHttpPromise()` 仍各自创建独立运行时；SSR 每请求请使用 `options.instance`
   （`1.1.0` 起服务端 `setupHttp` 有 dev 告警）；
 - axios 错误对象含 `config` / `headers` / `request` / `response`，`handle.error` 与 Promise rejection
   原样交付；上报 / 序列化前需自行剥离敏感字段（`1.1.0` 警示）；
 - 响应式句柄内部对 `promise` 挂了一个空 `catch`：仅消费模板状态、不 `await` 时不会触发
   `unhandledrejection`；调用 `await handle.promise` 或 `execute()` 仍能收到原始 rejection；
-- `useSyncHttp` 返回的 Promise 不吞错，调用方需自行 `catch` / `try...catch`。
+- `useHttpPromise` 返回的 Promise 不吞错，调用方需自行 `catch` / `try...catch`。
 
 ## useColorMode
 
@@ -808,7 +825,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
   `deviceBrand` 为尽力推断；Windows 10/11 无法区分；Android / iOS 冻结版本依赖 UA-CH / Safari `Version/`。
 - **UA 纯函数类型签名**：`parseUserAgent(input?: UserAgentInput | null)`、`resolveOrientation(input?: Partial<OrientationInput> | null)`
   已放宽；`useColorMode(options?: UseColorModeOptions | null)`、`setupEnvironment(options?: EnvironmentOptions | null)`、
-  `useHttp` / `useSyncHttp(options?: ... | null)` 已对齐运行时 `null` 兜底。`useUserAgent()` 无参数。
+  `useHttp` / `useHttpPromise(options?: ... | null)` 已对齐运行时 `null` 兜底。`useUserAgent()` 无参数。
 - **`useColorMode` 自定义 storage 的 SSR 行为**：无 DOM 时仍会使用传入的合法自定义 `storage` 读写；
   只有未传 / 传 `undefined` 才回落 `window.localStorage`，显式传 `storage: null` 按不可用（纯内存）处理；
   SSR 下始终不挂 `storage` 监听、不执行 `<html>` class 写入。
@@ -824,7 +841,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
 - **HTTP `config.signal` 合并**：`AbortController` 不可用时直接透传合法用户 signal，否则内部 signal
   与用户 signal 链接；`signal.aborted` getter 抛错时该 signal 按未提供处理（不链接、不监听，内部
   signal 仍注入），`signal.reason` getter 抛错按无 reason 取消。
-- **HTTP 请求方法**：`useSyncHttp` 提供 `getUri`（不计数 / 不取消；同步透传，方法不可用 / 抛错时同步抛出，
+- **HTTP 请求方法**：`useHttpPromise` 提供 `getUri`（不计数 / 不取消；同步透传，方法不可用 / 抛错时同步抛出，
   不转为 rejected Promise），`useHttp` 不提供；所有请求方法 `config` 可省略且可为 `null`；请求 `url` /
   `data` 原样转发给 axios，本包不校验类型。
 - **开发期警告**：`ComposablesPlugin.install` 非法 app、`setupEnvironment` 初始化后配置、

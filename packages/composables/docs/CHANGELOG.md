@@ -1,5 +1,11 @@
 # @vueboot/composables
 
+## 1.1.2
+
+### Patch Changes
+
+- useSyncHttp **Promise 风格入口更名**：Promise 风格入口自 `1.1.2` 起更名为 `useHttpPromise`。原名 `useSyncHttp` 是依据 async/await 同步等等请求场景进行命名，容易被误解为同步（阻塞式）函数入口，该入口实际返回 Promise、是异步调用风格；`useHttpPromise` 与响应式风格的 `useHttp` 形成「响应式句柄 vs Promise 异步调用」的清晰对照。为遵守 `1.x` 不删除 / 不改名公共导出的约定，旧名 `useSyncHttp` 及类型 `UseSyncHttp` / `UseSyncHttpOptions` 保留为 `@deprecated` 兼容别名，行为完全一致，计划在 `2.0.0` 移除。
+
 ## 1.1.1
 
 > 随 Changesets `fixed` 组与 `@vueboot/http` 同步升至 `1.1.1`；本包无功能变更。

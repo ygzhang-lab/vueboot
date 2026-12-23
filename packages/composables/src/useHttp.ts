@@ -11,7 +11,7 @@ import type { Ref } from "vue";
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
 
 /**
- * Axios 请求封装：响应式风格（useHttp）与 Promise 风格（useSyncHttp）。
+ * Axios 请求封装：响应式风格（useHttp）与 Promise 风格（useHttpPromise，兼容别名 useSyncHttp）。
  *
  * 两种风格共享同一套请求执行逻辑与 `setupHttp` 注入的默认实例：
  * - 每个请求独立 `AbortController`，可合并调用方 `config.signal`；
@@ -56,7 +56,12 @@ export interface UseHttpOptions {
 }
 
 /** Promise 风格选项：调用即返回 Promise，没有延迟执行选项 */
-export type UseSyncHttpOptions = Omit<UseHttpOptions, "immediate">;
+export type UseHttpPromiseOptions = Omit<UseHttpOptions, "immediate">;
+
+/**
+ * @deprecated 自 `1.1.2` 起请改用 {@link UseHttpPromiseOptions}；`UseSyncHttpOptions` 仅为 1.x 兼容别名，将在 `2.0.0` 移除。
+ */
+export type UseSyncHttpOptions = UseHttpPromiseOptions;
 
 export interface HttpRequestHandle<T = any> {
   /** 生命周期状态 */
@@ -138,7 +143,7 @@ export interface UseHttp {
   cancelAll(reason?: unknown): void;
 }
 
-export interface UseSyncHttp {
+export interface UseHttpPromise {
   request<T = any, R = AxiosResponse<T>, D = any>(
     config?: UseHttpRequestConfig<D> | null,
   ): Promise<R>;
@@ -197,6 +202,11 @@ export interface UseSyncHttp {
   cancelAll(reason?: unknown): void;
 }
 
+/**
+ * @deprecated 自 `1.1.2` 起请改用 {@link UseHttpPromise}；`UseSyncHttp` 仅为 1.x 兼容别名，将在 `2.0.0` 移除。
+ */
+export type UseSyncHttp = UseHttpPromise;
+
 /** setupHttp 装配校验要求的方法（也是本模块对外暴露的全部请求方法） */
 const INSTANCE_METHODS = [
   "request",
@@ -228,7 +238,7 @@ function warnServerSetupHttp(): void {
   if (warnedServerSetupHttp) return;
   warnedServerSetupHttp = true;
   console.warn(
-    "[@vueboot/composables] setupHttp() was called in a server / SSR environment: the default axios instance is shared across requests and can leak auth or tenant context. Pass options.instance to useHttp() / useSyncHttp() per request instead.",
+    "[@vueboot/composables] setupHttp() was called in a server / SSR environment: the default axios instance is shared across requests and can leak auth or tenant context. Pass options.instance to useHttp() / useHttpPromise() per request instead.",
   );
 }
 
@@ -255,7 +265,7 @@ function isAxiosInstanceLike(value: unknown): value is AxiosInstance {
 }
 
 /**
- * 设置 / 覆盖 / 清空模块级默认 axios 实例（`useHttp` 与 `useSyncHttp` 共用）。
+ * 设置 / 覆盖 / 清空模块级默认 axios 实例（`useHttp` 与 `useHttpPromise` 共用）。
  *
  * @param instance 合法的 axios 实例；传 `null` 清空默认实例
  * @throws {TypeError} `instance` 不是合法 axios 实例（含 `undefined`、Proxy / 抛错 getter）
@@ -281,7 +291,7 @@ interface SanitizedOptions {
 }
 
 function readOptions(
-  options: UseHttpOptions | UseSyncHttpOptions | null | undefined,
+  options: UseHttpOptions | UseHttpPromiseOptions | null | undefined,
 ): {
   instance: unknown;
   autoCancel: unknown;
@@ -321,7 +331,7 @@ function readOptions(
 }
 
 function sanitizeOptions(
-  options: UseHttpOptions | UseSyncHttpOptions | null | undefined,
+  options: UseHttpOptions | UseHttpPromiseOptions | null | undefined,
   allowImmediate: boolean,
 ): SanitizedOptions {
   const raw = readOptions(options);
@@ -817,7 +827,7 @@ function runReactive<T>(
   );
 }
 
-function runSync<T = any, R = AxiosResponse<T>>(
+function runPromise<T = any, R = AxiosResponse<T>>(
   runtime: Runtime,
   method: RequestMethod,
   url: string | undefined,
@@ -912,8 +922,14 @@ export function useHttp(options?: UseHttpOptions | null): UseHttp {
  * @param options 实例覆盖 / 自动取消
  * @returns Promise 风格请求接口（方法可解构；状态字段自动解包，不要解构）
  * @throws {TypeError} 显式传入非法 `instance`，或没有可用默认实例
+ * @example
+ * import { useHttpPromise } from "@vueboot/composables/use-http";
+ * const { get } = useHttpPromise();
+ * const res = await get("/users");
  */
-export function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp {
+export function useHttpPromise(
+  options?: UseHttpPromiseOptions | null,
+): UseHttpPromise {
   const sanitized = sanitizeOptions(options, false);
   const runtime = createRuntime(sanitized.instance, sanitized.autoCancel);
   const instance = sanitized.instance;
@@ -921,53 +937,53 @@ export function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp {
   const api = {
     request: <T = any, R = AxiosResponse<T>, D = any>(
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "request", undefined, undefined, false, config),
+    ) => runPromise<T, R>(runtime, "request", undefined, undefined, false, config),
     get: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "get", url, undefined, false, config),
+    ) => runPromise<T, R>(runtime, "get", url, undefined, false, config),
     delete: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "delete", url, undefined, false, config),
+    ) => runPromise<T, R>(runtime, "delete", url, undefined, false, config),
     head: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "head", url, undefined, false, config),
+    ) => runPromise<T, R>(runtime, "head", url, undefined, false, config),
     options: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "options", url, undefined, false, config),
+    ) => runPromise<T, R>(runtime, "options", url, undefined, false, config),
     post: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "post", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "post", url, data, true, config),
     put: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "put", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "put", url, data, true, config),
     patch: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "patch", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "patch", url, data, true, config),
     postForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "postForm", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "postForm", url, data, true, config),
     putForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "putForm", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "putForm", url, data, true, config),
     patchForm: <T = any, R = AxiosResponse<T>, D = any>(
       url: string,
       data?: D,
       config?: UseHttpRequestConfig<D> | null,
-    ) => runSync<T, R>(runtime, "patchForm", url, data, true, config),
+    ) => runPromise<T, R>(runtime, "patchForm", url, data, true, config),
     getUri: ((...args: Parameters<AxiosInstance["getUri"]>) =>
       Reflect.apply(
         instance.getUri as (...args: unknown[]) => unknown,
@@ -977,5 +993,21 @@ export function useSyncHttp(options?: UseSyncHttpOptions | null): UseSyncHttp {
     ...wrapReactiveInstanceState(runtime),
   };
 
-  return shallowReadonly(reactive(api)) as unknown as UseSyncHttp;
+  return shallowReadonly(reactive(api)) as unknown as UseHttpPromise;
+}
+
+/**
+ * `useHttpPromise` 的 1.x 兼容别名。
+ *
+ * @deprecated 自 `1.1.2` 起更名为 {@link useHttpPromise}，请改用 `useHttpPromise`；
+ * 原名 `useSyncHttp` 是依据 async/await 同步等等请求场景进行命名，容易被误解为同步（阻塞式）请求，而该入口实际返回 Promise，因此更名为 `useHttpPromise`，与响应式风格的 `useHttp` 形成明确对照
+ * 本别名仅为保证 1.x 不破坏既有导入而保留，将在 `2.0.0` 移除。
+ * @param options 实例覆盖 / 自动取消
+ * @returns 与 `useHttpPromise` 完全一致的 Promise 风格请求接口
+ * @throws {TypeError} 显式传入非法 `instance`，或没有可用默认实例
+ */
+export function useSyncHttp(
+  options?: UseHttpPromiseOptions | null,
+): UseHttpPromise {
+  return useHttpPromise(options);
 }

@@ -10,7 +10,7 @@
 | `docs/design.md` | 使用者 / 协作者 | 设计取舍、约束、依赖、适用于 / 不适用场景、职责边界 |
 | `docs/environment.md` | 使用者 / 协作者 | 环境状态与主题：`useEnvironment` / `setupEnvironment` / `useColorMode`、方向判定、DOM 副作用、响应式更新时机、初始化失败回滚、SSR、HMR |
 | `docs/user-agent.md` | 使用者 / 协作者 | UA 快照与刷新、UA-CH、平台 / 形态 / 系统版本、浏览器 / 内核 / App 容器、能力探查、版本工具、SSR 限制 |
-| `docs/http.md` | 使用者 / 协作者 | `setupHttp`、`useHttp` 响应式句柄、`useSyncHttp`、配置兜底、句柄状态机、取消 / `cancelKey` / 作用域、`AbortController` 降级 |
+| `docs/http.md` | 使用者 / 协作者 | `setupHttp`、`useHttp` 响应式句柄、`useHttpPromise`、配置兜底、句柄状态机、取消 / `cancelKey` / 作用域、`AbortController` 降级 |
 | `docs/utilities.md` | 使用者 / 协作者 | `ComposablesPlugin`、`usePreferredDark`、`useEventListener` |
 | `docs/API.md` | 使用者 | 完整入口清单、导出、签名、选项、执行顺序、入参兜底、错误形状、边界条件与版本标注 |
 | `docs/CHANGELOG.md` | 使用者 / 协作者 | 版本变更记录与发布说明 |
@@ -37,8 +37,8 @@
 - `useMediaQuery.ts`：媒体查询（内部实现）；对外只导出 `usePreferredDark()`。
 - `useColorMode.ts`：主题模式 ref、storage 持久化、`<html>` 的 `.light` / `.dark` 与跨标签页同步。
 - `plugin.ts`：`ComposablesPlugin`（安装时 `setupEnvironment(options)`，把 `$env` 挂到全局属性）。
-- `useHttp.ts`：HTTP 请求封装实现 —— 模块级默认 axios 实例（`setupHttp`）、响应式风格 `useHttp`（返回 `HttpRequestHandle`）、Promise 风格 `useSyncHttp`；共享内部 `createRuntime` / `dispatch` 执行器。只做 `import type` 引 axios，运行时零依赖。
-- `use-http.ts`：`use-http` 子路径转发入口（`setupHttp` / `useHttp` / `useSyncHttp` 与对应公共类型）；不在主入口 `index.ts` 导出。
+- `useHttp.ts`：HTTP 请求封装实现 —— 模块级默认 axios 实例（`setupHttp`）、响应式风格 `useHttp`（返回 `HttpRequestHandle`）、Promise 风格 `useHttpPromise`（`useSyncHttp` 为 `1.1.2` 起的 `@deprecated` 兼容别名，仅转发调用）；共享内部 `createRuntime` / `dispatch` 执行器。只做 `import type` 引 axios，运行时零依赖。
+- `use-http.ts`：`use-http` 子路径转发入口（`setupHttp` / `useHttp` / `useHttpPromise` / `useSyncHttp` 与对应公共类型）；不在主入口 `index.ts` 导出。
 - `index.ts`：导出两个 composable、`setupEnvironment`、三个内联工具（`useColorMode` / `usePreferredDark` / `useEventListener`）、`ComposablesPlugin`、UA 版本工具、`detectDeviceCapabilities` 与公共类型；`useMediaQuery` 不导出。`parseUserAgent` / `resolveOrientation` 等纯函数不在主入口桶导出，必须从 `@vueboot/composables/user-agent` / `@vueboot/composables/orientation` 子路径导入。
 
 ## 懒初始化（0.4.0）
@@ -84,12 +84,12 @@
 - `useColorMode` 必须由 `useEnvironment` 在 detached `effectScope(true)` 内创建：回滚时 `effectScope.stop()` 才能摘掉 storage 监听；`emitAuto: true` 决定它读到的是 `"auto"` 而不是解析后的亮 / 暗。
 - 无活跃 `effectScope` 时重复调用 `useColorMode()`（及 `usePreferredDark()` / `useMediaQuery()`）会累积监听 / watcher：dev 构建（`import.meta.env?.DEV === true`）下从第二次起各输出一次静态 `console.warn`（模块级计数 + 一次性标记，`1.1.0`）；不得改变返回值或自动清理语义。
 
-## useHttp / useSyncHttp
+## useHttp / useHttpPromise
 
 - 模块级只保存 `setupHttp` 注入的默认实例（`defaultInstance`）；两种风格在每次调用时快照，之后 `setupHttp` 覆盖 / 清空不影响已创建实例。`setupHttp` 校验 12 个方法（含 `getUri` 与 `postForm` / `putForm` / `patchForm`），读取属性 `try/catch`；`Array.isArray` 必须在 `try` 内（revoked Proxy，`1.0.0`）；非法抛 `TypeError`，`null` 清空，重复调用覆盖。实例形状必须是普通对象**或可调用函数对象**（`axios.create()` 返回值是带方法的函数，拒绝 `typeof === "function"` 会让真实 axios 实例全部被拒）。
 - `setupHttp` 在服务端环境（`typeof window === "undefined"`）注入非 `null` 实例时，dev 构建一次性 `console.warn` 提示 SSR 禁止共享请求级默认实例（模块级 `warnedServerSetupHttp`，`1.1.0`）；生产静默，不改变行为。文档明确默认实例是全局可变单例、SSR 必须用 `options.instance`。
 - 选项 `options` 形状守卫：`null` / 非对象 / 数组 / revoked Proxy 按默认配置；逐字段安全读取 `instance` / `autoCancel` / `immediate`，单个 getter 抛错只丢弃该字段（`1.0.0`）。显式非法 `options.instance` 与无可用实例均抛 `TypeError`。
-- 每次 `useHttp()` / `useSyncHttp()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、`keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` / 取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、响应、错误与取消状态只由各自的 `HttpRequestHandle` 承担，Promise 风格只通过返回的 Promise 交付结果；实例级响应式状态只有 `loading`（由 `pendingCount` 派生）与 `pendingCount`。
+- 每次 `useHttp()` / `useHttpPromise()` 创建独立 runtime，只保留 `pendingCount`、`controllers`、`keyed` 与 `cancel` / `cancelAll`（以及快照的 `instance`）；两种风格共享 `dispatch` / 取消逻辑，不共享运行时状态。**没有实例级 `data` / `error` / `clearError`**：响应式请求数据、响应、错误与取消状态只由各自的 `HttpRequestHandle` 承担，Promise 风格只通过返回的 Promise 交付结果；实例级响应式状态只有 `loading`（由 `pendingCount` 派生）与 `pendingCount`。
 - 请求执行不变量（`dispatch`）：
   - 配置先 `parseConfig` 浅拷贝并剥离 `cancelKey` / `immediate` / `initialData` / `signal`（`signal` 统一在 dispatch 注入 / 合并），拷贝使用 `Object.create(null)` 避免自有 `__proto__` 键改原型；单个字段 getter 抛错只丢弃该字段，对象本身不可遍历 / 数组 / 函数 / revoked Proxy 时按空配置；不修改调用方对象；`cancelKey` 仅非空字符串、`immediate` 仅严格 boolean 才生效；每次 `execute` 重新浅拷贝，避免串用 signal；
   - 每个请求（含响应式每次 `execute()`）创建独立 `AbortController`；用户 `config.signal` 用 `linkUserSignal` 合并，settle 时 `cleanupSignal()` 解绑监听；非 AbortSignal 形状忽略；
@@ -107,9 +107,10 @@
   - `onFulfill` / `onReject` 更新句柄；取消时 `status = "canceled"`、`canceled = true`、`error` 保持 `null`；成功 / 重试开始清 `error` 与 `canceled`，`data` / `response` 保留旧值直到成功替换；非取消失败写 `error`，不清空已有 `data` / `response`；成功时 `data = response.data`、`error = null`、`canceled = false`，`readResponseData` 吞掉 data getter 抛错（句柄 `data` 为 `undefined`）；多个句柄并发时状态互不影响；
   - `handle.cancel(reason?)` 只在 `status === "pending"` 且存在 `activeController` 时 abort，不改状态；状态在请求以取消错误 settle 后写入；
   - `handle.promise` 保留底层 Promise 引用（不代理），内部挂空 `catch` 防止仅消费模板状态时触发 unhandledrejection；`await handle.promise` / `execute()` 仍能收到原始 rejection。
-- `useSyncHttp` 不提供 `immediate`（选项类型 `Omit<UseHttpOptions, "immediate">`），调用即返回 axios Promise；`getUri` 用 `Reflect.apply` 保留 `this` 绑定，不纳入计数与取消。
+- `useHttpPromise` 不提供 `immediate`（选项类型 `Omit<UseHttpOptions, "immediate">`），调用即返回 axios Promise；`getUri` 用 `Reflect.apply` 保留 `this` 绑定，不纳入计数与取消。
+- 命名契约（`1.1.2`）：规范实现是 `useHttpPromise` 与类型 `UseHttpPromise` / `UseHttpPromiseOptions`；旧名 `useSyncHttp`、`UseSyncHttp`、`UseSyncHttpOptions` 必须保留为 `@deprecated` 兼容别名（函数别名转发 `useHttpPromise`，类型别名指向新类型），在 `2.0.0` 前不得删除或改变行为；不要新增 `useSyncHttp` 的独立实现。运行时 SSR 告警文案使用 `useHttpPromise`。
 - 入参兜底矩阵：`options` 的 `null` / 非对象 / 数组 / 抛错 Proxy / revoked Proxy / 单字段 getter 抛错；显式非法 `instance` 与无可用实例均抛 `TypeError`；`config` 的 `undefined` / `null` / 非对象 / 数组 / 函数 / 抛错 getter / revoked Proxy 按空配置处理，非法字段逐项丢弃；`cancelKey` 仅非空字符串；`immediate` / `autoCancel` 仅严格 boolean；用户 signal 形状校验（读取异常按未提供）。
-- 公共类型契约：`useHttp` / `useSyncHttp` 的 `options` 可省略且可 `null`；`request` 的 config 可省略且可 `null`（公共接口 `request(config?: ... | null)`）；其余 URL / data 类请求方法的 config 均可省略且可 `null`（`get` / `delete` / `head` / `options` / `post` / `put` / `patch` / `postForm` / `putForm` / `patchForm` 的 `config?: ... | null`）。`useSyncHttp` 使用 `UseHttpRequestConfig`；`useHttp` 使用在 `UseHttpRequestConfig` 上增加 `immediate` / `initialData` 的 `UseHttpReactiveConfig`。签名不得要求调用方用 `as never` 等断言绕过 `null` / 省略调用；运行时 `parseConfig` 仍对上述非法输入兜底。
+- 公共类型契约：`useHttp` / `useHttpPromise` 的 `options` 可省略且可 `null`；`request` 的 config 可省略且可 `null`（公共接口 `request(config?: ... | null)`）；其余 URL / data 类请求方法的 config 均可省略且可 `null`（`get` / `delete` / `head` / `options` / `post` / `put` / `patch` / `postForm` / `putForm` / `patchForm` 的 `config?: ... | null`）。`useHttpPromise` 使用 `UseHttpRequestConfig`；`useHttp` 使用在 `UseHttpRequestConfig` 上增加 `immediate` / `initialData` 的 `UseHttpReactiveConfig`。签名不得要求调用方用 `as never` 等断言绕过 `null` / 省略调用；运行时 `parseConfig` 仍对上述非法输入兜底。
 - axios 仅作为**可选 peer 依赖**（`peerDependenciesMeta.axios.optional`）且只 `import type`；构建产物 `dist/use-http.js` 不得出现 axios 运行时 import。`use-http` 子路径必须在 `tsup.config.ts` entry 与 `package.json` `exports`（`types` / `import` / `default`）同时登记。
 
 ## useEnvironment
@@ -169,12 +170,12 @@
 - 新增方向 / UA 场景优先补纯函数用例，不要在 composable 测试里重复造场景。
 - `input-validation.test.ts` 覆盖 `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setThemeMode` / `detectTouchSupport` / `detectDeviceCapabilities` / `readUserAgentSnapshot` / `readAndroidVersionFromClientHints` / `useEventListener` 的 `null` / 错误类型 / 非有限数 / getter 抛错 / navigator 缺失 / 数组冒充对象 / revoked Proxy 输入兜底；模块级单例需在 `finally` 还原。
 - HTTP 测试：三个 HTTP 测试文件不包含实例级 `data` / `error` / `clearError` 断言，改为验证句柄的权威状态、实例只维护 `pendingCount` / `loading`。
-  - `use-http.test.ts`：`setupHttp` 校验 / 覆盖 / 清空与调用时快照、选项兜底（含 revoked Proxy）、Promise 风格转发与取消、`cancelKey` 同 key 互斥与不同 runtime 隔离、作用域自动取消、`AbortController` 降级与取消错误形状；并发只断言实例计数，结果由各自 Promise 交付；响应的 data getter 抛错 / 非对象响应时 Promise 原样完成；方法可解构、状态属性为只读解包值；`useHttp` / `useSyncHttp` 返回对象均不含实例级 `data` / `error` / `clearError`。
+  - `use-http.test.ts`：`setupHttp` 校验 / 覆盖 / 清空与调用时快照、选项兜底（含 revoked Proxy）、Promise 风格转发与取消、`cancelKey` 同 key 互斥与不同 runtime 隔离、作用域自动取消、`AbortController` 降级与取消错误形状；并发只断言实例计数，结果由各自 Promise 交付；响应的 data getter 抛错 / 非对象响应时 Promise 原样完成；方法可解构、状态属性为只读解包值；`useHttp` / `useHttpPromise` 返回对象均不含实例级 `data` / `error` / `clearError`。
   - `use-http-reactive.test.ts`：响应式句柄状态迁移、`immediate` / `initialData` / `execute()` 返回并更新 `promise` / 重试清 `error` 与 `canceled` 并保留旧 `data` / `response`；`execute()` 竞态与旧请求隔离；句柄 `cancel()` 幂等、`cancelKey`、scope 自动取消与用户 signal；`AbortController` 降级；配置剥离与 `null` / 数组 / 抛错 Proxy 读取失败兜底；实例同步抛错 / 缺方法进入句柄 `error`，data getter 抛错时句柄 `data` 为 `undefined`；取消错误的不同形状均标记 `canceled` 且不写 `error`，字符串 / 抛错 Proxy 等非取消错误写入句柄 `error`；同实例并发句柄互相独立；不同 `useHttp` runtime 的 `cancelKey`、计数与句柄状态互相隔离。
   - `use-http-boundary.test.ts`：边界数据 `response.data` / `initialData` 的 `null` / `0` / `false` / `""` / 嵌套对象，同步返回值、非对象响应、非对象 rejection；字段级抛错 getter、自有 `__proto__` 键与原型隔离、`cancelKey` 非字符串 / 空串 / symbol 被忽略且空白字符串作为 key 生效、options 无原型对象 / 抛错 getter / 单字段 getter / revoked Proxy、非实例对象、`setupHttp(null)` 后旧实例快照；`post(url)` 省略 data 的占位；`request()` / `request(undefined)` / `request(null)` 与两种风格所有请求方法 `config = null` 的真实类型直接调用（共 26 次转发）；config 函数 / revoked Proxy、响应式配置 `immediate` / `initialData` getter 抛错、signal 形状 getter 抛错；用户 signal 的抛错 getter / 同步 abort / `reason` 透传、`AbortController` 非法形状与 abort 回退（含 reason 与无参 abort 都抛错）、不可用时 cancelKey 不互斥；cancelKey 与 `execute` 竞态、旧请求晚 settle / 忽略 abort 后成功不覆盖新句柄、内部 catch 抑制 unhandledRejection。
   - `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助；假 AbortSignal 必须带 `addEventListener` / `removeEventListener`（辅助函数不再吞注册异常）。模块级默认实例需在 `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)` 需在 `finally` 里 `vi.unstubAllGlobals()`。
 - 测试规范：`describe` / `it` 使用简体中文描述行为与边界；禁止空 `catch` / 忽略 `.catch` / `try/catch` 吞测试异常（`try/finally` 仅用于还原 stub / defineProperty / scope）；期望拒绝用 `await expect(promise).rejects...`；模块级单例在 `finally` / `afterAll` 尽量还原。
-- 当前 34 个测试文件共 451 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.27% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
+- 当前 34 个测试文件共 454 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.27% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
 
 ```bash
 pnpm --filter @vueboot/composables typecheck

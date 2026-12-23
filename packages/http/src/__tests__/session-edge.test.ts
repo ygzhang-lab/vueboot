@@ -122,6 +122,175 @@ describe("水合竞态与恢复", () => {
     expect(b.status).toBe("authenticated");
   });
 
+  it("并发 restore（expiring）只触发一次 bootstrap 刷新，结果对象独立但值一致", async () => {
+    const pending = deferred<{ accessToken: string; expiresIn: number }>();
+    const refresh = vi.fn<SessionRefresh>(() => pending.promise);
+    const session = track(new Session({ refresh, refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "old", expiresIn: 10, refreshToken: "rt" });
+
+    const first = session.restore();
+    const second = session.restore();
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(refresh.mock.calls[0]?.[2]).toBe("bootstrap");
+
+    pending.resolve({ accessToken: "new", expiresIn: 3_600 });
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(a).not.toBe(b);
+    expect(a).toEqual({
+      status: "refreshed",
+      tokenStatus: "valid",
+      refresh: "succeeded",
+      authenticated: true,
+    });
+    expect(b).toEqual(a);
+  });
+
+  it("并发 restore 刷新失败只调用一次刷新回调，结果结构一致", async () => {
+    const pending = deferred<{ accessToken: string; expiresIn: number }>();
+    const refresh = vi.fn<SessionRefresh>(() => pending.promise);
+    const session = track(new Session({ refresh, refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "old", expiresIn: 10, refreshToken: "rt" });
+
+    const first = session.restore();
+    const second = session.restore();
+    await Promise.resolve();
+    await Promise.resolve();
+    pending.reject(new Error("boom"));
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(a).not.toBe(b);
+    expect(a.status).toBe("authenticated");
+    expect(a.refresh).toBe("failed");
+    expect(b.status).toBe("authenticated");
+    expect(b.refresh).toBe("failed");
+  });
+
+  it("cookieMode 匿名时 restore 先发起、probe 后到，probe 仍触发一次 bootstrap 刷新", async () => {
+    const pending = deferred<{ accessToken: string; expiresIn: number }>();
+    const refresh = vi.fn<SessionRefresh>(() => pending.promise);
+    const session = track(
+      new Session({ cookieMode: true, refresh, refreshTimeoutMs: 0 }),
+    );
+
+    const restorePromise = session.restore();
+    const probePromise = session.probe();
+    const restoreResult = await restorePromise;
+
+    expect(restoreResult.status).toBe("anonymous");
+    expect(restoreResult.refresh).toBe("not-needed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ accessToken: "cookie-access", expiresIn: 3_600 });
+    const probeResult = await probePromise;
+    expect(probeResult.status).toBe("refreshed");
+    expect(probeResult.refresh).toBe("succeeded");
+    expect(probeResult.authenticated).toBe(true);
+  });
+
+  it("cookieMode 匿名时 probe 先发起、restore 后到，restore 立即返回匿名不等待探测刷新", async () => {
+    const pending = deferred<{ accessToken: string; expiresIn: number }>();
+    const refresh = vi.fn<SessionRefresh>(() => pending.promise);
+    const session = track(
+      new Session({ cookieMode: true, refresh, refreshTimeoutMs: 0 }),
+    );
+
+    const probePromise = session.probe();
+    const restoreResult = await session.restore();
+
+    expect(restoreResult.status).toBe("anonymous");
+    expect(restoreResult.refresh).toBe("not-needed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ accessToken: "cookie-access", expiresIn: 3_600 });
+    const probeResult = await probePromise;
+    expect(probeResult.status).toBe("refreshed");
+    expect(probeResult.refresh).toBe("succeeded");
+  });
+
+  it("慢存储时并发 restore 与 probe 只读一次存储，probe 仍触发刷新", async () => {
+    const reading = deferred<TokenSnapshot | null>();
+    let reads = 0;
+    const storage: SessionStorage = {
+      read: () => {
+        reads += 1;
+        return reading.promise;
+      },
+      write: vi.fn(),
+    };
+    const refresh = vi.fn<SessionRefresh>(async () => ({
+      accessToken: "cookie-access",
+      expiresIn: 3_600,
+    }));
+    const session = track(
+      new Session({
+        storage,
+        cookieMode: true,
+        refresh,
+        refreshTimeoutMs: 0,
+      }),
+    );
+
+    const restorePromise = session.restore();
+    const probePromise = session.probe();
+    expect(reads).toBe(1);
+    reading.resolve(null);
+
+    const restoreResult = await restorePromise;
+    const probeResult = await probePromise;
+    expect(reads).toBe(1);
+    expect(restoreResult.status).toBe("anonymous");
+    expect(probeResult.status).toBe("refreshed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("bootstrap 失败结束后下一次 restore 会再次尝试刷新", async () => {
+    const refresh = vi
+      .fn<SessionRefresh>()
+      .mockRejectedValueOnce(new Error("first boom"))
+      .mockResolvedValueOnce({ accessToken: "new", expiresIn: 3_600 });
+    const session = track(new Session({ refresh, refreshTimeoutMs: 0 }));
+    session.login({ accessToken: "old", expiresIn: 10, refreshToken: "rt" });
+
+    const first = await session.restore();
+    expect(first.refresh).toBe("failed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const second = await session.restore();
+    expect(second.refresh).toBe("succeeded");
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("慢存储期间登录时并发 restore 均返回登录后的状态", async () => {
+    const reading = deferred<TokenSnapshot | null>();
+    const storage: SessionStorage = {
+      read: () => reading.promise,
+      write: vi.fn(),
+    };
+    const session = track(new Session({ storage, refreshTimeoutMs: 0 }));
+
+    const first = session.restore();
+    const second = session.restore();
+    session.login({ accessToken: "fresh", expiresIn: 3_600 });
+    reading.resolve({
+      accessToken: "stale",
+      tokenType: "Bearer",
+      expiresAt: nowSec() + 3_600,
+      version: 1,
+    });
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(a).toEqual({
+      status: "authenticated",
+      tokenStatus: "valid",
+      refresh: "not-needed",
+      authenticated: true,
+    });
+    expect(b).toEqual(a);
+    expect(session.getAccessToken()).toBe("fresh");
+  });
+
   it("存储读取异常时按匿名继续，后续 restore 可重试", async () => {
     let reads = 0;
     const storage: SessionStorage = {

@@ -263,6 +263,19 @@ void bootstrap();
 const result = await session.probe(); // 等价于 restore({ cookieProbe: true })
 ```
 
+### 并发调用语义
+
+`restore()` 与 `probe()` 本身**不做结果级单飞**，也不共享同一个 Promise 或结果对象：
+
+- 每次调用独立执行恢复编排，返回各自新建的 `RestoreResult`（对象引用不同）。
+- 底层副作用并发安全：并发调用共享同一次 `storage.read()`（只读一次存储）；跨 tab 订阅与过期调度只安装一次；重叠的 `bootstrap` 刷新共享 `refresh()` 的 inflight，只发起一次刷新请求，失败副作用只派发一次。
+- 并发 `restore()` 在状态与选项相同时字段值通常一致，但不承诺结果完全相同：调用间若发生登录 / 登出 / 跨 tab 同步，各自按结算时的当前状态返回。
+- 顺序调用（尤其前一次 `bootstrap` 刷新已失败结束后）会重新评估状态并再次尝试刷新；`bootstrap` 失败不写认证冷却，不会被前一次失败“记住”。
+- `restore()` 与 `probe()` **互不合并**，也不存在“先到者定义语义”：
+  - `cookieMode` 且当前匿名时，普通 `restore()` 立即返回 `anonymous` / `not-needed`；即使同时有 `probe()` 刷新在途，它也不会等待或加入该刷新。
+  - `probe()` 始终按 `cookieProbe: true` 尝试 `bootstrap` 刷新；即使并发有普通 `restore()` 已返回匿名结果，后到的 `probe()` 也不会被该匿名结果短路。
+  - 因此并发 `restore()` 与 `probe()` 可能得到不同结果（匿名 vs 刷新成功），这是各自的调用语义；若业务需要所有调用方共享同一次探测结果，需在业务层自行去重或串行化。
+
 ### 仅 API-KEY 模式
 
 仅 API-KEY（`jwt: false` + `apiKey`）且不手动调用 `login` / `setTokens` 时：

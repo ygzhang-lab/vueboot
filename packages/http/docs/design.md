@@ -74,6 +74,7 @@ interface NormalizedError {
 ### 5. 刷新编排与并发安全
 
 - **单飞**：并发刷新共享同一个 inflight，失败副作用（`invalid` / `refresh-failed`）只执行一次；
+- **`restore()` / `probe()` 并发语义**：编排层不做结果级单飞，每次调用独立计算并返回独立新建的 `RestoreResult`；底层通过 hydrate 单飞、`installSideEffects` 幂等与 refresh inflight 保证存储只读一次、副作用只安装一次、重叠的 `bootstrap` 刷新只发一次请求。`restore()` 与 `probe()` 互不合并、无先到语义：`cookieMode` 匿名时普通 `restore()` 不等待在途的 `probe()` 刷新，`probe()` 也不会被并发 `restore()` 的匿名结果短路；
 - **会话代际守卫**：刷新返回时会话 `version` 已变化（登出、重新登录、跨 tab 同步）就丢弃结果；
 - **`sessionId` 守卫**：请求绑定发送时的会话标识，切换账号后放弃重放；
 - **登出竞态守卫**：版本变化且无可用 token 时不发起刷新/重放，刷新返回空快照时不拼出 `Bearer undefined`；

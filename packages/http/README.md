@@ -409,6 +409,8 @@ void bootstrap();
 
 `cookieMode`（`strategy: "omit"` 或显式 `cookieMode: true`）下本地无 token 时，`session.probe()`（等价于 `restore({ cookieProbe: true })`）会尝试一次刷新探测会话；普通 `restore()` 不会。
 
+> **并发调用语义**：`restore()` / `probe()` 本身不做结果级单飞，并发调用各自执行编排并返回各自新建的 `RestoreResult` 对象；但底层并发安全——水合共享同一次存储读取、副作用安装幂等、重叠的 `bootstrap` 刷新共享 `refresh()` 的 inflight（只发一次刷新请求）。两者互不合并且与到达顺序无关：`cookieMode` 匿名时普通 `restore()` 立即返回 `anonymous`，不等待在途的 `probe()` 刷新；后到的 `probe()` 也不会被并发 `restore()` 的匿名结果短路。完整说明见 [docs/session.md](./docs/session.md) 与 [API.md](./docs/API.md)。
+
 > **订阅时机**：`restore()` 期间触发的 `hydrate`、`bootstrap` 刷新及其 `invalid` / `refresh-failed` 事件只会派发给**已经注册**的监听器，之后订阅不会补发。因此 3.4.4 的「先 `restore()` 再 `installSessionEvents()`」拿不到启动阶段事件：首屏状态以 `RestoreResult`（`authenticated` / `refresh` / `error`）与 `getViewState()` 为准；确需在启动阶段处理某类事件时，请在 `restore()` **之前**注册不依赖路由 / 组件的模块级轻量订阅。
 
 **仅 API-KEY 项目怎么写路由判断**：API Key 只代表客户端身份。在只用 `createHttp`、不手动调用 `session.login` / `setTokens`，且没有遗留持久化 token 快照（建议 `storage: false` 或独立 `storage.key`，见 3.1.4）的前提下，该模式没有 token 写入，`session.isAuthenticated()` 恒为 `false`；照抄上面的 JWT 写法会把所有受保护页面重定向到登录页。两种写法：

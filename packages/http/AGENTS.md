@@ -137,6 +137,13 @@
 - `restore()` 的「不抛错」只覆盖存储 `read` 失败、刷新失败与 `cookieProbe` 读取抛错；
   `installSideEffects()` 调用自定义 `SessionStorage.subscribe` 时没有 `try/catch`，
   `subscribe` 自身同步抛错会从 `restore()` 抛出（内置适配器不抛）。
+- `restore()` / `probe()` 不做结果级单飞：每次调用独立编排并返回各自新建的 `RestoreResult` 对象，
+  不要缓存或合并两者结果来改变语义。并发安全只由底层保证：`hydrate()` 共享同一次 `storage.read()`、
+  `installSideEffects()` 幂等、重叠的 `refresh()` 通过 `inflight` 单飞；`bootstrap` 失败结束后后续
+  `restore()` 会重新尝试（无认证冷却）。`restore()` 与 `probe()` 互不合并且与到达顺序无关：
+  `cookieMode` 匿名时普通 `restore()` 立即返回 `anonymous` / `not-needed`，不等待在途的 `probe()`
+  刷新，也不会让后到的 `probe()` 跳过探测刷新；并发 `restore()` 与 `probe()` 可能得到不同结果，
+  属于各自调用语义。`session-edge.test.ts` 固化这些行为。
 - `refresh()` 路径固定以 `event: "refresh"` 写入，即使此前没有任何 token（如 `cookieMode` 首次
   `bootstrap` / `probe` 成功）也派发 `refresh` 而非 `login`；`setTokens` 未显式指定事件时按
   「此前是否有 accessToken」选择 `refresh` / `login`；跨 tab 同步同样按此前 accessToken 判断。
@@ -361,7 +368,7 @@ client.dispose();
 - 断言刷新次数、Authorization 头、事件次数，而不是只断言最终错误。
 - 新增公共导出 / 选项 / 兜底分支必须同时补测试：包括 `null` / `undefined` / 非对象 / 数组、
   非有限数字、Proxy / 抛错 getter、自定义实例缺字段、跨 tab / 异步竞态与清理路径。
-- 当前 http 包基线：458 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
+- 当前 http 包基线：465 个用例（9 个测试文件）；覆盖率不低于语句 98% / 分支 95% / 函数 98% / 行 99%
   （最近一次全量 `pnpm test:coverage`：语句 98.66% / 分支 95.13% / 函数 98.81% / 行 99.63%；
   实际值以输出为准，并同步更新 `README.md` 覆盖率表）。
 

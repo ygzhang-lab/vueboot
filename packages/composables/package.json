@@ -1,6 +1,6 @@
 {
   "name": "@vueboot/composables",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Vue 3 主题 / 横竖屏 / User-Agent 与 HTTP 请求封装：响应式环境状态、UA 解析与 Axios 请求封装",
   "keywords": [
     "vue",

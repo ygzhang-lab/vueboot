@@ -1,5 +1,9 @@
 # @vueboot/mapper
 
+## 1.1.2
+
+> 随 Changesets `fixed` 组与其他包同步升至 `1.1.2`；本包无功能变更。
+
 ## 1.1.1
 
 > 随 Changesets `fixed` 组与 `@vueboot/http` 同步升至 `1.1.1`；本包无功能变更。

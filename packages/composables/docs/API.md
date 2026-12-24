@@ -39,7 +39,7 @@
 
 `1.1.2` 起：Promise 风格入口由 `useSyncHttp` 更名为 `useHttpPromise`。重命名原因是原名中的 `Sync` 容易被理解为「同步（阻塞式）请求」，而该入口实际返回 Promise、属于异步调用风格，易造成选型与阅读误解；`useHttpPromise` 直接表明其返回 Promise 的调用形态，与响应式风格的 `useHttp` 形成「响应式句柄 vs Promise 调用」的明确对照。类型 `UseSyncHttp` / `UseSyncHttpOptions` 同样存在上述歧义，一并规范为 `UseHttpPromise` / `UseHttpPromiseOptions`。为遵守 `1.x` 不删除 / 不改名公共导出的约定，旧名 `useSyncHttp`、`UseSyncHttp`、`UseSyncHttpOptions` 暂保留为兼容别名并标注 `@deprecated`，行为与 `useHttpPromise` 完全一致，计划在 `2.0.0` 移除；新代码请使用 `useHttpPromise`。
 
-当前已发布版本为 `1.1.1`（随 `fixed` 组同步版本，本包无功能变更）；上一已发布版本为 `1.1.0`，`1.0.0` 已发布。下一版本 `1.1.2`（patch，与其他补丁一并发布）将 Promise 风格入口更名为 `useHttpPromise` 并保留 `useSyncHttp` 弃用别名（见正文）。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
+当前版本为 `1.1.2`（`@vueboot/composables` 功能补丁版本：Promise 风格入口更名为 `useHttpPromise` 并保留 `useSyncHttp` 弃用别名；`useUserAgent` 自动刷新补全与微信桥接异步复核）；上一已发布版本为 `1.1.1`（随 `fixed` 组同步版本，无功能变更），`1.1.0` 与 `1.0.0` 均已发布。`1.0.0` 为文档与测试整理、非破坏性入参兜底与异常安全加固，并将运行时错误与开发期告警文案统一为英文；不改变公开 API 签名与默认行为。非破坏性入参兜底与异常安全加固统一标注为「**`1.0.0`**」：
 
 - 入口白名单字段逐字段安全读取：`parseUserAgent` 的输入、`resolveOrientation` 的输入以及 `useColorMode` / `setupEnvironment` / `useHttp` / `useHttpPromise` 的 `options` 在单个字段 getter 抛错时只丢弃该字段，其余字段继续生效（此前整个输入 / 选项对象按空配置处理）；
 - 形状守卫内安全调用 `Array.isArray`：`setupHttp` / `options.instance` 的实例判定（`isAxiosInstanceLike`）、`useColorMode` 的 `storage` 判定（`isStorageLike`）、`ComposablesPlugin` 的 `options` 判定，以及 `parseUserAgent` / `resolveOrientation` 的输入判定把 `Array.isArray` 放入 `try/catch`（`useHttp` 的 `options` / `config` 形状判定维持在 `try/catch` 内）；数组冒充对象按空快照 / 全部读数不可用处理，revoked Proxy 不再透出原生 `TypeError`（按非法实例 / 不可用 / 空配置 / 缺省 / 空输入处理）；

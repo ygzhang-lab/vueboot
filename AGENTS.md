@@ -4,7 +4,7 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 结构
 
-当前五个包均为 `1.1.1`（Changesets `fixed` 锁步版本），本次发布说明见根 [CHANGELOG.md](./CHANGELOG.md)。
+当前五个包均为 `1.1.2`（Changesets `fixed` 锁步版本），本次发布说明见根 [CHANGELOG.md](./CHANGELOG.md)。
 
 | 包                     | 目录                   | peer 依赖  | 子路径入口 | 测试（文件 / 用例） | 文档 |
 | ---------------------- | ---------------------- | ---------- | ---------- | ------------------- | ---- |
@@ -25,9 +25,9 @@ pnpm workspace 多包仓库。五个包独立发布，必须保持包边界清�
 
 ## 当前版本与发布状态
 
-- 五个包 `package.json` 版本已统一为 `1.1.1`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.1.1` 条目已整理完成；
-  `.changeset/` 中的待消费 changeset 已合并并清理（仅保留 `config.json` 与 `README.md`）。
-- `1.1.1` 为 `@vueboot/http` 的维护性加固版本：`restore()` / `probe()` 并发事务、`hydrate` 登出竞态、`storage.subscribe` 抛错重试与重放最终结果去重；其余四包随 `fixed` 组同步版本、无功能变更。五包均不新增公开接口、不改函数签名、不收紧已接受入参；详细条目见各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md`。
+- 五个包 `package.json` 版本已统一为 `1.1.2`，各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md` 的 `1.1.2` 条目已整理完成；
+  `.changeset/` 中的待消费 changeset 已合并并清理（仅保留 `config.json` 与 `README.md`），包根不得保留 Changesets 生成的 `CHANGELOG.md`。
+- `1.1.2` 为 `@vueboot/composables` 的功能补丁版本：Promise 风格 HTTP 入口更名为 `useHttpPromise`（`useSyncHttp` 保留 `@deprecated` 兼容别名）；`useUserAgent` 新增 `focus` / `visibilitychange` 按原始 UA 变化按需刷新；`isWeChat` 只认 UA 的 `MicroMessenger` 并异步复核微信桥接（3 秒超时未就绪置 `false`，UA-CH 与桥接补写按原始 UA 合并）。其余四包随 `fixed` 组同步版本、无功能变更（`helper` 仅内部整理 `maskSensitive` 守卫分支）。五包均不新增公开接口、不改函数签名、不收紧已接受入参；详细条目见各包 `docs/CHANGELOG.md` 与根 `CHANGELOG.md`。
 - 推送 `main` 后 Release workflow 在无 changeset 时会直接按 `package.json` 当前版本执行 `scripts/publish.mjs` 发布并创建 tag / GitHub Release；
   推送前务必确认测试、类型检查、构建与文档校验全部通过。
 - `1.x` 为维护版本：公开接口与函数签名已冻结，仅做维护和迭代优化（向后兼容的 `patch` / `minor`）；

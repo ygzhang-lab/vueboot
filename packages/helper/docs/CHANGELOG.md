@@ -1,5 +1,13 @@
 # @vueboot/helper
 
+## 1.1.2
+
+> 随 Changesets `fixed` 组与其他包同步升至 `1.1.2`；无公开行为变更。
+
+### Patch Changes
+
+- 内部整理：`maskSensitive` 合并数值转字符串后的类型守卫分支（行为不变）。
+
 ## 1.1.1
 
 > 随 Changesets `fixed` 组与 `@vueboot/http` 同步升至 `1.1.1`；本包无功能变更。

@@ -16,6 +16,8 @@ const skipDirs = new Set([
   "coverage",
   ".git",
   ".playwright-mcp",
+  // 本地交接 / 记忆文档，不属于仓库发布文档
+  ".agents",
 ]);
 const cache = new Map();
 

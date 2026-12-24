@@ -260,7 +260,7 @@ pnpm test:coverage  # 报告输出到 coverage/，低于阈值（见 vitest.conf
 ## 版本与发布
 
 - 五个包通过 Changesets `fixed` 配置保持**同一版本号**（lockstep）。
-- 当前版本为 `1.1.1`：`@vueboot/http` 维护性加固（`restore()` / `probe()` 并发事务、`hydrate` 登出竞态、`storage.subscribe` 抛错重试、重放最终结果去重）；其余四包随 `fixed` 组同步版本、无功能变更。五个包均无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参；详见 [CHANGELOG.md](./CHANGELOG.md) 与各包 `docs/CHANGELOG.md`。
+- 当前版本为 `1.1.2`：`@vueboot/composables` 将 Promise 风格 HTTP 入口更名为 `useHttpPromise`（`useSyncHttp` 保留为 `@deprecated` 兼容别名），并完善 `useUserAgent` 的 `focus` / `visibilitychange` 自动刷新与微信桥接异步复核（`isWeChat` 只认 UA 的 `MicroMessenger`，3 秒超时未检测到桥接置 `false`）；其余四包随 `fixed` 组同步版本，无功能变更（`helper` 仅内部整理）。五个包均无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参；详见 [CHANGELOG.md](./CHANGELOG.md) 与各包 `docs/CHANGELOG.md`。
 - 自 `1.0.0` 起公开接口与函数签名冻结，进入 `1.x` 维护状态：仅做维护和迭代优化（向后兼容的修复、文档与测试完善及非破坏性优化）；详见 [CHANGELOG.md](./CHANGELOG.md)。
 - 自动发布（Changesets PR 模式）：
   1. 改动后执行 `pnpm changeset`，提交并 push `main`；

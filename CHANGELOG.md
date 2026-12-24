@@ -4,6 +4,27 @@
 
 五个 `@vueboot/*` 包通过 Changesets `fixed` 锁步发布。本文件记录面向使用者的版本发布说明，各包详细接口与实现变更见对应包的 `docs/CHANGELOG.md`。
 
+## 1.1.2
+
+VueBoot `1.1.2` 为 `@vueboot/composables` 的补丁版本：Promise 风格 HTTP 入口更名为 `useHttpPromise`（旧名保留为 `@deprecated` 兼容别名），并完善 `useUserAgent` 的自动刷新时机与微信容器识别。五个包通过 Changesets `fixed` 锁步升至 `1.1.2`；其余四包随组同步版本（`@vueboot/helper` 仅内部整理 `maskSensitive` 的参数守卫分支，行为不变）。本版本无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参。
+
+### 更新亮点
+
+- **`@vueboot/composables` — `useHttpPromise` 更名**：Promise 风格入口由 `useSyncHttp` 更名为 `useHttpPromise`，原名易被误解为同步阻塞调用；响应式风格仍为 `useHttp`。按 `1.x` 约定，旧名 `useSyncHttp` 与类型 `UseSyncHttp` / `UseSyncHttpOptions` 保留为 `@deprecated` 兼容别名（行为完全一致），计划在 `2.0.0` 移除；SSR 默认实例告警文案同步更新。详见 [@vueboot/composables CHANGELOG](./packages/composables/docs/CHANGELOG.md)。
+- **`@vueboot/composables` — UA 自动刷新补全**：`useUserAgent` 在 `pageshow` 之外新增 `window.focus` 与 `document.visibilitychange`（仅 `visible`）监听，先比较 `navigator.userAgent` 与快照原始 UA，仅在变化时重新解析并替换快照；读取失败安全跳过，不清空已有快照。
+- **`@vueboot/composables` — 微信识别与异步复核**：`isWeChat` 只认 UA 中的 `MicroMessenger`，不含关键字符串直接为 `false`（空 UA 恒为 `false`，`hasWeixinBridge` 不再影响 `isWeChat`）；命中时先为 `true`，由 `useUserAgent` 后台复核桥接：已有 `WeixinJSBridge` / `__wxjs_environment` 保持 `true`，否则监听 `document` 的 `WeixinJSBridgeReady`，3 秒超时未就绪则置 `false`。`await refreshUserAgent()` 不等待这 3 秒；每次刷新会取消旧探测，UA-CH 与桥接补写按原始 UA 合并互不覆盖。
+- **`@vueboot/http` / `@vueboot/event` / `@vueboot/mapper` / `@vueboot/helper`**：随 `fixed` 组同步版本，无功能变更（`helper` 仅内部整理 `maskSensitive` 守卫分支，行为不变）。
+
+### 兼容性与迁移
+
+- `1.x` 接口冻结策略保持不变：无破坏性变更；`useSyncHttp` 等旧名继续可用但已标记 `@deprecated`，新代码请使用 `useHttpPromise` / `UseHttpPromise` / `UseHttpPromiseOptions`。
+- `isWeChat` 判定语义调整：不再因仅检测到 `WeixinJSBridge` / `__wxjs_environment` 而置 `true`；UA 命中后可能在解析后 3 秒内由桥接复核从 `true` 翻转 `false`，不要用首屏瞬时值做不可逆分支或安全决策。
+- 纯函数 `parseUserAgent` 保持同步语义，不做异步桥接复核；`hasWeixinBridge` 入参字段保留兼容。
+
+### 验证
+
+- `pnpm typecheck`、`pnpm test`、`pnpm test:coverage`、`pnpm build` 全部通过：67 个测试文件 / 1645 条用例，覆盖率语句 98.68% / 分支 97.08% / 函数 99.14% / 行 99.39%。
+
 ## 1.1.1
 
 VueBoot `1.1.1` 为 `@vueboot/http` 的维护性加固版本；五个包通过 Changesets `fixed` 锁步升至 `1.1.1`，其余四包无功能变更。本版本无破坏性变更、不新增公开接口、不改函数签名、不收紧已接受入参。

@@ -51,13 +51,13 @@ describe("parseUserAgent 入参校验", () => {
     expect(
       parseUserAgent({ userAgent: 123 as unknown as string }).rawUserAgent,
     ).toBe("");
-    // 空 UA 下能力探查仍然有效
+    // 空 UA 下触屏能力探查仍然有效；isWeChat 自 1.1.2 起只认 UA 标记
     expect(
       parseUserAgent({
         userAgent: null as unknown as string,
         hasWeixinBridge: true,
       }).isWeChat,
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("touch 只接受布尔值，错误类型回落 maxTouchPoints 推断", () => {

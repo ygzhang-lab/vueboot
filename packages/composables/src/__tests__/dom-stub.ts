@@ -45,6 +45,8 @@ export interface DomStub {
   getInnerWidthReads: () => number;
   /** 触发 window 上的监听；带 event 时派发对象为 `{ type, ...event }` */
   fire: (type: string, event?: Record<string, unknown>) => void;
+  /** 触发 document 上的监听（如 visibilitychange） */
+  fireDocument: (type: string, event?: Record<string, unknown>) => void;
   /** 把所有已登记的 MediaQueryList 的 matches 设为该值并依次触发 change 回调 */
   fireMediaQuery: (matches: boolean) => void;
   /** 按创建顺序记录的 style 节点（每次切换主题注入一次临时样式） */
@@ -124,6 +126,7 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
 
   const localStorage = new Storage();
   const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const documentListeners = new Map<string, Array<(event: unknown) => void>>();
   // 按 id 保存 rAF 回调：cancelAnimationFrame 要真的摘掉，才能模拟「同帧合并」
   const frames = new Map<number, FrameRequestCallback>();
   const createdStyles: DomStyleNode[] = [];
@@ -176,6 +179,19 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
 
   const documentStub = {
     documentElement: html,
+    visibilityState: "visible",
+    addEventListener: (type: string, cb: (event: unknown) => void) => {
+      const current = documentListeners.get(type) ?? [];
+      current.push(cb);
+      documentListeners.set(type, current);
+    },
+    removeEventListener: (type: string, cb: (event: unknown) => void) => {
+      const current = documentListeners.get(type) ?? [];
+      documentListeners.set(
+        type,
+        current.filter((item) => item !== cb),
+      );
+    },
     querySelector: () => html,
     createElement: (tagName: string): AnyRecord => {
       if (String(tagName).toLowerCase() === "style") {
@@ -295,6 +311,10 @@ export function createDomStub(options: DomStubOptions = {}): DomStub {
     fire: (type: string, event?: Record<string, unknown>) => {
       const payload = event ? { type, ...event } : { type };
       for (const cb of [...(listeners.get(type) ?? [])]) cb(payload);
+    },
+    fireDocument: (type: string, event?: Record<string, unknown>) => {
+      const payload = event ? { type, ...event } : { type };
+      for (const cb of [...(documentListeners.get(type) ?? [])]) cb(payload);
     },
     fireMediaQuery: (matches: boolean) => {
       for (const mql of mediaQueryLists) {

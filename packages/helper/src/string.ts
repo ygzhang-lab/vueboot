@@ -223,7 +223,8 @@ const MASK_PLATE_RE = /^[一-龥][A-Za-z][A-Za-z0-9]{5,6}$/;
 export function maskSensitive(value: string | number): string {
   if (typeof value === "number") {
     value = String(value);
-  } else if (typeof value !== "string" || value.trim() === "") {
+  }
+  if (typeof value !== "string" || value.trim() === "") {
     return "";
   }
 

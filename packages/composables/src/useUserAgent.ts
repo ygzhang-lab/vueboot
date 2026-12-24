@@ -28,10 +28,18 @@ export {
 
 let snapshotRef: ShallowRef<UserAgentSnapshot> | undefined;
 
+/** UA 命中 MicroMessenger 但尚未检测到桥接时，等待 WeixinJSBridgeReady 的时长 */
+const WEIXIN_BRIDGE_TIMEOUT = 3000;
+
+/** 取消当前进行中的微信桥接复核（清定时器 + 摘监听），避免旧探测覆盖新刷新 */
+let cancelWeixinBridgeProbe: (() => void) | undefined;
+
 /**
  * 首次取快照时才解析 UA 并注册监听，避免 import 期副作用，让打包器能按导出摇树。
  *
- * UA 在页面生命周期内基本不变，解析一次，BFCache 恢复时重读。
+ * UA 在页面生命周期内基本不变：首次解析后，仅在 `pageshow`（BFCache / 返回）、
+ * 回到前台（`visibilitychange`）、重新聚焦（`focus`）时重读；后两者先比较原始 UA，
+ * 只有变化才替换快照。
  *
  * 用 `shallowRef`：快照整体替换、不深响应，既能保持对象身份（UA-CH 补写时靠它
  * 判断快照有没有被新的刷新替换），也省掉一层无意义的 reactive 代理。
@@ -47,14 +55,38 @@ function getSnapshot(): ShallowRef<UserAgentSnapshot> {
     if (typeof window === "undefined") return;
     // 首屏快照刚解析过，这里只补 UA-CH 的 Android 版本（异步，不阻塞首屏）
     void applyOsVersionHints(snapshotRef!.value);
-    const stopPageshow = useEventListener(window, "pageshow", refreshUserAgent, {
-      passive: true,
-    });
-    // HMR 重新执行本模块时摘掉旧监听，避免 pageshow 回调越叠越多
+    // UA 命中 MicroMessenger 时异步复核微信桥接（不阻塞首屏）
+    verifyWeixinBridge(snapshotRef!.value);
+    const stops: Array<() => void> = [
+      useEventListener(window, "pageshow", refreshUserAgent, {
+        passive: true,
+      }),
+      // 重新聚焦（切回标签页、从后台恢复等）：UA 可能被容器改写
+      useEventListener(window, "focus", () => {
+        void refreshUserAgentIfChanged();
+      }),
+    ];
+    if (typeof document !== "undefined") {
+      stops.push(
+        useEventListener(document, "visibilitychange", () => {
+          let visible = false;
+          try {
+            visible = document.visibilityState === "visible";
+          } catch {
+            visible = false;
+          }
+          if (visible) void refreshUserAgentIfChanged();
+        }),
+      );
+    }
+    // HMR 重新执行本模块时摘掉旧监听，避免回调越叠越多
     const hot = (
       import.meta as ImportMeta & { hot?: { dispose: (cb: () => void) => void } }
     ).hot;
-    hot?.dispose(stopPageshow);
+    hot?.dispose(() => {
+      cancelWeixinBridgeProbe?.();
+      for (const stop of stops) stop();
+    });
   });
   return snapshotRef;
 }
@@ -67,9 +99,12 @@ function getSnapshot(): ShallowRef<UserAgentSnapshot> {
 async function applyOsVersionHints(current: UserAgentSnapshot): Promise<void> {
   if (!current.isAndroid) return;
   const hinted = await readAndroidVersionFromClientHints();
-  // 等待期间快照可能已被新一次刷新替换，只在它仍是本次结果时补写
-  if (!hinted || getSnapshot().value !== current) return;
-  getSnapshot().value = { ...current, osVersion: hinted };
+  if (!hinted) return;
+  const snapshot = getSnapshot();
+  // 等待期间快照可能已被新一次刷新替换；只有原始 UA 未变（同一份解析，可能被
+  // 桥接复核补写过 isWeChat）才合并写入，避免覆盖其它异步补写
+  if (snapshot.value.rawUserAgent !== current.rawUserAgent) return;
+  snapshot.value = { ...snapshot.value, osVersion: hinted };
 }
 
 /**
@@ -81,7 +116,131 @@ function refreshUserAgent(): Promise<void> {
   const snapshot = getSnapshot();
   const current = readUserAgentSnapshot();
   snapshot.value = current;
-  return applyOsVersionHints(current);
+  const hints = applyOsVersionHints(current);
+  // 不等待桥接复核的 3 秒超时，后台补写 isWeChat；返回的 Promise 仍只等 UA-CH 补写
+  verifyWeixinBridge(current);
+  return hints;
+}
+
+/** 当前是否已注入微信桥接（与 `user-agent.ts` 的 `hasWeixinBridge` 探查口径一致） */
+function hasWeixinBridgeNow(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return "WeixinJSBridge" in window || "__wxjs_environment" in window;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 复核 UA 命中的微信容器是否真的注入了 JSBridge。
+ *
+ * - 非候选（`isWeChat === false`，即 UA 不含 `MicroMessenger`）：直接返回，不挂监听；
+ * - 已有桥接（`WeixinJSBridge` / `__wxjs_environment`）：保持 `true`，不等待；
+ * - 尚无桥接：监听 `document` 的 `WeixinJSBridgeReady`，3 秒超时仍未就绪则把
+ *   快照的 `isWeChat` 补写为 `false`；事件先到时保持 `true` 并清理定时器。
+ *
+ * 每次调用先取消上一次未完成的探测，且只有快照仍指向本次结果时才允许补写。
+ */
+function verifyWeixinBridge(current: UserAgentSnapshot): void {
+  cancelWeixinBridgeProbe?.();
+  cancelWeixinBridgeProbe = undefined;
+  if (!current.isWeChat) return;
+  if (hasWeixinBridgeNow()) return;
+  if (typeof document === "undefined") return;
+
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let removeReadyListener: (() => void) | undefined;
+
+  const cleanup = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    removeReadyListener?.();
+    removeReadyListener = undefined;
+    if (cancelWeixinBridgeProbe === cancel) cancelWeixinBridgeProbe = undefined;
+  };
+  const cancel = (): void => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+  };
+  const onBridgeReady = (): void => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+  };
+  const onTimeout = (): void => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    const snapshot = getSnapshot();
+    // 快照可能已被 UA-CH 补写替换但原始 UA 未变（同一份解析）；合并写入，不覆盖其它字段
+    if (
+      snapshot.value.rawUserAgent === current.rawUserAgent &&
+      snapshot.value.isWeChat
+    ) {
+      snapshot.value = { ...snapshot.value, isWeChat: false };
+    }
+  };
+
+  // 手动注册而不是复用 useEventListener：避免在调用方组件 scope 内调用
+  // refreshUserAgent() 时监听被绑定到该组件，卸载后提前摘除。
+  try {
+    const listener = onBridgeReady as EventListener;
+    document.addEventListener("WeixinJSBridgeReady", listener);
+    removeReadyListener = () => {
+      try {
+        document.removeEventListener("WeixinJSBridgeReady", listener);
+      } catch {
+        /* 移除失败没有补救手段：忽略 */
+      }
+    };
+  } catch {
+    // 受限 WebView / 无 addEventListener：退化为只等超时
+  }
+  timer = setTimeout(onTimeout, WEIXIN_BRIDGE_TIMEOUT);
+  cancelWeixinBridgeProbe = cancel;
+}
+
+/**
+ * 读取当前原始 UA；读取失败（navigator 缺失 / getter 抛错 / 非字符串）返回 `null`，
+ * 调用方据此跳过刷新，不能当成空 UA 去覆盖已有快照。
+ */
+function readRawUserAgent(): string | null {
+  if (typeof navigator === "undefined") return null;
+  try {
+    const raw: unknown = navigator.userAgent;
+    return typeof raw === "string" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 仅在 UA 字符串与当前快照不同时才刷新。
+ *
+ * 浏览器没有 UA 变更事件，只能在回到前台 / 重新聚焦时主动重读比较；
+ * 未变化时直接返回，避免无条件替换快照触发整棵响应式依赖。
+ */
+function refreshUserAgentIfChanged(): Promise<void> {
+  const snapshot = getSnapshot();
+  const raw = readRawUserAgent();
+  if (raw === null) return Promise.resolve();
+  if (raw === snapshot.value.rawUserAgent) {
+    // UA 未变：若上次桥接复核超时把 isWeChat 置为 false，但桥接现已就绪，再复核一次
+    if (
+      /MicroMessenger/i.test(raw) &&
+      !snapshot.value.isWeChat &&
+      hasWeixinBridgeNow()
+    ) {
+      return refreshUserAgent();
+    }
+    return Promise.resolve();
+  }
+  return refreshUserAgent();
 }
 
 /**

@@ -107,18 +107,23 @@
 | `visualViewport.resize`     | 同上                                                        | 同样合帧；`visualViewport` 不存在时不挂监听                                 |
 | `window.orientationchange`  | 同上                                                        | 立即重读一次，再延迟 120ms 补读（iOS 的尺寸更新可能晚于事件）               |
 | `window.pageshow`           | 同上 + `UserAgentState`                                     | 重读视口 / 方向，并重新解析 UA（BFCache 恢复、页面返回）                    |
+| `window.focus`              | `UserAgentState`（仅原始 UA 变化时）                        | 重读 `navigator.userAgent` 与当前快照比较，不同才重新解析（`1.1.2`）         |
+| `document.visibilitychange` | 同上                                                        | 仅在 `visibilityState === "visible"` 时比较并刷新（`1.1.2`）                |
 | 系统亮暗模式切换            | `isDark` / `colorTheme` / `<html>` 属性                      | `matchMedia("(prefers-color-scheme: dark)")` 的 `change` 事件               |
 | 其他标签页修改主题          | `colorMode` / `isDark` / `.light` / `.dark` class           | `useColorMode` 的跨标签页 `storage` 同步                                    |
 | `env.setThemeMode()`        | 同上                                                        | 唯一主题写入口                                                              |
 | `ua.refreshUserAgent()`     | `UserAgentState` 全部字段                                   | 同步替换快照，返回的 Promise 在 UA-CH 补写后 resolve                        |
 | UA-CH 异步补写              | 仅 `osVersion`                                              | 首次解析后补写被冻结的 Android 版本；快照已被新一次刷新替换时放弃本次写入   |
+| 微信桥接复核                | 仅 `isWeChat`（`true` → `false`）                           | UA 含 `MicroMessenger` 且无桥接时监听 `document` 的 `WeixinJSBridgeReady`，3 秒超时未就绪则置 `false`（`1.1.2`） |
 
 补充说明：
 
 - 上述时序自 `0.3.0` 起；`0.4.0` 起监听改为首次调用时懒注册，触发时机与绑定位置不变。
 - 监听注册在包内部的 detached `effectScope` 上，调用方组件卸载不会移除，也不需要手动清理。
-- **UA 不做持续观测**：页面存活期内 UA 基本不变，除 `pageshow` 与 `refreshUserAgent()` 外
-  不会重算。切换桌面 / 移动模式、或首屏 UA 读数不可信时，请手动 `await ua.refreshUserAgent()`。
+- **UA 不做持续观测**：页面存活期内 UA 基本不变，除 `pageshow`、`window.focus`、
+  `document.visibilitychange`（自 `1.1.2` 起，仅回到可见且原始 UA 与快照不同才刷新）与
+  `refreshUserAgent()` 外不会重算。切换桌面 / 移动模式、或首屏 UA 读数不可信时，仍可手动
+  `await ua.refreshUserAgent()`。
 - `parseUserAgent` 的 `screenShortSide` 只在解析时采样一次，后续窗口缩放**不会**重算
   UA 形态字段（`isMobile` / `isTablet` / `isDesktop`）；设备屏幕短边通常不随窗口变化，
   若首屏在特殊容器里读到 `0`，同样需要手动刷新。
@@ -696,8 +701,21 @@ function useUserAgent(): UserAgentState;
 
 自 `0.3.0` 起提供。
 
-首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache 恢复 / 页面返回）时重新解析。
-`refreshUserAgent()` 同步替换快照后返回 `Promise<void>`，在 UA-CH 补写完成后 resolve。
+首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache 恢复 / 页面返回）时重新解析；
+自 `1.1.2` 起，`window.focus` 与 `document.visibilitychange`（变为 `visible`）时也会重读
+`navigator.userAgent`，与当前快照不同才重新解析（未变化不替换快照、不触发响应式更新）。
+`refreshUserAgent()` 同步替换快照后返回 `Promise<void>`，在 UA-CH 补写完成后 resolve；
+微信桥接复核在后台进行，**不阻塞** `refreshUserAgent()` 返回。
+
+自 `1.1.2` 起 `isWeChat` 判定与复核：
+- UA 不含 `MicroMessenger`：直接为 `false`，不做桥接检测（即使 `window.WeixinJSBridge` 存在）；
+- UA 含 `MicroMessenger`：先为 `true`（同步可读），再复核桥接：
+  - `window` 上已存在 `WeixinJSBridge` 或 `__wxjs_environment`：保持 `true`，不创建定时器；
+  - 否则监听 `document` 的 `WeixinJSBridgeReady`（最长 3 秒）：事件先到保持 `true` 并清理定时器；
+    3 秒超时仍未就绪则把快照的 `isWeChat` 补写为 `false`；
+- 每次刷新 / 首次解析都会取消上一次未完成的复核；旧超时不得覆盖新快照；HMR 清理同样取消复核；
+- 复核超时置 `false` 后若桥接就绪，`focus` / `visibilitychange` 时若原始 UA 仍含 `MicroMessenger` 且桥接已存在，会重新复核。
+
 状态是模块级单例 `readonly(reactive(...))`，属性已解包。
 
 ### UserAgentState 字段
@@ -716,8 +734,8 @@ function useUserAgent(): UserAgentState;
 
 ### 解析规则
 
-- **单次解析**：首次调用时解析一次，`pageshow` 时重新解析；不会随路由变化反复解析。`screenShortSide` 只在解析时采样一次，窗口缩放不会重算形态字段。
-- **空 UA**：`isTouch` 与 `isWeChat`（来自 `hasWeixinBridge === true`，即 `window` 上 `"WeixinJSBridge" in window || "__wxjs_environment" in window`）不依赖 UA，仍会保留；平台 / 形态 / 浏览器保持未知。
+- **单次解析**：首次调用时解析一次，`pageshow` 时重新解析；自 `1.1.2` 起在 `window.focus` / `document.visibilitychange`（可见）时按原始 UA 是否变化按需刷新。不会随路由变化反复解析。`screenShortSide` 只在解析时采样一次，窗口缩放不会重算形态字段。
+- **空 UA**：`isTouch` 按能力探查保留（不依赖 UA）；自 `1.1.2` 起 `isWeChat` 只认 UA 里的 `MicroMessenger`，空 UA 恒为 `false`（不再用 `hasWeixinBridge` 兜底）；平台 / 形态 / 浏览器保持未知。
 - **平台优先级（互斥）**：HarmonyOS（`/HarmonyOS|OpenHarmony|ArkWeb/i`）→ Android（未命中 HarmonyOS 且 `/Android/i`）→ iOS / iPad（`/iPhone|iPad|iPod/i` 或 iPadOS 桌面版信号）→ Windows Phone → Windows → ChromeOS（`/CrOS/i`）→ macOS（`/Macintosh|Mac OS X/i`）→ Linux（`/Linux|X11/i`）→ `null`。命中 HarmonyOS 时 `isAndroid` / `isIOS` / `isIPad` 均为 `false`。`isIPhone = isIOS && !isIPad`。
 - **iPadOS 桌面版识别**：UA 为 `Macintosh` 且 `hasIOSStandalone === true` 或 `maxTouchPoints > 1`；否则普通 Mac 为 `macOS` + `isDesktop`。
 - **三形态互斥但不覆盖未知**：`isMobile` / `isTablet` / `isDesktop` 至多一个为 true；
@@ -734,9 +752,9 @@ function useUserAgent(): UserAgentState;
 - **browserName 判定顺序**：品牌（`edge` → `firefox` → `safari` → `chrome`）→ App 私有 WebView（非 WebKit 平台的 `xweb` / `tbs` / `uws` / `ttwebview` / `t7`）→ 常见 Chromium 套壳（`BROWSER_SKINS` 顺序）→ iOS / 桌面 WebKit 报 `safari`（版本取 `Version/`，拿不到用 `osVersion`）→ Chromium 兜底报 `chromium` → `null`。
 - **内核版本与 WebView 版本不同**：WebKit 取 `AppleWebKit/` 版本（如 `"605.1.15"`；缺少该标记时 iOS 取 `osVersion`、其他取 `safariVersion`），Gecko 取 Firefox 版本，老 Edge 取 `Edge/`，ArkWeb 取 `ArkWeb/`，Blink 取 UA 里的 Chromium 基线（Chromium 版 Edge 的缩减 UA 没有 `Chrome/` 时用 `Edg/` 兜底）；App 私有 WebView 的 `browserVersion` 是 XWEB / TBS 构建号，`kernelVersion` 才是底层 Chromium 基线。
 - **`osVersion` 的已知限制**：Android 在 Chromium 110 起被 UA 冻结为 `10`，此时异步用 UA-CH `getHighEntropyValues(["platformVersion"])` 补写，失败静默忽略，且只在快照未被新一次刷新替换时写入；UA-CH `platform` 缺省时仍按 Android 解析，存在但不是字符串或不是 `Android`（忽略大小写）时忽略；`platformVersion` 取主版本（`"14.0.0"` → `"14"`），无前导数字返回 `null`；iOS 26+ 的 UA 系统版本冻结在 18.6，Safari 的 `Version/` 大于 UA 里的系统版本时取 `Version/`；iPadOS 桌面版 UA 没有 iPhone OS 段，同样退化为 `Version/`；Windows 只有 NT 版本，Windows 10 / 11 都是 `"10.0"`，无法区分；HarmonyOS 取 `HarmonyOS|OpenHarmony` 标记版本（不取 `ArkWeb/`）；Linux 与识别不出的系统为 `null`。`refreshUserAgent()` 返回的 Promise 在补写后 resolve。
-- **App 容器**：`isWeChat`（`MicroMessenger` 或 `hasWeixinBridge === true`）/ `isAlipay`（`AlipayClient` 或 `AliApp(AP/`）/ `isToutiao`（`NewsArticle/` 或 `ToutiaoMicroApp/`）/ `isBaidu`（`baiduboxapp/`）/ `isQQ`（`QQ/x`、`V1_AND_SQ_`、`V1_IPH_SQ_` 或 `QBWebViewType/`；QQ 浏览器 `MQQBrowser/` 不算）与对应 `*Version` 独立于 `browserName`；版本回退依次为 `MicroMessenger/`、`AlipayClient/` → `AliApp(AP/...)`、`NewsArticle/` → `ToutiaoMicroApp/`、`baiduboxapp/`、`QQ/` → `V1_AND_SQ_` → `V1_IPH_SQ_`。`browserName` 报 App 实际使用的 WebView（如微信 Android 报 `xweb` / `tbs`，iOS 报 `safari`），不报 App 名。
+- **App 容器**：`isWeChat`（自 `1.1.2` 起只认 UA 的 `MicroMessenger`；`useUserAgent` 再异步复核桥接，纯函数 `parseUserAgent` 不做异步复核，`hasWeixinBridge` 入参不再影响 `isWeChat`）/ `isAlipay`（`AlipayClient` 或 `AliApp(AP/`）/ `isToutiao`（`NewsArticle/` 或 `ToutiaoMicroApp/`）/ `isBaidu`（`baiduboxapp/`）/ `isQQ`（`QQ/x`、`V1_AND_SQ_`、`V1_IPH_SQ_` 或 `QBWebViewType/`；QQ 浏览器 `MQQBrowser/` 不算）与对应 `*Version` 独立于 `browserName`；版本回退依次为 `MicroMessenger/`、`AlipayClient/` → `AliApp(AP/...)`、`NewsArticle/` → `ToutiaoMicroApp/`、`baiduboxapp/`、`QQ/` → `V1_AND_SQ_` → `V1_IPH_SQ_`。`browserName` 报 App 实际使用的 WebView（如微信 Android 报 `xweb` / `tbs`，iOS 报 `safari`），不报 App 名。
 - **`deviceBrand` 是尽力推断**：先匹配显式品牌名（Apple / Samsung / Huawei / Honor / Google / Xiaomi / OnePlus / OPPO / vivo / realme / Sony / LG / Motorola / Nokia / Lenovo / Meizu / ZTE / Nubia / TCL / ASUS / HTC 等），再用常见厂商型号前缀（`SM-`、`ELS-AN00`、`M2012K11AC`、`V2134A` 等）补充；Android UA 多数只报型号，覆盖不全是正常的，识别不出为 `null`。
-- **能力探查**：`detectDeviceCapabilities()` 的 `maxTouchPoints` / `screenShortSide` 经有限数归一（错误类型 / `NaN` / `Infinity` / 抛错 → `0`）；`hasIOSStandalone` 只判断 `"standalone" in navigator`；`hasWeixinBridge` 只判断 `"WeixinJSBridge" in window || "__wxjs_environment" in window`（不读值）；`screenShortSide` 仅当屏幕宽高都 `> 0` 时取 `min`。`readAndroidVersionFromClientHints()` 对缺少能力、非 Android、字段缺失、getter 抛错、Promise reject 均返回 `null`。
+- **能力探查**：`detectDeviceCapabilities()` 的 `maxTouchPoints` / `screenShortSide` 经有限数归一（错误类型 / `NaN` / `Infinity` / 抛错 → `0`）；`hasIOSStandalone` 只判断 `"standalone" in navigator`；`hasWeixinBridge` 只判断 `"WeixinJSBridge" in window || "__wxjs_environment" in window`（不读值；自 `1.1.2` 起仅保留在能力探查结果与 `useUserAgent` 桥接复核中，不再影响 `isWeChat`）；`screenShortSide` 仅当屏幕宽高都 `> 0` 时取 `min`。`readAndroidVersionFromClientHints()` 对缺少能力、非 Android、字段缺失、getter 抛错、Promise reject 均返回 `null`。
 
 ## SSR 行为
 
@@ -760,7 +778,7 @@ function useUserAgent(): UserAgentState;
   `clientHints`。
 
   入参兜底（自 `0.5.0` 起）：`input` 为 `null` / 非对象 / 数组时按空快照处理；`userAgent`
-  非字符串按空 UA；`touch` / `hasIOSStandalone` / `hasWeixinBridge` 仅接受严格布尔；
+  非字符串按空 UA；`touch` / `hasIOSStandalone` / `hasWeixinBridge` 仅接受严格布尔（`hasWeixinBridge` 自 `1.1.2` 起不影响 `isWeChat`）；
   `maxTouchPoints` / `screenShortSide` 非有限数按不可用处理；`clientHints` 非对象、platform
   非字符串或非 Android、platformVersion 非字符串时视为拿不到版本（`platform` 缺省时仍按 Android 解析）。
   自 `0.6.1` 起签名放宽为 `parseUserAgent(input?: UserAgentInput | null)`，可以省略参数。
@@ -821,7 +839,7 @@ isVersionAtLeast(ua.osVersion, "16.4");
 - **UA 形态标记与平台名解耦**：`isTablet` 的 `/Tablet/i` 与 `isMobile` 的 `/Windows Phone|IEMobile/i`
   判断不依赖 `osName`，因此仅含这些标记的裁剪 UA 可能出现 `osName = null` 但 `isTablet` 或 `isMobile`
   为 `true`；「平台未知时三形态全 false」只对不含这些标记的 UA 成立。
-- **UA 观测**：只在首次调用、`pageshow`、`refreshUserAgent()` 重算；`screenShortSide` 不随窗口缩放更新；
+- **UA 观测**：只在首次调用、`pageshow`、`window.focus` / `document.visibilitychange`（可见且原始 UA 变化，`1.1.2`）、`refreshUserAgent()` 重算；`isWeChat` 自 `1.1.2` 起还可能在解析后 3 秒内由桥接复核从 `true` 补写为 `false`；`screenShortSide` 不随窗口缩放更新；
   `deviceBrand` 为尽力推断；Windows 10/11 无法区分；Android / iOS 冻结版本依赖 UA-CH / Safari `Version/`。
 - **UA 纯函数类型签名**：`parseUserAgent(input?: UserAgentInput | null)`、`resolveOrientation(input?: Partial<OrientationInput> | null)`
   已放宽；`useColorMode(options?: UseColorModeOptions | null)`、`setupEnvironment(options?: EnvironmentOptions | null)`、

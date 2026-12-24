@@ -30,7 +30,7 @@
 - `useEnvironment.ts`：主题模式、暗色、横竖屏、视口尺寸；首次调用时创建 runtime 与初始化（懒初始化，见下文）。
 - `orientation.ts`：纯函数方向判定（无 DOM、可单测），`resolveOrientation` 入口逐字段安全拷贝。
 - `user-agent.ts`：纯函数 UA 解析、版本工具、能力探查（读 `navigator` / `window`，但可安全降级）。
-- `useUserAgent.ts`：UA 单例、响应式门面、UA-CH 补写、pageshow 刷新。
+- `useUserAgent.ts`：UA 单例、响应式门面、UA-CH 补写、pageshow / focus / visibilitychange 刷新。
 - `environment.ts`：子路径转发入口（`useEnvironment` / `setupEnvironment` + `EnvironmentOptions` / `EnvironmentState` / `ThemeMode` 类型）。
 - `use-user-agent.ts`：kebab-case 的 UA 响应式状态子路径转发入口（只有 `useUserAgent` 与 `UserAgentState`）；纯解析函数在 `user-agent.ts`，注意与本文件 `useUserAgent.ts` 区分。
 - `useEventListener.ts`：静态 target 的事件监听；返回幂等 `stop()`，有 scope 时随 scope 自动摘除。
@@ -135,10 +135,12 @@
 
 ## useUserAgent
 
-- 首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache / 返回）时重新解析。
+- 首次调用 `useUserAgent()` 时解析一次 UA；`pageshow`（BFCache / 返回）时无条件重新解析。
+- 自 `1.1.2` 起额外监听 `window` 的 `focus` 与 `document` 的 `visibilitychange`（仅 `visibilityState === "visible"`）：先读 `navigator.userAgent` 与快照的 `rawUserAgent` 比较，不同才调用 `refreshUserAgent()`，未变化直接返回，避免无谓替换 `shallowRef` 触发整棵响应式依赖。二者注册在同一 detached `effectScope`，`hot.dispose` 必须覆盖全部监听；`visibilityState` / `navigator.userAgent` 读取抛错按不可见 / 空 UA 安全跳过。仍不比较能力探查字段（`hasWeixinBridge` / `screenShortSide` / `maxTouchPoints`），UA 字符串不变时不会因它们变化而刷新。
 - 形态判定：`isMobile` / `isTablet` / `isDesktop` 互斥；平台无法识别时通常三者全为 false，但 `isMobile` 的 `/Windows Phone|IEMobile/i` 与 `isTablet` 的 `/Tablet/i` 标记判断不依赖 `osName`，裁剪 UA 仅含这些标记时可能 `osName = null` 且对应布尔为 true（当前边界）。新增平台时保持“未知不臆测”，不要用 `!isMobile && !isTablet` 直接推导桌面。
 - `readUserAgentSnapshot()` 要求 `navigator`、`window`、`document` 同时存在才按“真浏览器”读取（缺任一即返回空快照）。Node 21+ / Deno / Bun 自带 `navigator`，只判断 `typeof navigator` 会把 `Node.js/22` 当成桌面浏览器；SSR 下必须返回空快照。服务端按请求 UA 判断时用纯函数 `parseUserAgent({ userAgent })`，不要依赖模块级快照。
-- UA 为空时不要直接返回纯 EMPTY 快照：`isTouch` 与 `hasWeixinBridge` 不依赖 UA，必须保留；平台 / 形态 / 浏览器仍保持 unknown，不能臆测。
+- UA 为空时不要直接返回纯 EMPTY 快照：`isTouch`（以及能力探查里的 `hasWeixinBridge`）不依赖 UA，必须保留；平台 / 形态 / 浏览器仍保持 unknown，不能臆测。自 `1.1.2` 起 `isWeChat` 只认 UA 的 `MicroMessenger`，空 UA 与 `hasWeixinBridge === true` 都不再置 `true`。
+- 微信桥接异步复核（`1.1.2`）只在 `useUserAgent.ts` 层：`parseUserAgent` 保持纯同步且忽略 `hasWeixinBridge` 对 `isWeChat` 的影响。规则：UA 不含 `MicroMessenger` 直接 `false` 且不注册监听 / 不建定时器；含则先 `true`，`hasWeixinBridgeNow()`（与 `user-agent.ts` 同口径：`"WeixinJSBridge" in window || "__wxjs_environment" in window`）为真直接保持 `true`；否则监听 `document` 的 `WeixinJSBridgeReady` 并设 3 秒 `setTimeout`，事件先到保持 `true`，超时仅在当前快照 `rawUserAgent` 仍等于本次 `current.rawUserAgent`（允许 UA-CH 已合并补写过 `osVersion`）时合并写入 `isWeChat: false`；`applyOsVersionHints` 同样按原始 UA 是否变化判断是否丢弃，并基于最新快照合并写入 `osVersion`，两个异步补写互不覆盖。`refreshUserAgent()` 不等待这 3 秒（返回的 Promise 仍只等 UA-CH）；每次刷新先取消上一次复核（清定时器 + 摘监听），HMR `hot.dispose` 也取消。监听手动注册而不是 `useEventListener`，避免调用方在组件 scope 内 `refreshUserAgent()` 时被绑定到组件卸载。`focus` / `visibilitychange` 的 `refreshUserAgentIfChanged()` 在 UA 未变但快照 `isWeChat === false`、UA 仍含 `MicroMessenger` 且桥接已就绪时重新复核。
 - `readAndroidVersionFromClientHints()` 必须吞掉所有异常并返回 `null`；它会异步补写被 Chromium 冻结的 Android 版本，只在快照未被新刷新替换时写入。
 - `refreshUserAgent()` 同步替换快照后返回 UA-CH 补写 Promise；调用方可以 await，但首屏不依赖。
 - 解析规则细节（品牌 / 内核 / App 容器）分散在 `user-agent.ts` 的规则常量与 `parseUserAgent` 分段注释中，改动前先通读；`isChrome` / `isEdge` 是品牌布尔，内核看 `isWebKit` / `isBlink` / `isGecko` / `isChromium`。
@@ -165,8 +167,8 @@
 - `use-color-mode.test.ts` 覆盖 clear 不回写、非法存量值、setter 非法值、`getComputedStyle` 抛错后 head 无残留、自定义 storage 后端、`disableTransition: false`、storage 访问抛错与 `querySelector` 返回 null / 缺 classList 的降级、appendChild / removeChild / StorageEvent 抛错、`listenToStorageChanges` 非严格 boolean、空 / 非字符串 storageKey、pendingExternalValue 本地改写分支；`use-color-mode-component-warning.test.ts` 用自定义渲染器验证组件内 dev 只告警一次与生产构建静默。
 - `use-environment-edge.test.ts`（新增）覆盖 options 数组 / 原始值 / revoked Proxy / 单字段 getter、空 key / 非字符串 class、lightClass 与 darkClass 相同、初始化后传 null 不告警 / 生产静默、视口回退 `clientWidth`、innerWidth 抛错 / 非有限数 / 负数、`documentElement` / `visualViewport` / `requestAnimationFrame` 读取抛错、`window.matchMedia` 属性读取抛错时初始化成功、screen.orientation 字段类型与 angle 非有限数、window.orientation 非数字。
 - `use-media-query-fallback.test.ts` 覆盖 `matchMedia` 抛错、`window.matchMedia` 属性读取抛错、`mql.matches` / `addEventListener` / `addListener` 属性读取抛错降级、旧 `addListener` 分支、无 scope 注册与 `addListener` 抛错；`use-environment-degraded.test.ts` 覆盖 storage / `window.orientation` 读取失败、`visualViewport.resize` 与同帧 resize 合并。
-- `use-user-agent-bootstrap.test.ts` 在真实 window 下首次解析快照、UA-CH 异步补写与 `pageshow` 刷新；`use-user-agent-hints.test.ts`（新增）覆盖非 Android 不请求 UA-CH、`refreshUserAgent()` 等待补写、拿不到版本保留冻结值、等待期间快照被替换时丢弃旧补写；`user-agent-touch.test.ts` 覆盖触屏能力回退、UA-CH 平台判定与失败。`use-user-agent.test.ts` 的真实 UA 用例同时断言各平台 / 品牌 / 内核属性。
-- `dom-stub.ts` 能力：`prefersDark`（切换系统暗色）、`fireMediaQuery()`、`fire(type, event)`（派发任意 window 事件）、`createdStyles` / `headChildren`（断言切换主题时临时 `<style>` 的注入与清理）。
+- `use-user-agent-bootstrap.test.ts` 在真实 window 下首次解析快照、UA-CH 异步补写与 `pageshow` 刷新；`use-user-agent-auto-refresh.test.ts`（`1.1.2`）覆盖 `focus` / `visibilitychange` 按原始 UA 变化按需刷新、未变化不触发响应式更新、`hidden` 不刷新、`visibilityState` / `navigator.userAgent` 抛错安全跳过；`use-user-agent-wechat-bridge.test.ts`（`1.1.2`）用假定时器覆盖 `isWeChat` 3 秒超时置 `false`、UA 不含关键字符串直接 `false`、已有 `WeixinJSBridge` / `__wxjs_environment` 不建定时器、`WeixinJSBridgeReady` 抢先到达、新刷新取消旧探测、超时后 `focus` 重新复核、Android 微信 UA-CH 与桥接超时双向合并不互相覆盖；`use-user-agent-hints.test.ts`（新增）覆盖非 Android 不请求 UA-CH、`refreshUserAgent()` 等待补写、拿不到版本保留冻结值、等待期间快照被替换时丢弃旧补写；`user-agent-touch.test.ts` 覆盖触屏能力回退、UA-CH 平台判定与失败。`use-user-agent.test.ts` 的真实 UA 用例同时断言各平台 / 品牌 / 内核属性。
+- `dom-stub.ts` 能力：`prefersDark`（切换系统暗色）、`fireMediaQuery()`、`fire(type, event)`（派发任意 window 事件）、`fireDocument(type, event)`（派发 document 事件，如 `WeixinJSBridgeReady` / `visibilitychange`）、`createdStyles` / `headChildren`（断言切换主题时临时 `<style>` 的注入与清理）。
 - 新增方向 / UA 场景优先补纯函数用例，不要在 composable 测试里重复造场景。
 - `input-validation.test.ts` 覆盖 `parseUserAgent` / `resolveOrientation` / `useColorMode` / `setThemeMode` / `detectTouchSupport` / `detectDeviceCapabilities` / `readUserAgentSnapshot` / `readAndroidVersionFromClientHints` / `useEventListener` 的 `null` / 错误类型 / 非有限数 / getter 抛错 / navigator 缺失 / 数组冒充对象 / revoked Proxy 输入兜底；模块级单例需在 `finally` 还原。
 - HTTP 测试：三个 HTTP 测试文件不包含实例级 `data` / `error` / `clearError` 断言，改为验证句柄的权威状态、实例只维护 `pendingCount` / `loading`。
@@ -175,7 +177,7 @@
   - `use-http-boundary.test.ts`：边界数据 `response.data` / `initialData` 的 `null` / `0` / `false` / `""` / 嵌套对象，同步返回值、非对象响应、非对象 rejection；字段级抛错 getter、自有 `__proto__` 键与原型隔离、`cancelKey` 非字符串 / 空串 / symbol 被忽略且空白字符串作为 key 生效、options 无原型对象 / 抛错 getter / 单字段 getter / revoked Proxy、非实例对象、`setupHttp(null)` 后旧实例快照；`post(url)` 省略 data 的占位；`request()` / `request(undefined)` / `request(null)` 与两种风格所有请求方法 `config = null` 的真实类型直接调用（共 26 次转发）；config 函数 / revoked Proxy、响应式配置 `immediate` / `initialData` getter 抛错、signal 形状 getter 抛错；用户 signal 的抛错 getter / 同步 abort / `reason` 透传、`AbortController` 非法形状与 abort 回退（含 reason 与无参 abort 都抛错）、不可用时 cancelKey 不互斥；cancelKey 与 `execute` 竞态、旧请求晚 settle / 忽略 abort 后成功不覆盖新句柄、内部 catch 抑制 unhandledRejection。
   - `http-test-helpers.ts` 是假 axios 实例 / 可控请求 / 假 signal 辅助；假 AbortSignal 必须带 `addEventListener` / `removeEventListener`（辅助函数不再吞注册异常）。模块级默认实例需在 `beforeEach` / `afterEach` 调用 `setupHttp(null)` 还原；`vi.stubGlobal("AbortController", ...)` 需在 `finally` 里 `vi.unstubAllGlobals()`。
 - 测试规范：`describe` / `it` 使用简体中文描述行为与边界；禁止空 `catch` / 忽略 `.catch` / `try/catch` 吞测试异常（`try/finally` 仅用于还原 stub / defineProperty / scope）；期望拒绝用 `await expect(promise).rejects...`；模块级单例在 `finally` / `afterAll` 尽量还原。
-- 当前 34 个测试文件共 454 条用例，`packages/composables/src` 覆盖率：语句 98.04% / 分支 98.27% / 函数 99.11% / 行 98.48%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支），以及 `1.1.0` 新增的 `applyEnvironment` 个别降级告警分支。
+- 当前 36 个测试文件共 467 条用例，`packages/composables/src` 覆盖率：语句 97.35% / 分支 96.97% / 函数 98.73% / 行 98.29%（`pnpm test:coverage` 全量输出为准）。剩余未覆盖点为 `useEnvironment.ts` / `useUserAgent.ts` 的 HMR `hot.dispose` 回调（无法在无 Vite HMR 的测试环境稳定触发）、`user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支（不可达防御分支）、`1.1.0` 新增的 `applyEnvironment` 个别降级告警分支，以及 `useUserAgent.ts` 中 `typeof document !== "undefined"` / `typeof navigator === "undefined"` / `hasWeixinBridgeNow` 内 `typeof window === "undefined"` 的 SSR 防御分支。
 
 ```bash
 pnpm --filter @vueboot/composables typecheck

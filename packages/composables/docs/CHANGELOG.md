@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **UA 自动刷新补全**：`useUserAgent` 在原有 `pageshow` 自动刷新之外，新增监听 `window.focus` 与 `document.visibilitychange`（仅在 `visibilityState === "visible"` 时）：先比较 `navigator.userAgent` 与当前快照的 `rawUserAgent`，不同才重新解析并替换快照，未变化不触发任何响应式更新；`navigator.userAgent` / `visibilityState` 读取抛错时安全跳过。`pageshow` 语义不变，`refreshUserAgent()` 仍可手动调用；HMR `hot.dispose` 覆盖全部监听。
+- **微信识别优化与异步复核**：`isWeChat` 自 `1.1.2` 起只认 UA 中的 `MicroMessenger` 标记——UA 不含关键字符串时直接为 `false`（不再用 `hasWeixinBridge` 兜底，空 UA 恒为 `false`），纯函数 `parseUserAgent` 中 `hasWeixinBridge` 入参不再影响 `isWeChat`（字段保留兼容）；UA 命中时先标记为 `true`，`useUserAgent` 随后后台复核桥接：`WeixinJSBridge` / `__wxjs_environment` 已存在则保持 `true`，否则监听 `document` 的 `WeixinJSBridgeReady`，3 秒超时未检测到则把 `isWeChat` 补写为 `false`。每次刷新会取消上一次未完成的复核，旧超时不会覆盖新快照；`await refreshUserAgent()` 不等待这 3 秒；超时后若桥接就绪，`focus` / `visibilitychange` 会重新复核。
 - useSyncHttp **Promise 风格入口更名**：Promise 风格入口自 `1.1.2` 起更名为 `useHttpPromise`。原名 `useSyncHttp` 是依据 async/await 同步等等请求场景进行命名，容易被误解为同步（阻塞式）函数入口，该入口实际返回 Promise、是异步调用风格；`useHttpPromise` 与响应式风格的 `useHttp` 形成「响应式句柄 vs Promise 异步调用」的清晰对照。为遵守 `1.x` 不删除 / 不改名公共导出的约定，旧名 `useSyncHttp` 及类型 `UseSyncHttp` / `UseSyncHttpOptions` 保留为 `@deprecated` 兼容别名，行为完全一致，计划在 `2.0.0` 移除。
 
 ## 1.1.1

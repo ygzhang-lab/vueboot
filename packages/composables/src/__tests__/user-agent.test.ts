@@ -681,12 +681,12 @@ describe("parseUserAgent 解析规则", () => {
     expect(tablet.isMobile).toBe(false);
   });
 
-  it("JSBridge 探查可在 UA 被精简后识别微信容器", () => {
+  it("isWeChat 只看 UA 的 MicroMessenger 标记，hasWeixinBridge 不参与判定", () => {
     expect(parseUserAgent({ userAgent: ANDROID_CHROME }).isWeChat).toBe(false);
     expect(
       parseUserAgent({ userAgent: ANDROID_CHROME, hasWeixinBridge: true })
         .isWeChat,
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("JS 能力探查汇总触屏、standalone、屏幕短边与微信 JSBridge", () => {
@@ -987,7 +987,7 @@ describe("parseUserAgent 解析规则", () => {
     }
   });
 
-  it("空 UA 时保留触屏与微信 JSBridge，其余保持 unknown", () => {
+  it("空 UA 时保留触屏，其余保持 unknown（hasWeixinBridge 不再判定 isWeChat）", () => {
     const result = parseUserAgent({
       userAgent: "",
       maxTouchPoints: 5,
@@ -996,7 +996,7 @@ describe("parseUserAgent 解析规则", () => {
 
     expect(result.rawUserAgent).toBe("");
     expect(result.isTouch).toBe(true);
-    expect(result.isWeChat).toBe(true);
+    expect(result.isWeChat).toBe(false);
     // 没有 UA 时不臆测平台与形态
     expect(result.isMobile).toBe(false);
     expect(result.isTablet).toBe(false);

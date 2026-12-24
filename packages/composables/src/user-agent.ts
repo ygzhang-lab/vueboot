@@ -33,7 +33,12 @@ export interface UserAgentInput {
    * 只看 UA 会误判成平板，配合窄屏即可判回手机。
    */
   screenShortSide?: number;
-  /** JS 探查到微信 JSBridge（`WeixinJSBridge` / `__wxjs_environment`），UA 被改时仍能识别微信容器 */
+  /**
+   * JS 探查到微信 JSBridge（`WeixinJSBridge` / `__wxjs_environment`）。
+   *
+   * 自 `1.1.2` 起不再参与 `isWeChat` 判定（`isWeChat` 只要求 UA 含 `MicroMessenger`），
+   * 字段为兼容既有调用方保留；实时桥接复核由 `useUserAgent` 异步完成。
+   */
   hasWeixinBridge?: boolean;
   /** UA-CH 平台信息；传入后优先用于 Android 系统版本 */
   clientHints?: UserAgentClientHints;
@@ -956,6 +961,7 @@ export async function readAndroidVersionFromClientHints(): Promise<
  * 其它说明：
  * - 微信 / 支付宝在 Android 上使用 Chromium 内核，因此会同时命中 isChrome；
  *   需要精确判断时应优先看 isWeChat / isAlipay。
+ * - `isWeChat`（自 `1.1.2` 起）只看 UA 是否含 `MicroMessenger`；`hasWeixinBridge` 不再参与判定。
  * - iPadOS 13+ 默认请求桌面版 UA（Macintosh），靠 `hasIOSStandalone` 或
  *   `maxTouchPoints > 1` 兜底；真正触屏 Mac 不存在，普通 Mac 两个信号都不会命中。
  * - isChrome / isEdge / isFirefox 与 browserName / browserVersion 是"品牌"，
@@ -1019,11 +1025,12 @@ export function parseUserAgent(
 
   if (!ua) {
     // UA 被完全清空时无法判断平台 / 形态 / 浏览器，其余字段保持 unknown；
-    // 但 JS 能力探查仍然有效：触屏与微信 JSBridge 不依赖 UA。
+    // 但 JS 能力探查仍然有效：触屏不依赖 UA。微信容器自 1.1.2 起只认 UA 里的
+    // MicroMessenger 标记，不再用 hasWeixinBridge 兜底。
     return {
       ...EMPTY_SNAPSHOT,
       isTouch,
-      isWeChat: source.hasWeixinBridge === true,
+      isWeChat: false,
     };
   }
 
@@ -1079,7 +1086,8 @@ export function parseUserAgent(
 // 不要把“不是手机 / 平板”直接当成桌面
   const isDesktop = !isMobile && !isTablet && osName !== null;
 
-  const isWeChat = /MicroMessenger/i.test(ua) || source.hasWeixinBridge === true;
+  // 自 1.1.2 起 isWeChat 只认 UA 里的 MicroMessenger 标记；桥接复核在 useUserAgent 异步完成
+  const isWeChat = /MicroMessenger/i.test(ua);
   const isAlipay = /AlipayClient/i.test(ua) || /AliApp\(AP\//i.test(ua);
   const isToutiao = /NewsArticle\//i.test(ua) || /ToutiaoMicroApp\//i.test(ua);
   const isBaidu = /baiduboxapp\//i.test(ua);

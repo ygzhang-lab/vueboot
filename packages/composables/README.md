@@ -263,7 +263,8 @@ await ua.refreshUserAgent(); // 主动重新解析（如切换桌面/移动模�
 ```
 
 - 常用分组：平台 `isAndroid` / `isIOS` / `isHarmony` / `isIPad` / `isIPhone` / `osName` / `osVersion` / `deviceBrand`；形态 `isMobile` / `isTablet` / `isDesktop` / `isTouch`；浏览器 `isChrome` / `isSafari` / `isEdge` / `isFirefox` / `browserName` / `browserVersion`；内核 `isWebKit` / `isBlink` / `isGecko` / `isChromium` / `kernelName` / `kernelVersion`；App 容器 `isWeChat` / `isAlipay` / `isToutiao` / `isBaidu` / `isQQ` 与对应 `*Version`；原始 `userAgent`；方法 `refreshUserAgent` / `compareVersion` / `isVersionAtLeast` / `isVersionKnown`。
-- **更新时机**：首次 `useUserAgent()` 解析一次；`pageshow`（BFCache / 返回）自动重新解析；页面存活期内不做持续观测，切换桌面 / 移动模式或首屏读数不可信时手动 `await ua.refreshUserAgent()`。`refreshUserAgent()` 同步替换快照后返回 Promise，在 UA-CH 补写完成后 resolve。
+- **更新时机**：首次 `useUserAgent()` 解析一次；`pageshow`（BFCache / 返回）自动重新解析；自 `1.1.2` 起，窗口重新聚焦（`focus`）或页面回到可见（`visibilitychange`）时也会重读原始 UA，仅在与当前快照不同时刷新。页面存活期内不做持续观测，切换桌面 / 移动模式或首屏读数不可信时仍可手动 `await ua.refreshUserAgent()`。`refreshUserAgent()` 同步替换快照后返回 Promise，在 UA-CH 补写完成后 resolve；微信桥接复核在后台进行，不阻塞它。
+- **微信识别（`1.1.2`）**：`isWeChat` 只认 UA 的 `MicroMessenger`，不含直接 `false`；含则先为 `true`，再由 `useUserAgent` 后台复核：已有 `WeixinJSBridge` / `__wxjs_environment` 保持 `true`，否则监听 `WeixinJSBridgeReady`，3 秒超时未就绪补写为 `false`。纯函数 `parseUserAgent` 不做异步复核。
 - **形态互斥且不臆测**：`isMobile` / `isTablet` / `isDesktop` 至多一个为 true；平台无法识别时三者通常全为 false（仅带 `Tablet` 或 `Windows Phone` / `IEMobile` 标记的裁剪 UA 可能例外）；`isTouch` 是能力检查，不由 UA 推断。
 - **版本门控先判平台**：`osVersion` 在所有平台共用，但主版本语义不同（Windows NT / ChromeOS 构建号等），跨平台比较没有意义。`isVersionKnown` 用于区分「低版本」与「拿不到版本」；Android 在 Chromium 110+ 的 UA 系统版本被冻结为 `10`（真实版本靠 UA-CH 异步补写），iOS 26+ 取 Safari `Version/`，Windows 10/11 无法区分（见 FAQ f）。
 - **能力探查与纯函数**：`detectDeviceCapabilities()` / `detectTouchSupport()` / `parseUserAgent()` 从 `@vueboot/composables/user-agent` 导入，不依赖 Vue；服务端按请求头判断时用 `parseUserAgent({ userAgent })`（见 FAQ d 与 [User-Agent 专题](./docs/user-agent.md)）。
@@ -413,9 +414,9 @@ import { resolveOrientation } from "@vueboot/composables/orientation";
 - **先 `setupEnvironment()` 再首次 `useEnvironment()`**；插件方式只能在 `app.use()` 时传 options；初始化后配置固定。同源多应用使用不同 `storageKey`。
 - **第三方 UI class 只传单个 class 名**：不带 `.`、不含空白 / 逗号，例如 `"van-theme-dark"`。
 - **`useColorMode()` 在模块 / 应用级作用域创建**：组件 `setup()` 内创建会随组件卸载停止持久化与 DOM 同步（dev 构建只告警一次，生产静默）。
-- **SSR / Node 只用纯函数做请求级判断**：服务端 `useEnvironment` / `useUserAgent` 是进程级单例且降级为默认值；需要按请求 UA / 方向时用 `parseUserAgent` / `resolveOrientation`。首屏不要用 `isMobile` / `isPortrait` 决定渲染分支，避免 hydration 不一致。UA、方向、视口、`isWeChat`、`isTouch` 等探测结果可被客户端或请求头伪造，只能用于展示与渐进增强，**不能作为支付、风控、鉴权、强制升级等安全决策依据**。
+- **SSR / Node 只用纯函数做请求级判断**：服务端 `useEnvironment` / `useUserAgent` 是进程级单例且降级为默认值；需要按请求 UA / 方向时用 `parseUserAgent` / `resolveOrientation`。首屏不要用 `isMobile` / `isPortrait` / `isWeChat` 决定渲染分支，避免 hydration 不一致（`isWeChat` 在 `1.1.2` 起还可能在解析后 3 秒内由桥接复核翻转）。UA、方向、视口、`isWeChat`、`isTouch` 等探测结果可被客户端或请求头伪造，只能用于展示与渐进增强，**不能作为支付、风控、鉴权、强制升级等安全决策依据**。
 - **视口为 0 是合法降级态**：不要当真实设备尺寸；需要物理尺寸请直接读 `window.screen`。
-- **UA 不做持续观测**：只在 `pageshow` 与 `refreshUserAgent()` 重算；切换桌面 / 移动模式后主动刷新。带版本门控先判平台，再用 `isVersionKnown` + `isVersionAtLeast`；`deviceBrand` 仅作展示。
+- **UA 不做持续观测**：只在 `pageshow`、`window.focus` / `document.visibilitychange`（可见且原始 UA 变化，`1.1.2`）与 `refreshUserAgent()` 重算；切换桌面 / 移动模式后仍可主动刷新。`isWeChat` 在 `1.1.2` 起为 UA 命中后由桥接复核动态补写，可能 3 秒内翻转，不要用首屏瞬时值做不可逆分支。带版本门控先判平台，再用 `isVersionKnown` + `isVersionAtLeast`；`deviceBrand` 仅作展示。
 - **`useEnvironment` 的自动更新范围**：视口缩放、`visualViewport`、横竖屏切换、系统亮暗切换、其他标签页修改主题、`pageshow` 自动更新；主题配置与 UA 快照不随路由或组件卸载重置。
 - **初始化失败可重试**：`useEnvironment()` 在受限 WebView 中可能抛错并回滚状态 / 清理本次写入的默认主题值；环境恢复后再调用一次即可重新初始化，不要吞掉原始异常。
 - **`useHttp()` / `useHttpPromise()` 的状态不要解构**，方法可以解构；`watch` 传 getter；每次调用创建独立 runtime，需要共享 `pendingCount` / `cancelKey` 时复用同一实例。
@@ -499,12 +500,14 @@ UA 里的版本号会被浏览器冻结，读到的不一定是真实版本：An
 | 窗口缩放、软键盘弹出（`visualViewport`） | `width` / `height` / 方向字段 / `<html>` 属性（rAF 合帧） |
 | 横竖屏切换 | 立即重读方向，并延迟 120ms 补读（iOS 尺寸更新可能晚于事件） |
 | `pageshow`（BFCache / 返回） | 重读视口 / 方向（立即 + 120ms 补读）并重新解析 UA |
+| `focus` / `visibilitychange`（回到可见） | 重读原始 UA，仅与快照不同时重新解析（`1.1.2`） |
+| `WeixinJSBridgeReady` / 3 秒超时 | 复核 UA 命中的 `MicroMessenger`：事件先到保持 `isWeChat = true`，超时未就绪置 `false`（`1.1.2`） |
 | 系统亮 / 暗模式切换 | `isDark` / `colorTheme` / `<html>` 属性（`colorMode` 为 `auto` 时） |
 | 其他标签页修改主题 | `colorMode` / `isDark` / `colorTheme` / `.light` / `.dark` class / `<html>` 属性 |
 | `env.setThemeMode()` | 同上 |
 | `ua.refreshUserAgent()` | `UserAgentState` 全部字段（UA-CH 补写后 `osVersion` 可能再更新） |
 
-**UA 状态不做持续观测**：页面存活期内 UA 基本不变，只在 `pageshow` 与 `refreshUserAgent()` 时重新解析；`screenShortSide` 只在解析时采样一次，窗口缩放不会重算形态字段。切换桌面 / 移动模式后，或首屏读数不可信时，请主动调用 `await ua.refreshUserAgent()`。
+**UA 状态不做持续观测**：页面存活期内 UA 基本不变，只在 `pageshow`、`window.focus` / `document.visibilitychange`（可见且原始 UA 变化，`1.1.2`）与 `refreshUserAgent()` 时重新解析；`screenShortSide` 只在解析时采样一次，窗口缩放不会重算形态字段。切换桌面 / 移动模式后，或首屏读数不可信时，仍可主动调用 `await ua.refreshUserAgent()`。
 
 监听在首次初始化时注册，不会因为调用方组件卸载而停止。完整的触发源与更新方式见 [docs/API.md 的「响应式与更新时机」](./docs/API.md#响应式与更新时机)。
 
@@ -633,13 +636,13 @@ http.cancel("users"); // 按 cancelKey 取消，仅作用于这次 useHttp() 创
 
 ### 测试覆盖率
 
-`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，34 个测试文件 / 454 条用例）：
+`pnpm test:coverage` 最近一次全量结果（`packages/composables/src`，36 个测试文件 / 467 条用例）：
 
 | 语句 | 分支 | 函数 | 行 |
 | --- | --- | --- | --- |
-| 98.04% | 98.27% | 99.11% | 98.48% |
+| 97.35% | 96.97% | 98.73% | 98.29% |
 
-剩余未覆盖点为不可达或依赖 HMR 的防御分支（`useEnvironment.ts` 的 `hot.dispose` 回调，以及
+剩余未覆盖点为不可达或依赖 HMR 的防御分支（`useEnvironment.ts` / `useUserAgent.ts` 的 `hot.dispose` 回调，以及
 `user-agent.ts` 私有 `readMajorVersion` 在公共路径已被类型检查拦截的非字符串分支）。
 在仓库根目录执行 `pnpm test:coverage` 可复现；低于 `vitest.config.ts` 的阈值时命令失败。
 
